@@ -1,6 +1,7 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
@@ -13,6 +14,7 @@ import '../../../data/local/daos/product_dao.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import '../domain/receipt_models.dart';
 import 'inventory_controller.dart';
+import 'invoice_review_screen.dart';
 import 'receipt_line_sheet.dart';
 
 class StandaloneStockReceiptScreen extends ConsumerStatefulWidget {
@@ -27,6 +29,7 @@ class _StandaloneStockReceiptScreenState
     extends ConsumerState<StandaloneStockReceiptScreen> {
   final _supplierController = TextEditingController();
   final _searchController = TextEditingController();
+  final _picker = ImagePicker();
   final List<ReceiptLineDraft> _lines = <ReceiptLineDraft>[];
   String _query = '';
   bool _submitting = false;
@@ -139,6 +142,90 @@ class _StandaloneStockReceiptScreenState
     await _addProduct(found);
   }
 
+  String _guessMimeType(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.heic')) return 'image/heic';
+    if (lower.endsWith('.heif')) return 'image/heif';
+    return 'image/jpeg';
+  }
+
+  Future<void> _scanInvoiceWithAi() async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                AppStringsUz.aiInvoicePickTitle,
+                style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(Icons.camera_alt_rounded),
+                title: const Text(AppStringsUz.aiInvoiceCameraOption),
+                onTap: () => Navigator.of(sheetCtx).pop(ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text(AppStringsUz.aiInvoiceGalleryOption),
+                onTap: () => Navigator.of(sheetCtx).pop(ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+
+    final file = await _picker.pickImage(
+      source: source,
+      maxWidth: 1800,
+      maxHeight: 1800,
+      imageQuality: 85,
+    );
+    if (file == null || !mounted) return;
+
+    final bytes = await file.readAsBytes();
+    if (!mounted) return;
+
+    final filename = file.name.isEmpty ? 'invoice.jpg' : file.name;
+    final result = await Navigator.of(context).push<InvoiceReviewResult>(
+      MaterialPageRoute<InvoiceReviewResult>(
+        builder:
+            (_) => InvoiceReviewScreen(
+              imageBytes: bytes,
+              filename: filename,
+              mimeType: _guessMimeType(filename),
+            ),
+      ),
+    );
+
+    if (result == null || !mounted) return;
+    if (result.committed) {
+      context.go('/owner/inventory');
+      return;
+    }
+
+    if (result.lines.isNotEmpty) {
+      setState(() {
+        _lines.addAll(result.lines);
+        if (_supplierController.text.trim().isEmpty &&
+            result.supplierNote != null &&
+            result.supplierNote!.isNotEmpty) {
+          _supplierController.text = result.supplierNote!;
+        }
+      });
+    }
+  }
+
   Future<void> _saveReceipt() async {
     if (_lines.isEmpty) return;
     setState(() => _submitting = true);
@@ -225,6 +312,12 @@ class _StandaloneStockReceiptScreenState
                     onPressed: _scanProduct,
                     icon: const Icon(Icons.qr_code_scanner_rounded),
                   ),
+                  const SizedBox(width: 6),
+                  FilledButton.tonalIcon(
+                    onPressed: _scanInvoiceWithAi,
+                    icon: const Icon(Icons.document_scanner_rounded, size: 18),
+                    label: const Text(AppStringsUz.aiInvoiceScanButton),
+                  ),
                 ],
               ),
             ],
@@ -292,9 +385,10 @@ class _StandaloneStockReceiptScreenState
                     ? AppEmptyState(
                       icon: Icons.add_box_outlined,
                       title: 'Kirim ro\'yxati bo\'sh',
-                      subtitle: 'Skanerlang yoki yuqoridan tovar tanlang',
-                      actionLabel: AppStringsUz.scannerOpen,
-                      onAction: _scanProduct,
+                      subtitle:
+                          'Yuk xatini AI orqali rasmga oling, shtrix-kod skanerlang yoki yuqoridan qidiring',
+                      actionLabel: AppStringsUz.aiInvoiceScanButton,
+                      onAction: _scanInvoiceWithAi,
                     )
                     : ListView.separated(
                       padding: const EdgeInsets.all(AppSpacing.md),

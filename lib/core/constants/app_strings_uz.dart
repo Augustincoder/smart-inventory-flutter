@@ -159,6 +159,20 @@ abstract final class AppStringsUz {
   static const String ownerOnlyActionError =
       'Bu amal faqat do\'kon egasi (owner) uchun ruxsat etilgan';
 
+  // AI Invoice (Nakladnoy) OCR & Review
+  static const String aiInvoiceScanButton = 'Yuk xati (AI)';
+  static const String aiInvoicePickTitle = 'Yuk xatini rasmga olish';
+  static const String aiInvoiceCameraOption = 'Kamera bilan rasmga olish';
+  static const String aiInvoiceGalleryOption = 'Galereyadan tanlash';
+  static const String aiInvoiceReviewTitle = 'Yuk xatini tekshirish';
+  static const String aiInvoiceAnalyzing =
+      'Yuk xati Gemini AI orqali tahlil qilinmoqda...';
+  static const String aiInvoiceAddManual = 'Qo\'lda tovar qo\'shish';
+  static const String aiInvoiceLinkProduct = 'Tovar tanlash';
+  static const String aiInvoiceCreateProduct = 'Yangi tovar';
+  static const String aiInvoiceConfirmSubmit = 'Tasdiqlab kirim';
+  static const String aiInvoiceAddToReceipt = 'Ro\'yxatga';
+
   // Owner Catalog, Dashboard & Staff Management
   static const String newProductButton = 'Yangi tovar';
   static const String editProductTitle = 'Tovarni tahrirlash';
