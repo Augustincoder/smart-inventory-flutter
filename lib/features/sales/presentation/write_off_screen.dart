@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
@@ -108,151 +110,178 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen> {
             ? null
             : ref.watch(productSearchProvider(_query));
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
+    return Column(
       children: [
-        Row(
-          children: [
-            IconButton(
-              onPressed: () => context.go('/sales'),
-              icon: const Icon(Icons.arrow_back_rounded),
-            ),
-            Text(
-              AppStringsUz.writeOffTitle,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-            ),
-          ],
+        AppSubPageHeader(
+          title: AppStringsUz.writeOffTitle,
+          onBack: () => context.go('/sales'),
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _searchController,
-                onChanged: (val) => setState(() => _query = val),
-                decoration: const InputDecoration(
-                  hintText: AppStringsUz.searchProductHint,
-                  prefixIcon: Icon(Icons.search_rounded),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonalIcon(
-              onPressed: _scanProduct,
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              label: const Text(AppStringsUz.scannerOpen),
-            ),
-          ],
-        ),
-        if (searchResultsAsync != null) ...[
-          const SizedBox(height: 8),
-          searchResultsAsync.when(
-            loading: () => const SizedBox.shrink(),
-            error: (_, _) => const SizedBox.shrink(),
-            data: (results) {
-              return Column(
-                children: results
-                    .take(6)
-                    .map(
-                      (entry) => Card(
-                        child: ListTile(
-                          title: Text(entry.product.name),
-                          subtitle: Text(
-                            'Qoldiq: ${DecimalUtils.formatQty(entry.effectiveStock, unitType: entry.product.unitType)}',
-                          ),
-                          onTap: () {
-                            setState(() {
-                              _selected = entry;
-                              _query = '';
-                              _searchController.clear();
-                              _errorText = null;
-                            });
-                          },
-                        ),
-                      ),
-                    )
-                    .toList(growable: false),
-              );
-            },
-          ),
-        ],
-        if (_selected != null) ...[
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            children: [
+              Row(
                 children: [
-                  Text(
-                    _selected!.product.name,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Joriy qoldiq: ${DecimalUtils.formatQty(_selected!.effectiveStock, unitType: _selected!.product.unitType)}',
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _qtyController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: [
-                      DecimalTextInputFormatter(decimalRange: 3),
-                    ],
-                    decoration: InputDecoration(
-                      labelText: 'Miqdor (${_selected!.product.unitType})',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: AppStringsUz.writeOffQuickReasons
-                        .map(
-                          (reason) => ActionChip(
-                            label: Text(reason),
-                            onPressed: () {
-                              _noteController.text = reason;
-                              setState(() => _errorText = null);
-                            },
-                          ),
-                        )
-                        .toList(growable: false),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _noteController,
-                    decoration: const InputDecoration(
-                      labelText: 'Sabab (majburiy)',
-                      hintText: 'Masalan: Singan yoki muddati o\'tgan',
-                    ),
-                  ),
-                  if (_errorText != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      _errorText!,
-                      style: const TextStyle(
-                        color: Colors.red,
-                        fontWeight: FontWeight.w600,
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (val) => setState(() => _query = val),
+                      decoration: const InputDecoration(
+                        hintText: AppStringsUz.searchProductHint,
+                        prefixIcon: Icon(Icons.search_rounded),
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: _submitting ? null : _submit,
-                    child: const Text(AppStringsUz.writeOffSubmit),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: AppStringsUz.scannerOpen,
+                    onPressed: _scanProduct,
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
                   ),
                 ],
               ),
-            ),
+              if (searchResultsAsync != null) ...[
+                const SizedBox(height: 8),
+                searchResultsAsync.when(
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
+                  data: (results) {
+                    return Column(
+                      children: results
+                          .take(6)
+                          .map(
+                            (entry) => Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: AppSurfaceCard(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                onTap: () {
+                                  setState(() {
+                                    _selected = entry;
+                                    _query = '';
+                                    _searchController.clear();
+                                    _errorText = null;
+                                  });
+                                },
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        entry.product.name,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    StatusPill(
+                                      label: DecimalUtils.formatQty(
+                                        entry.effectiveStock,
+                                        unitType: entry.product.unitType,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(growable: false),
+                    );
+                  },
+                ),
+              ],
+              if (_selected != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                AppSurfaceCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _selected!.product.name,
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          StatusPill(
+                            label: DecimalUtils.formatQty(
+                              _selected!.effectiveStock,
+                              unitType: _selected!.product.unitType,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      TextField(
+                        controller: _qtyController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        inputFormatters: [
+                          DecimalTextInputFormatter(decimalRange: 3),
+                        ],
+                        decoration: InputDecoration(
+                          labelText: 'Miqdor (${_selected!.product.unitType})',
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: AppStringsUz.writeOffQuickReasons
+                            .map(
+                              (reason) => ActionChip(
+                                label: Text(reason),
+                                onPressed: () {
+                                  _noteController.text = reason;
+                                  setState(() => _errorText = null);
+                                },
+                              ),
+                            )
+                            .toList(growable: false),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextField(
+                        controller: _noteController,
+                        decoration: const InputDecoration(
+                          labelText: 'Sabab (majburiy)',
+                          hintText: 'Masalan: Singan yoki muddati o\'tgan',
+                        ),
+                      ),
+                      if (_errorText != null) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        AppAlertBanner(
+                          message: _errorText!,
+                          tone: AppAlertTone.danger,
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.lg),
+                      TactilePress(
+                        enabled: !_submitting,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.brandSlate,
+                          ),
+                          onPressed: _submitting ? null : _submit,
+                          child: const Text(AppStringsUz.writeOffSubmit),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
       ],
     );
   }

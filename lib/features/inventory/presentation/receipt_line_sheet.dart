@@ -2,8 +2,10 @@ import 'package:decimal/decimal.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../domain/receipt_models.dart';
 
 Future<ReceiptLineDraft?> showReceiptLineSheet(
@@ -151,7 +153,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             : DecimalUtils.roundMoney(parsedQty * parsedCost);
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -159,24 +161,27 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
           children: [
             Text(
               widget.productName,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: AppColors.inkPrimary,
+              ),
             ),
             if (_hasPackage) ...[
               const SizedBox(height: 4),
               Text(
                 '1 ${widget.packageName ?? 'qadoq'} = ${DecimalUtils.formatQty(widget.packageQty, unitType: widget.unitType)}',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Colors.grey.shade700,
+                  color: AppColors.inkSecondary,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               SegmentedButton<ReceiptInputMode>(
                 segments: [
                   ButtonSegment<ReceiptInputMode>(
                     value: ReceiptInputMode.package,
-                    label: Text(widget.packageName ?? ReceiptInputMode.package.labelUz),
+                    label: Text(
+                      widget.packageName ?? ReceiptInputMode.package.labelUz,
+                    ),
                   ),
                   ButtonSegment<ReceiptInputMode>(
                     value: ReceiptInputMode.unit,
@@ -187,11 +192,14 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                 onSelectionChanged: (sel) => _onModeChanged(sel.first),
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             TextField(
               controller: _qtyController,
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: AppTypography.tabular(
+                const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
               inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
               onChanged: (_) => setState(() => _errorText = null),
               decoration: InputDecoration(
@@ -201,10 +209,13 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                         : 'Miqdor (${widget.unitType})',
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _costController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              style: AppTypography.tabular(
+                const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
               inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
               onChanged: (_) => setState(() => _errorText = null),
               decoration: InputDecoration(
@@ -215,19 +226,22 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
               ),
             ),
             if (resolvedBaseQty != null && lineCost != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.md),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.teal.shade50,
-                  borderRadius: BorderRadius.circular(12),
+                  color: AppColors.emeraldBg,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(color: AppColors.emeraldBorder),
                 ),
                 child: Text(
                   'Omborga: +${DecimalUtils.formatQty(resolvedBaseQty, unitType: widget.unitType)} • '
                   'Jami: ${DecimalUtils.formatUzs(lineCost)}',
-                  style: TextStyle(
-                    color: Colors.teal.shade900,
-                    fontWeight: FontWeight.w600,
+                  style: AppTypography.tabular(
+                    const TextStyle(
+                      color: AppColors.emeraldInk,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -235,18 +249,17 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             ],
             if (_errorText != null) ...[
               const SizedBox(height: 10),
-              Text(
-                _errorText!,
-                style: const TextStyle(
-                  color: Colors.red,
-                  fontWeight: FontWeight.w600,
-                ),
+              AppAlertBanner(
+                message: _errorText!,
+                tone: AppAlertTone.danger,
               ),
             ],
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _submit,
-              child: const Text(AppStringsUz.markPickedButton),
+            const SizedBox(height: AppSpacing.lg),
+            TactilePress(
+              child: FilledButton(
+                onPressed: _submit,
+                child: const Text(AppStringsUz.markPickedButton),
+              ),
             ),
           ],
         ),

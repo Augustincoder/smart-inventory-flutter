@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
@@ -119,25 +121,15 @@ class _StandaloneStockReceiptScreenState
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        AppSubPageHeader(
+          title: AppStringsUz.receiptTitle,
+          onBack: () => context.go('/owner/inventory'),
+        ),
+        Container(
+          color: AppColors.surface,
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           child: Column(
             children: [
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: () => context.go('/owner/inventory'),
-                    icon: const Icon(Icons.arrow_back_rounded),
-                  ),
-                  Text(
-                    AppStringsUz.receiptTitle,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
               TextField(
                 controller: _supplierController,
                 decoration: const InputDecoration(
@@ -159,35 +151,64 @@ class _StandaloneStockReceiptScreenState
                     ),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton.tonalIcon(
+                  IconButton.filledTonal(
+                    tooltip: AppStringsUz.scannerOpen,
                     onPressed: _scanProduct,
                     icon: const Icon(Icons.qr_code_scanner_rounded),
-                    label: const Text(AppStringsUz.scannerOpen),
                   ),
                 ],
               ),
             ],
           ),
         ),
+        const Divider(height: 1),
         if (searchResultsAsync != null)
           Expanded(
             child: searchResultsAsync.when(
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (err, _) => Center(child: Text('Xatolik: $err')),
               data: (results) {
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                return ListView.separated(
+                  padding: const EdgeInsets.all(12),
                   itemCount: results.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
                     final entry = results[index];
-                    return Card(
-                      child: ListTile(
-                        title: Text(entry.product.name),
-                        subtitle: Text(
-                          'Qoldiq: ${DecimalUtils.formatQty(entry.effectiveStock, unitType: entry.product.unitType)}',
-                        ),
-                        trailing: const Icon(Icons.add_rounded),
-                        onTap: () => _addProduct(entry),
+                    return AppSurfaceCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      onTap: () => _addProduct(entry),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  entry.product.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  'Qoldiq: ${DecimalUtils.formatQty(entry.effectiveStock, unitType: entry.product.unitType)}',
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.inkSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(
+                            Icons.add_circle_rounded,
+                            color: AppColors.emerald,
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -199,32 +220,61 @@ class _StandaloneStockReceiptScreenState
           Expanded(
             child:
                 _lines.isEmpty
-                    ? const Center(
-                      child: Text('Kirim qilish uchun mahsulot qo\'shing'),
+                    ? AppEmptyState(
+                      icon: Icons.add_box_outlined,
+                      title: 'Kirim ro\'yxati bo\'sh',
+                      subtitle: 'Skanerlang yoki yuqoridan tovar tanlang',
+                      actionLabel: AppStringsUz.scannerOpen,
+                      onAction: _scanProduct,
                     )
                     : ListView.separated(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(AppSpacing.md),
                       itemCount: _lines.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final line = _lines[index];
-                        return Card(
-                          child: ListTile(
-                            title: Text(
-                              line.productName,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
+                        return AppSurfaceCard(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      line.productName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '+${DecimalUtils.formatQty(line.resolvedBaseQty, unitType: line.unitType)} • '
+                                      'Jami: ${DecimalUtils.formatUzs(line.lineCost)}',
+                                      style: AppTypography.tabular(
+                                        const TextStyle(
+                                          fontSize: 12.5,
+                                          color: AppColors.emeraldInk,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                            subtitle: Text(
-                              '+${DecimalUtils.formatQty(line.resolvedBaseQty, unitType: line.unitType)} • '
-                              'Jami: ${DecimalUtils.formatUzs(line.lineCost)}',
-                            ),
-                            trailing: IconButton(
-                              onPressed:
-                                  () => setState(() => _lines.removeAt(index)),
-                              icon: const Icon(Icons.delete_outline_rounded),
-                            ),
+                              IconButton(
+                                onPressed:
+                                    () =>
+                                        setState(() => _lines.removeAt(index)),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: AppColors.crimson,
+                                ),
+                              ),
+                            ],
                           ),
                         );
                       },
@@ -232,9 +282,9 @@ class _StandaloneStockReceiptScreenState
           ),
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: Colors.grey.shade200)),
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            border: Border(top: BorderSide(color: AppColors.border)),
           ),
           child: Row(
             children: [
@@ -243,20 +293,31 @@ class _StandaloneStockReceiptScreenState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('${_lines.length} ta satr'),
+                    Text(
+                      '${_lines.length} ta satr',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkMuted,
+                      ),
+                    ),
                     Text(
                       DecimalUtils.formatUzs(_totalCost),
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
+                      style: AppTypography.tabular(
+                        Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              FilledButton(
-                onPressed:
-                    _lines.isEmpty || _submitting ? null : _saveReceipt,
-                child: const Text(AppStringsUz.save),
+              TactilePress(
+                enabled: _lines.isNotEmpty && !_submitting,
+                child: FilledButton(
+                  onPressed:
+                      _lines.isEmpty || _submitting ? null : _saveReceipt,
+                  child: const Text(AppStringsUz.save),
+                ),
               ),
             ],
           ),

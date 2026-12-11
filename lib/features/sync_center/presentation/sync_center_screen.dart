@@ -6,6 +6,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../sync/sync_engine.dart';
 import '../../../sync/sync_state.dart';
@@ -69,23 +71,24 @@ class SyncCenterScreen extends ConsumerWidget {
                 Text(
                   'Xato kodi: ${event.lastErrorCode}',
                   style: const TextStyle(
-                    color: Colors.red,
-                    fontWeight: FontWeight.w600,
+                    color: AppColors.crimson,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
               if (event.lastErrorMessage != null)
                 Text(
                   event.lastErrorMessage!,
-                  style: const TextStyle(color: Colors.red),
+                  style: const TextStyle(color: AppColors.crimsonInk),
                 ),
               const SizedBox(height: 12),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(8),
+                  color: AppColors.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  border: Border.all(color: AppColors.border),
                 ),
                 child: SelectableText(
                   formattedPayload,
@@ -115,7 +118,7 @@ class SyncCenterScreen extends ConsumerWidget {
                       FilledButton(
                         onPressed: () => Navigator.of(confirmCtx).pop(true),
                         style: FilledButton.styleFrom(
-                          backgroundColor: Colors.red,
+                          backgroundColor: AppColors.crimson,
                         ),
                         child: const Text(AppStringsUz.deleteEvent),
                       ),
@@ -128,7 +131,7 @@ class SyncCenterScreen extends ConsumerWidget {
                       .deleteFailedEvent(event.eventId);
                 }
               },
-              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              style: TextButton.styleFrom(foregroundColor: AppColors.crimson),
               child: const Text(AppStringsUz.deleteEvent),
             ),
           if (event.status == 'failed')
@@ -159,62 +162,138 @@ class SyncCenterScreen extends ConsumerWidget {
     final isOwner = user?.role == UserRole.owner;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppSpacing.md),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Chip(
-                      avatar: Icon(
-                        syncState.isOnline
-                            ? Icons.wifi_rounded
-                            : Icons.wifi_off_rounded,
-                        size: 16,
-                        color:
-                            syncState.isOnline
-                                ? Colors.green.shade800
-                                : Colors.amber.shade900,
-                      ),
-                      label: Text(
+        AppSurfaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  StatusPill(
+                    label:
                         syncState.isOnline
                             ? AppStringsUz.onlineLabel
                             : AppStringsUz.offlineLabel,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '${AppStringsUz.pendingCountLabel}: ${syncState.pendingCount} • '
-                      '${AppStringsUz.failedCountLabel}: ${syncState.failedCount}',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${AppStringsUz.lastSyncLabel}: '
-                  '${syncState.lastSyncSuccessAt == null ? AppStringsUz.neverSynced : _formatLocalTime(syncState.lastSyncSuccessAt!)}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Colors.grey.shade700,
+                    tone:
+                        syncState.isOnline
+                            ? StatusTone.success
+                            : StatusTone.warning,
+                    icon:
+                        syncState.isOnline
+                            ? Icons.wifi_rounded
+                            : Icons.wifi_off_rounded,
                   ),
-                ),
-                if (syncState.lastErrorMessage != null) ...[
-                  const SizedBox(height: 8),
+                  const Spacer(),
                   Text(
-                    syncState.lastErrorMessage!,
-                    style: const TextStyle(color: Colors.red, fontSize: 13),
+                    '${AppStringsUz.lastSyncLabel}: '
+                    '${syncState.lastSyncSuccessAt == null ? AppStringsUz.neverSynced : _formatLocalTime(syncState.lastSyncSuccessAt!)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.inkMuted,
+                    ),
                   ),
                 ],
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            AppStringsUz.pendingCountLabel,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.inkMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${syncState.pendingCount} ta',
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.inkPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color:
+                            syncState.failedCount > 0
+                                ? AppColors.crimsonBg
+                                : AppColors.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        border: Border.all(
+                          color:
+                              syncState.failedCount > 0
+                                  ? AppColors.crimsonBorder
+                                  : AppColors.border,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            AppStringsUz.failedCountLabel,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color:
+                                  syncState.failedCount > 0
+                                      ? AppColors.crimsonInk
+                                      : AppColors.inkMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${syncState.failedCount} ta',
+                            style: AppTypography.tabular(
+                              TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color:
+                                    syncState.failedCount > 0
+                                        ? AppColors.crimsonInk
+                                        : AppColors.inkPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (syncState.lastErrorMessage != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                AppAlertBanner(
+                  message: syncState.lastErrorMessage!,
+                  tone: AppAlertTone.danger,
+                ),
+              ],
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: TactilePress(
+                      enabled: syncState.phase != SyncPhase.syncing,
                       child: FilledButton.icon(
                         onPressed:
                             syncState.phase == SyncPhase.syncing
@@ -231,38 +310,73 @@ class SyncCenterScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    IconButton.outlined(
-                      tooltip: AppStringsUz.serverSettings,
-                      onPressed: () {
-                        showDialog<void>(
-                          context: context,
-                          builder: (_) => const ServerUrlDialog(),
-                        );
-                      },
-                      icon: const Icon(Icons.dns_outlined),
-                    ),
-                  ],
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    tooltip: AppStringsUz.serverSettings,
+                    onPressed: () {
+                      showDialog<void>(
+                        context: context,
+                        builder: (_) => const ServerUrlDialog(),
+                      );
+                    },
+                    icon: const Icon(Icons.dns_outlined),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        if (isOwnerSettingsTab && isOwner) ...[
+          AppSurfaceCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            onTap: () => context.go('/owner/users'),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const Icon(
+                    Icons.people_outline_rounded,
+                    color: AppColors.brandSlate,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        AppStringsUz.staffManagementTitle,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.inkPrimary,
+                        ),
+                      ),
+                      Text(
+                        'Sotuvchi qo\'shish va bloklash',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.inkMuted,
                 ),
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        if (isOwnerSettingsTab && isOwner) ...[
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.people_outline_rounded),
-              title: const Text(
-                AppStringsUz.staffManagementTitle,
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: const Text('Sotuvchi qo\'shish va bloklash'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => context.go('/owner/users'),
-            ),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
         ],
         outboxAsync.when(
           loading: () => const Center(
@@ -274,24 +388,11 @@ class SyncCenterScreen extends ConsumerWidget {
           error: (err, _) => Center(child: Text('Xatolik: $err')),
           data: (events) {
             if (events.isEmpty) {
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Column(
-                    children: [
-                      Icon(
-                        Icons.check_circle_outline_rounded,
-                        size: 48,
-                        color: Colors.green.shade600,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        AppStringsUz.syncCenterEmpty,
-                        style: Theme.of(context).textTheme.titleMedium,
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
+              return const AppSurfaceCard(
+                child: AppEmptyState(
+                  icon: Icons.cloud_done_outlined,
+                  title: AppStringsUz.syncCenterEmpty,
+                  subtitle: 'Serverga yuborilmagan hodisalar yo\'q',
                 ),
               );
             }
@@ -302,58 +403,67 @@ class SyncCenterScreen extends ConsumerWidget {
                     final isFailed = event.status == 'failed';
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Card(
-                        child: ListTile(
-                          onTap:
-                              () => _showEventDetails(
-                                context,
-                                ref,
-                                event,
-                                isOwner,
-                              ),
-                          leading: CircleAvatar(
-                            backgroundColor:
-                                isFailed
-                                    ? Colors.red.shade50
-                                    : Colors.amber.shade50,
-                            child: Icon(
-                              isFailed
-                                  ? Icons.error_outline_rounded
-                                  : Icons.schedule_rounded,
-                              color: isFailed ? Colors.red : Colors.amber.shade800,
-                            ),
-                          ),
-                          title: Text(
-                            _eventTypeLabel(event.eventType),
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
+                      child: AppSurfaceCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        borderColor:
                             isFailed
-                                ? (event.lastErrorMessage ??
-                                    event.lastErrorCode ??
-                                    AppStringsUz.statusFailed)
-                                : '${_formatLocalTime(event.occurredAt)} • Urinish: ${event.retryCount}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          trailing: Chip(
-                            label: Text(
-                              isFailed
-                                  ? AppStringsUz.statusFailed
-                                  : AppStringsUz.statusPending,
-                              style: TextStyle(
-                                color:
+                                ? AppColors.crimsonBorder
+                                : AppColors.border,
+                        onTap:
+                            () => _showEventDetails(
+                              context,
+                              ref,
+                              event,
+                              isOwner,
+                            ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _eventTypeLabel(event.eventType),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.inkPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
                                     isFailed
-                                        ? Colors.red.shade900
-                                        : Colors.amber.shade900,
-                                fontSize: 12,
+                                        ? (event.lastErrorMessage ??
+                                            event.lastErrorCode ??
+                                            AppStringsUz.statusFailed)
+                                        : '${_formatLocalTime(event.occurredAt)} • Urinish: ${event.retryCount}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color:
+                                          isFailed
+                                              ? AppColors.crimsonInk
+                                              : AppColors.inkSecondary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            backgroundColor:
-                                isFailed
-                                    ? Colors.red.shade50
-                                    : Colors.amber.shade50,
-                          ),
+                            const SizedBox(width: 8),
+                            StatusPill(
+                              label:
+                                  isFailed
+                                      ? AppStringsUz.statusFailed
+                                      : AppStringsUz.statusPending,
+                              tone:
+                                  isFailed
+                                      ? StatusTone.danger
+                                      : StatusTone.warning,
+                            ),
+                          ],
                         ),
                       ),
                     );

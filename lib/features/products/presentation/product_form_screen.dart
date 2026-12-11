@@ -7,8 +7,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/remote/catalog_api.dart';
@@ -216,7 +218,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             child: const Text(AppStringsUz.cancel),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.crimson),
             onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text(AppStringsUz.deleteEvent),
           ),
@@ -259,205 +261,262 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
     return Form(
       key: _formKey,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+      child: Column(
         children: [
-          Row(
-            children: [
-              IconButton(
-                onPressed: () => context.go('/owner/inventory'),
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-              Expanded(
-                child: Text(
-                  _isEditing
-                      ? AppStringsUz.editProductTitle
-                      : AppStringsUz.newProductButton,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              if (_isEditing)
-                IconButton(
-                  tooltip: AppStringsUz.deleteEvent,
-                  onPressed: _submitting ? null : _deleteProduct,
-                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
-                ),
-            ],
+          AppSubPageHeader(
+            title:
+                _isEditing
+                    ? AppStringsUz.editProductTitle
+                    : AppStringsUz.newProductButton,
+            onBack: () => context.go('/owner/inventory'),
+            trailing:
+                _isEditing
+                    ? IconButton(
+                      tooltip: AppStringsUz.deleteEvent,
+                      onPressed: _submitting ? null : _deleteProduct,
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: AppColors.crimson,
+                      ),
+                    )
+                    : null,
           ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _nameController,
-            decoration: const InputDecoration(labelText: 'Mahsulot nomi *'),
-            validator:
-                (v) =>
-                    v == null || v.trim().isEmpty
-                        ? 'Mahsulot nomini kiriting'
-                        : null,
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _barcodeController,
-                  decoration: const InputDecoration(labelText: 'Shtrix-kod'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filledTonal(
-                onPressed: _scanBarcode,
-                icon: const Icon(Icons.qr_code_scanner_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _shortCodeController,
-            decoration: const InputDecoration(labelText: 'Tezkor kod (PLU)'),
-          ),
-          const SizedBox(height: 12),
-          categoriesAsync.when(
-            loading: () => const SizedBox.shrink(),
-            error: (_, _) => const SizedBox.shrink(),
-            data: (cats) {
-              final validCategory =
-                  cats.any((c) => c.id == _categoryId) ? _categoryId : null;
-              return Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String?>(
-                      initialValue: validCategory,
-                      decoration: const InputDecoration(labelText: 'Toifa'),
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('Toifasiz'),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              children: [
+                AppSectionCard(
+                  title: 'Asosiy ma\'lumotlar',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextFormField(
+                        controller: _nameController,
+                        decoration: const InputDecoration(
+                          labelText: 'Mahsulot nomi *',
                         ),
-                        ...cats.map(
-                          (c) => DropdownMenuItem<String?>(
-                            value: c.id,
-                            child: Text(c.name),
+                        validator:
+                            (v) =>
+                                v == null || v.trim().isEmpty
+                                    ? 'Mahsulot nomini kiriting'
+                                    : null,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _barcodeController,
+                              decoration: const InputDecoration(
+                                labelText: 'Shtrix-kod',
+                              ),
+                            ),
                           ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            onPressed: _scanBarcode,
+                            icon: const Icon(Icons.qr_code_scanner_rounded),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _shortCodeController,
+                        decoration: const InputDecoration(
+                          labelText: 'Tezkor kod (PLU)',
                         ),
-                      ],
-                      onChanged: (val) => setState(() => _categoryId = val),
-                    ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      categoriesAsync.when(
+                        loading: () => const SizedBox.shrink(),
+                        error: (_, _) => const SizedBox.shrink(),
+                        data: (cats) {
+                          final validCategory =
+                              cats.any((c) => c.id == _categoryId)
+                                  ? _categoryId
+                                  : null;
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String?>(
+                                  initialValue: validCategory,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Toifa',
+                                  ),
+                                  items: [
+                                    const DropdownMenuItem<String?>(
+                                      value: null,
+                                      child: Text('Toifasiz'),
+                                    ),
+                                    ...cats.map(
+                                      (c) => DropdownMenuItem<String?>(
+                                        value: c.id,
+                                        child: Text(c.name),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged:
+                                      (val) => setState(() => _categoryId = val),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton.outlined(
+                                tooltip: 'Yangi toifa',
+                                onPressed: _createCategoryDialog,
+                                icon: const Icon(
+                                  Icons.create_new_folder_outlined,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.outlined(
-                    tooltip: 'Yangi toifa',
-                    onPressed: _createCategoryDialog,
-                    icon: const Icon(Icons.create_new_folder_outlined),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AppSectionCard(
+                  title: 'O\'lchov va qadoq',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment<String>(
+                            value: 'pcs',
+                            label: Text('Dona (pcs)'),
+                          ),
+                          ButtonSegment<String>(value: 'kg', label: Text('Kg')),
+                          ButtonSegment<String>(
+                            value: 'l',
+                            label: Text('Litr (l)'),
+                          ),
+                        ],
+                        selected: <String>{_unitType},
+                        onSelectionChanged:
+                            (sel) => setState(() => _unitType = sel.first),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _packageNameController,
+                              decoration: const InputDecoration(
+                                labelText: 'Qadoq nomi',
+                                hintText: 'blok / quti',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _packageQtyController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: [
+                                DecimalTextInputFormatter(decimalRange: 3),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Qadoqdagi soni',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                AppSectionCard(
+                  title: 'Narx va zaxira',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _costPriceController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: [
+                                DecimalTextInputFormatter(decimalRange: 2),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Tannarx (so\'m)',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _sellingPriceController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: [
+                                DecimalTextInputFormatter(decimalRange: 2),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Sotuv narxi (so\'m) *',
+                              ),
+                              validator:
+                                  (v) =>
+                                      DecimalUtils.tryParse(v) == null
+                                          ? 'Narx kiriting'
+                                          : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _minStockController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: [
+                          DecimalTextInputFormatter(decimalRange: 3),
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'Minimal qoldiq (Bozorlik chegarasi)',
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _isQuickPick,
+                        onChanged: (val) => setState(() => _isQuickPick = val),
+                        title: const Text(
+                          'Tezkor tugmalarga chiqarish (Quick-Pick)',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_errorText != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  AppAlertBanner(
+                    message: _errorText!,
+                    tone: AppAlertTone.danger,
                   ),
                 ],
-              );
-            },
-          ),
-          const SizedBox(height: 12),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment<String>(value: 'pcs', label: Text('Dona (pcs)')),
-              ButtonSegment<String>(value: 'kg', label: Text('Kg')),
-              ButtonSegment<String>(value: 'l', label: Text('Litr (l)')),
-            ],
-            selected: <String>{_unitType},
-            onSelectionChanged: (sel) => setState(() => _unitType = sel.first),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _packageNameController,
-                  decoration: const InputDecoration(
-                    labelText: 'Qadoq nomi',
-                    hintText: 'blok / quti',
+                const SizedBox(height: AppSpacing.lg),
+                TactilePress(
+                  enabled: !_submitting,
+                  child: FilledButton(
+                    onPressed: _submitting ? null : _save,
+                    child: const Text(AppStringsUz.save),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  controller: _packageQtyController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    DecimalTextInputFormatter(decimalRange: 3),
-                  ],
-                  decoration: const InputDecoration(labelText: 'Qadoqdagi soni'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _costPriceController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    DecimalTextInputFormatter(decimalRange: 2),
-                  ],
-                  decoration: const InputDecoration(labelText: 'Tannarx (so\'m)'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  controller: _sellingPriceController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    DecimalTextInputFormatter(decimalRange: 2),
-                  ],
-                  decoration: const InputDecoration(
-                    labelText: 'Sotuv narxi (so\'m) *',
-                  ),
-                  validator:
-                      (v) =>
-                          DecimalUtils.tryParse(v) == null
-                              ? 'Narx kiriting'
-                              : null,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _minStockController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
-            decoration: const InputDecoration(
-              labelText: 'Minimal qoldiq (Bozorlik chegarasi)',
+              ],
             ),
-          ),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            value: _isQuickPick,
-            onChanged: (val) => setState(() => _isQuickPick = val),
-            title: const Text('Tezkor tugmalarga chiqarish (Quick-Pick)'),
-          ),
-          if (_errorText != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              _errorText!,
-              style: const TextStyle(
-                color: Colors.red,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _submitting ? null : _save,
-            child: const Text(AppStringsUz.save),
           ),
         ],
       ),

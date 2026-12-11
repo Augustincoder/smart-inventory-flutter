@@ -2,9 +2,11 @@ import 'package:decimal/decimal.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/dumb_scale_calc.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/daos/product_dao.dart';
 
 class DumbScaleResult {
@@ -112,26 +114,50 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            product.name,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.name,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${DecimalUtils.formatUzs(product.sellingPrice)} / kg',
+                      style: AppTypography.tabular(
+                        const TextStyle(
+                          color: AppColors.inkSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              StatusPill(
+                label: DecimalUtils.formatQty(
+                  widget.entry.effectiveStock,
+                  unitType: product.unitType,
+                ),
+                tone:
+                    widget.entry.effectiveStock <= Decimal.zero
+                        ? StatusTone.warning
+                        : StatusTone.neutral,
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            '${DecimalUtils.formatUzs(product.sellingPrice)} / kg • '
-            'Qoldiq: ${DecimalUtils.formatQty(widget.entry.effectiveStock, unitType: product.unitType)}',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Colors.grey.shade700,
-            ),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           SegmentedButton<_ScaleInputMode>(
             segments: const [
               ButtonSegment<_ScaleInputMode>(
@@ -155,11 +181,14 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
               });
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpacing.lg),
           TextField(
             controller: _controller,
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: AppTypography.tabular(
+              const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
             inputFormatters: [
               DecimalTextInputFormatter(
                 decimalRange: _mode == _ScaleInputMode.price ? 2 : 3,
@@ -175,7 +204,7 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
               errorText: _errorText,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -210,33 +239,40 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
                       ),
                     ],
           ),
-          const SizedBox(height: 16),
-          if (_computed != null)
+          if (_computed != null) ...[
+            const SizedBox(height: AppSpacing.lg),
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.teal.shade50,
-                borderRadius: BorderRadius.circular(12),
+                color: AppColors.emeraldBg,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: AppColors.emeraldBorder),
               ),
               child: Text(
                 _mode == _ScaleInputMode.price
                     ? '≈ ${DecimalUtils.formatQty(_computed!.quantity, unitType: 'kg')} × ${DecimalUtils.formatUzs(product.sellingPrice)}'
                     : '${DecimalUtils.formatUzs(_computed!.lineTotal)} (${DecimalUtils.formatQty(_computed!.quantity, unitType: 'kg')})',
-                style: TextStyle(
-                  color: Colors.teal.shade900,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
+                style: AppTypography.tabular(
+                  const TextStyle(
+                    color: AppColors.emeraldInk,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
                 ),
                 textAlign: TextAlign.center,
               ),
             ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed:
-                _computed == null
-                    ? null
-                    : () => Navigator.of(context).pop(_computed),
-            child: const Text(AppStringsUz.addToCart),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          TactilePress(
+            enabled: _computed != null,
+            child: FilledButton(
+              onPressed:
+                  _computed == null
+                      ? null
+                      : () => Navigator.of(context).pop(_computed),
+              child: const Text(AppStringsUz.addToCart),
+            ),
           ),
         ],
       ),

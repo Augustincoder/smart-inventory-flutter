@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/remote/reports_api.dart';
 import '../../inventory/domain/receipt_models.dart';
 import '../../inventory/presentation/receipt_line_sheet.dart';
@@ -31,7 +33,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
   }
 
   Future<void> _pickItem(ShoppingListItemDto item) async {
-    final hasPkg = item.packageQty > Decimal.one && item.recommendedPackages != null;
+    final hasPkg =
+        item.packageQty > Decimal.one && item.recommendedPackages != null;
     final draft = await showReceiptLineSheet(
       context,
       productId: item.productId,
@@ -86,19 +89,39 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     return Column(
       children: [
         if (state.fromCache)
-          Container(
-            width: double.infinity,
-            color: Colors.amber.shade50,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: AppAlertBanner(
+              message: AppStringsUz.bozorlikCachedBanner,
+              tone: AppAlertTone.warning,
+              icon: Icons.offline_pin_outlined,
+            ),
+          ),
+        if (resp != null && resp.items.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
             child: Row(
               children: [
-                Icon(Icons.offline_pin_outlined,
-                    size: 16, color: Colors.amber.shade900),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    AppStringsUz.bozorlikCachedBanner,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+                Text(
+                  '${state.pickedCount} / ${resp.items.length} ta olindi',
+                  style: AppTypography.tabular(
+                    const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: LinearProgressIndicator(
+                      value: state.pickedCount / resp.items.length,
+                      minHeight: 6,
+                      backgroundColor: AppColors.border,
+                      color: AppColors.emerald,
+                    ),
                   ),
                 ),
               ],
@@ -110,54 +133,46 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                 () => ref.read(shoppingListControllerProvider.notifier).load(),
             child:
                 state.isLoading && resp == null
-                    ? const Center(child: CircularProgressIndicator())
+                    ? ListView(
+                      padding: const EdgeInsets.all(12),
+                      children: const [
+                        AppSkeletonBox(height: 74, radius: AppRadius.lg),
+                        SizedBox(height: 8),
+                        AppSkeletonBox(height: 74, radius: AppRadius.lg),
+                        SizedBox(height: 8),
+                        AppSkeletonBox(height: 74, radius: AppRadius.lg),
+                      ],
+                    )
                     : resp == null
                     ? ListView(
-                      padding: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.all(16),
                       children: [
-                        Center(
-                          child: Column(
-                            children: [
-                              Text(
-                                state.errorMessage ?? AppStringsUz.bozorlikEmpty,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 12),
-                              FilledButton(
-                                onPressed:
-                                    () =>
-                                        ref
-                                            .read(
-                                              shoppingListControllerProvider
-                                                  .notifier,
-                                            )
-                                            .load(),
-                                child: const Text(AppStringsUz.retryEvent),
-                              ),
-                            ],
-                          ),
+                        AppErrorState(
+                          message:
+                              state.errorMessage ?? AppStringsUz.bozorlikEmpty,
+                          onRetry:
+                              () =>
+                                  ref
+                                      .read(
+                                        shoppingListControllerProvider.notifier,
+                                      )
+                                      .load(),
                         ),
                       ],
                     )
                     : resp.items.isEmpty
                     ? ListView(
-                      padding: const EdgeInsets.all(32),
-                      children: [
-                        Icon(
-                          Icons.check_circle_outline_rounded,
-                          size: 56,
-                          color: Colors.green.shade600,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          AppStringsUz.bozorlikEmpty,
-                          style: Theme.of(context).textTheme.titleMedium,
-                          textAlign: TextAlign.center,
+                      padding: const EdgeInsets.all(24),
+                      children: const [
+                        AppEmptyState(
+                          icon: Icons.check_circle_outline_rounded,
+                          title: AppStringsUz.bozorlikEmpty,
+                          subtitle: 'Barcha tovarlar zaxirasi yetarli',
                         ),
                       ],
                     )
                     : ListView.separated(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(AppSpacing.md),
                       itemCount: resp.items.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
@@ -175,45 +190,85 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                   unitType: item.unitType,
                                 );
 
-                        return Card(
-                          color: isPicked ? Colors.teal.shade50 : null,
-                          child: ListTile(
-                            onTap: () => _pickItem(item),
-                            leading: Checkbox(
-                              value: isPicked,
-                              onChanged: (checked) {
-                                if (checked == true) {
-                                  unawaited(_pickItem(item));
-                                } else {
-                                  ref
-                                      .read(
-                                        shoppingListControllerProvider.notifier,
-                                      )
-                                      .unmarkItem(item.productId);
-                                }
-                              },
-                            ),
-                            title: Text(
-                              item.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Text(
+                        return AppSurfaceCard(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 10,
+                          ),
+                          borderColor:
                               isPicked
-                                  ? 'Olindi: +${DecimalUtils.formatQty(picked.resolvedBaseQty, unitType: item.unitType)} • '
-                                      '${DecimalUtils.formatUzs(picked.lineCost)}'
-                                  : 'Qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • '
-                                      'Tavsiya: $recText',
-                            ),
-                            trailing: Text(
-                              DecimalUtils.formatUzs(
-                                isPicked ? picked.lineCost : item.estimatedCost,
+                                  ? AppColors.emeraldBorder
+                                  : AppColors.border,
+                          onTap: () => _pickItem(item),
+                          child: Row(
+                            children: [
+                              Checkbox(
+                                activeColor: AppColors.emerald,
+                                value: isPicked,
+                                onChanged: (checked) {
+                                  if (checked == true) {
+                                    unawaited(_pickItem(item));
+                                  } else {
+                                    ref
+                                        .read(
+                                          shoppingListControllerProvider
+                                              .notifier,
+                                        )
+                                        .unmarkItem(item.productId);
+                                  }
+                                },
                               ),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      isPicked
+                                          ? 'Olindi: +${DecimalUtils.formatQty(picked.resolvedBaseQty, unitType: item.unitType)}'
+                                          : 'Qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • Tavsiya: $recText',
+                                      style: AppTypography.tabular(
+                                        TextStyle(
+                                          fontSize: 12.5,
+                                          color:
+                                              isPicked
+                                                  ? AppColors.emeraldInk
+                                                  : AppColors.inkSecondary,
+                                          fontWeight:
+                                              isPicked
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 8),
+                              Text(
+                                DecimalUtils.formatUzs(
+                                  isPicked
+                                      ? picked.lineCost
+                                      : item.estimatedCost,
+                                ),
+                                style: AppTypography.tabular(
+                                  TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        isPicked
+                                            ? AppColors.emeraldInk
+                                            : AppColors.inkPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         );
                       },
@@ -223,9 +278,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         if (resp != null)
           Container(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: Colors.grey.shade200)),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              border: Border(top: BorderSide(color: AppColors.border)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -238,6 +293,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                       state.pickedCount > 0
                           ? AppStringsUz.pickedTotalLabel
                           : AppStringsUz.estimatedBudgetLabel,
+                      style: const TextStyle(color: AppColors.inkSecondary),
                     ),
                     Text(
                       DecimalUtils.formatUzs(
@@ -245,18 +301,25 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                             ? state.pickedTotalCost
                             : resp.totalEstimatedBudget,
                       ),
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+                      style: AppTypography.tabular(
+                        Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.inkPrimary,
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: state.pickedCount == 0 ? null : _convertToReceipt,
-                  icon: const Icon(Icons.inventory_rounded),
-                  label: Text(
-                    AppStringsUz.convertToReceiptButton(state.pickedCount),
+                const SizedBox(height: 10),
+                TactilePress(
+                  enabled: state.pickedCount > 0,
+                  child: FilledButton.icon(
+                    onPressed:
+                        state.pickedCount == 0 ? null : _convertToReceipt,
+                    icon: const Icon(Icons.inventory_rounded),
+                    label: Text(
+                      AppStringsUz.convertToReceiptButton(state.pickedCount),
+                    ),
                   ),
                 ),
               ],

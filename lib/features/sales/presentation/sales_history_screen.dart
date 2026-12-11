@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../pos/domain/pos_models.dart';
 import 'sales_controller.dart';
@@ -31,57 +33,65 @@ class SalesHistoryScreen extends ConsumerWidget {
     return raw;
   }
 
+  StatusPill _syncStatusPill(String status) {
+    return switch (status) {
+      'synced' => const StatusPill(
+        label: AppStringsUz.syncedAll,
+        tone: StatusTone.success,
+      ),
+      'failed' => const StatusPill(
+        label: AppStringsUz.statusFailed,
+        tone: StatusTone.danger,
+      ),
+      _ => const StatusPill(
+        label: AppStringsUz.statusPending,
+        tone: StatusTone.warning,
+      ),
+    };
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final salesAsync = ref.watch(recentSalesProvider);
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        Container(
+          color: AppColors.surface,
+          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
           child: Row(
             children: [
               Text(
                 AppStringsUz.tabHistory,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const Spacer(),
-              FilledButton.tonalIcon(
+              OutlinedButton.icon(
                 onPressed: () => context.go('/sales/write-off'),
-                icon: const Icon(Icons.remove_shopping_cart_outlined),
+                icon: const Icon(
+                  Icons.remove_shopping_cart_outlined,
+                  size: 18,
+                ),
                 label: const Text(AppStringsUz.writeOffTitle),
               ),
             ],
           ),
         ),
+        const Divider(height: 1),
         Expanded(
           child: salesAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (err, _) => Center(child: Text('Xatolik: $err')),
             data: (sales) {
               if (sales.isEmpty) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.receipt_long_outlined,
-                          size: 56,
-                          color: Colors.grey.shade400,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          AppStringsUz.salesHistoryEmpty,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(color: Colors.grey.shade600),
-                        ),
-                      ],
-                    ),
-                  ),
+                return AppEmptyState(
+                  icon: Icons.receipt_long_outlined,
+                  title: AppStringsUz.salesHistoryEmpty,
+                  subtitle: 'Yakunlangan sotuvlar shu yerda ko\'rinadi',
+                  actionLabel: AppStringsUz.writeOffTitle,
+                  onAction: () => context.go('/sales/write-off'),
                 );
               }
 
@@ -93,7 +103,7 @@ class SalesHistoryScreen extends ConsumerWidget {
 
               final entries = grouped.entries.toList(growable: false);
               return ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
                 itemCount: entries.length,
                 itemBuilder: (context, groupIndex) {
                   final group = entries[groupIndex];
@@ -101,45 +111,71 @@ class SalesHistoryScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 8,
+                        ),
                         child: Text(
                           group.key,
                           style: Theme.of(context).textTheme.titleSmall
                               ?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: Colors.grey.shade700,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.inkSecondary,
                               ),
                         ),
                       ),
                       ...group.value.map(
                         (sale) => Padding(
                           padding: const EdgeInsets.only(bottom: 8),
-                          child: Card(
-                            child: ListTile(
-                              onTap: () => context.go('/sales/${sale.id}'),
-                              title: Row(
-                                children: [
-                                  Text(
-                                    DecimalUtils.formatUzs(sale.totalAmount),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                    ),
+                          child: AppSurfaceCard(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            onTap: () => context.go('/sales/${sale.id}'),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Text(
+                                            DecimalUtils.formatUzs(
+                                              sale.totalAmount,
+                                            ),
+                                            style: AppTypography.tabular(
+                                              const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 15.5,
+                                                color: AppColors.inkPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          StatusPill(
+                                            label: _paymentLabel(
+                                              sale.paymentType,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${DateFormat('HH:mm').format(sale.soldAt.toLocal())}'
+                                        '${sale.note != null ? ' • ${sale.note}' : ''}',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          color: AppColors.inkMuted,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 8),
-                                  Chip(
-                                    label: Text(
-                                      _paymentLabel(sale.paymentType),
-                                      style: const TextStyle(fontSize: 11),
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                ],
-                              ),
-                              subtitle: Text(
-                                '${DateFormat('HH:mm').format(sale.soldAt.toLocal())}'
-                                '${sale.note != null ? ' • ${sale.note}' : ''}',
-                              ),
-                              trailing: _SyncStatusChip(status: sale.syncStatus),
+                                ),
+                                _syncStatusPill(sale.syncStatus),
+                              ],
                             ),
                           ),
                         ),
@@ -152,39 +188,6 @@ class SalesHistoryScreen extends ConsumerWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _SyncStatusChip extends StatelessWidget {
-  const _SyncStatusChip({required this.status});
-
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, bg, fg) = switch (status) {
-      'synced' => (
-        AppStringsUz.syncedAll,
-        Colors.green.shade50,
-        Colors.green.shade900,
-      ),
-      'failed' => (
-        AppStringsUz.statusFailed,
-        Colors.red.shade50,
-        Colors.red.shade900,
-      ),
-      _ => (
-        AppStringsUz.statusPending,
-        Colors.amber.shade50,
-        Colors.amber.shade900,
-      ),
-    };
-
-    return Chip(
-      label: Text(label, style: TextStyle(color: fg, fontSize: 11)),
-      backgroundColor: bg,
-      visualDensity: VisualDensity.compact,
     );
   }
 }

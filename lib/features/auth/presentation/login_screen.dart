@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import 'auth_controller.dart';
 import 'server_url_dialog.dart';
 
@@ -35,16 +38,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         );
   }
 
+  String _hostLabel(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri != null && uri.host.isNotEmpty) return uri.host;
+    return url;
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
+    final apiUrl = ref.watch(apiBaseUrlProvider);
     final theme = Theme.of(context);
 
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(AppSpacing.xxl),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Form(
@@ -52,17 +62,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(
-                      Icons.storefront_rounded,
-                      size: 64,
-                      color: theme.colorScheme.primary,
+                    Center(
+                      child: Container(
+                        width: 60,
+                        height: 60,
+                        decoration: BoxDecoration(
+                          color: AppColors.brandSlate,
+                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                        ),
+                        child: const Icon(
+                          Icons.storefront_rounded,
+                          size: 32,
+                          color: Colors.white,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.md),
                     Text(
                       AppStringsUz.appName,
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.inkPrimary,
+                        letterSpacing: -0.3,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -70,90 +92,163 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       AppStringsUz.appSubtitle,
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: Colors.grey.shade600,
+                        color: AppColors.inkSecondary,
                       ),
                     ),
-                    const SizedBox(height: 28),
-                    if (authState.sessionExpired) ...[
-                      _NoticeBanner(
-                        message: AppStringsUz.sessionExpiredNotice,
-                        color: Colors.orange.shade800,
-                        backgroundColor: Colors.orange.shade50,
+                    const SizedBox(height: AppSpacing.xxl),
+                    AppSurfaceCard(
+                      padding: const EdgeInsets.all(AppSpacing.xl),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            AppStringsUz.loginTitle,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.inkPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.lg),
+                          if (authState.sessionExpired) ...[
+                            const AppAlertBanner(
+                              message: AppStringsUz.sessionExpiredNotice,
+                              tone: AppAlertTone.warning,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                          ],
+                          if (authState.errorMessage != null) ...[
+                            AppAlertBanner(
+                              message: authState.errorMessage!,
+                              tone: AppAlertTone.danger,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                          ],
+                          TextFormField(
+                            controller: _usernameController,
+                            textInputAction: TextInputAction.next,
+                            autocorrect: false,
+                            decoration: const InputDecoration(
+                              labelText: AppStringsUz.usernameLabel,
+                              hintText: AppStringsUz.usernameHint,
+                              prefixIcon: Icon(Icons.person_outline_rounded),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return AppStringsUz.usernameRequired;
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          TextFormField(
+                            controller: _passwordController,
+                            obscureText: _obscurePassword,
+                            textInputAction: TextInputAction.done,
+                            onFieldSubmitted: (_) => _submit(),
+                            decoration: InputDecoration(
+                              labelText: AppStringsUz.passwordLabel,
+                              prefixIcon: const Icon(Icons.lock_outline_rounded),
+                              suffixIcon: IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _obscurePassword = !_obscurePassword;
+                                  });
+                                },
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                ),
+                              ),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return AppStringsUz.passwordRequired;
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: AppSpacing.xl),
+                          TactilePress(
+                            enabled: !authState.isSubmitting,
+                            child: FilledButton(
+                              onPressed:
+                                  authState.isSubmitting ? null : _submit,
+                              child:
+                                  authState.isSubmitting
+                                      ? const Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                          SizedBox(width: 10),
+                                          Text(AppStringsUz.loggingIn),
+                                        ],
+                                      )
+                                      : const Text(AppStringsUz.loginButton),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 16),
-                    ],
-                    if (authState.errorMessage != null) ...[
-                      _NoticeBanner(
-                        message: authState.errorMessage!,
-                        color: Colors.red.shade800,
-                        backgroundColor: Colors.red.shade50,
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    TextFormField(
-                      controller: _usernameController,
-                      textInputAction: TextInputAction.next,
-                      autocorrect: false,
-                      decoration: const InputDecoration(
-                        labelText: AppStringsUz.usernameLabel,
-                        hintText: AppStringsUz.usernameHint,
-                        prefixIcon: Icon(Icons.person_outline),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return AppStringsUz.usernameRequired;
-                        }
-                        return null;
-                      },
                     ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: _obscurePassword,
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _submit(),
-                      decoration: InputDecoration(
-                        labelText: AppStringsUz.passwordLabel,
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          onPressed: () {
-                            setState(() {
-                              _obscurePassword = !_obscurePassword;
-                            });
-                          },
-                          icon: Icon(
-                            _obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
+                    const SizedBox(height: AppSpacing.lg),
+                    Center(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        onTap: () {
+                          showDialog<void>(
+                            context: context,
+                            builder: (_) => const ServerUrlDialog(),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.dns_outlined,
+                                size: 15,
+                                color: AppColors.inkMuted,
+                              ),
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 240),
+                                child: Text(
+                                  _hostLabel(apiUrl),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Icon(
+                                Icons.edit_outlined,
+                                size: 14,
+                                color: AppColors.inkMuted,
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return AppStringsUz.passwordRequired;
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      onPressed: authState.isSubmitting ? null : _submit,
-                      child: Text(
-                        authState.isSubmitting
-                            ? AppStringsUz.loggingIn
-                            : AppStringsUz.loginButton,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextButton.icon(
-                      onPressed: () {
-                        showDialog<void>(
-                          context: context,
-                          builder: (_) => const ServerUrlDialog(),
-                        );
-                      },
-                      icon: const Icon(Icons.dns_outlined),
-                      label: const Text(AppStringsUz.serverSettings),
                     ),
                   ],
                 ),
@@ -161,42 +256,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _NoticeBanner extends StatelessWidget {
-  const _NoticeBanner({
-    required this.message,
-    required this.color,
-    required this.backgroundColor,
-  });
-
-  final String message;
-  final Color color;
-  final Color backgroundColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.info_outline, color: color, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(color: color, fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
       ),
     );
   }

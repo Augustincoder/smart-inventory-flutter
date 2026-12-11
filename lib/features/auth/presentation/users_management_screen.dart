@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/remote/auth_api.dart';
 import '../domain/user_model.dart';
 import 'auth_controller.dart';
@@ -71,6 +73,12 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
           SnackBar(content: Text(e.message)),
         );
       }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(AppStringsUz.unknownError)),
+        );
+      }
     }
   }
 
@@ -106,34 +114,26 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
     }
   }
 
+  String _initials(String name) {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    if (parts.isEmpty || parts.first.isEmpty) return '?';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentUserId = ref.watch(authControllerProvider).user?.id;
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: () => context.go('/owner/settings'),
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-              Expanded(
-                child: Text(
-                  AppStringsUz.staffManagementTitle,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: _showCreateCashierDialog,
-                icon: const Icon(Icons.person_add_outlined),
-                label: const Text(AppStringsUz.newCashierButton),
-              ),
-            ],
+        AppSubPageHeader(
+          title: AppStringsUz.staffManagementTitle,
+          onBack: () => context.go('/owner/settings'),
+          trailing: FilledButton.icon(
+            onPressed: _showCreateCashierDialog,
+            icon: const Icon(Icons.person_add_outlined, size: 18),
+            label: const Text(AppStringsUz.newCashierButton),
           ),
         ),
         Expanded(
@@ -141,42 +141,90 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
               _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _errorText != null
-                  ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(_errorText!),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: _load,
-                          child: const Text(AppStringsUz.retryEvent),
-                        ),
-                      ],
-                    ),
+                  ? Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: AppErrorState(message: _errorText!, onRetry: _load),
                   )
                   : ListView.separated(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(AppSpacing.md),
                     itemCount: _users.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final u = _users[index];
                       final isSelf = u.id == currentUserId;
-                      return Card(
-                        child: ListTile(
-                          title: Text(
-                            u.fullName,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
-                            '@${u.username} • ${u.role == UserRole.owner ? AppStringsUz.roleOwner : AppStringsUz.roleCashier}',
-                          ),
-                          trailing: Switch(
-                            value: u.isActive,
-                            onChanged:
-                                isSelf
-                                    ? null
-                                    : (val) => unawaited(_toggleActive(u, val)),
-                          ),
+                      final isOwner = u.role == UserRole.owner;
+                      return AppSurfaceCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              backgroundColor:
+                                  isOwner
+                                      ? AppColors.emeraldBg
+                                      : AppColors.surfaceSubtle,
+                              foregroundColor:
+                                  isOwner
+                                      ? AppColors.emeraldInk
+                                      : AppColors.brandSlate,
+                              child: Text(
+                                _initials(u.fullName),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    u.fullName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.inkPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        '@${u.username}',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          color: AppColors.inkMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      StatusPill(
+                                        label:
+                                            isOwner
+                                                ? AppStringsUz.roleOwner
+                                                : AppStringsUz.roleCashier,
+                                        tone:
+                                            isOwner
+                                                ? StatusTone.success
+                                                : StatusTone.neutral,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Switch(
+                              activeThumbColor: AppColors.emerald,
+                              value: u.isActive,
+                              onChanged:
+                                  isSelf
+                                      ? null
+                                      : (val) => unawaited(
+                                        _toggleActive(u, val),
+                                      ),
+                            ),
+                          ],
                         ),
                       );
                     },

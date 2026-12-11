@@ -5,7 +5,10 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../pos/domain/pos_models.dart';
 import 'sales_controller.dart';
@@ -55,18 +58,11 @@ class SaleDetailScreen extends ConsumerWidget {
       error: (err, _) => Center(child: Text('Xatolik: $err')),
       data: (sale) {
         if (sale == null) {
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('Chek topilmadi'),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () => context.go('/sales'),
-                  child: const Text('Orqaga'),
-                ),
-              ],
-            ),
+          return AppEmptyState(
+            icon: Icons.receipt_long_outlined,
+            title: 'Chek topilmadi',
+            actionLabel: 'Orqaga',
+            onAction: () => context.go('/sales'),
           );
         }
 
@@ -80,92 +76,85 @@ class SaleDetailScreen extends ConsumerWidget {
 
             return Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              IconButton(
-                                onPressed: () => context.go('/sales'),
-                                icon: const Icon(Icons.arrow_back_rounded),
-                              ),
-                              Expanded(
-                                child: Text(
-                                  DecimalUtils.formatUzs(sale.totalAmount),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall
-                                      ?.copyWith(fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                              Chip(
-                                label: Text(_paymentLabel(sale.paymentType)),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Sana: ${DateFormat('dd.MM.yyyy HH:mm').format(sale.soldAt.toLocal())}'
-                            '${sale.note != null ? '\nIzoh: ${sale.note}' : ''}',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                AppSubPageHeader(
+                  title: DecimalUtils.formatUzs(sale.totalAmount),
+                  subtitle:
+                      '${DateFormat('dd.MM.yyyy HH:mm').format(sale.soldAt.toLocal())}'
+                      '${sale.note != null ? ' • ${sale.note}' : ''}',
+                  onBack: () => context.go('/sales'),
+                  trailing: StatusPill(label: _paymentLabel(sale.paymentType)),
                 ),
                 Expanded(
                   child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
+                    padding: const EdgeInsets.all(AppSpacing.md),
                     itemCount: items.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final item = items[index];
-                      return Card(
-                        child: ListTile(
-                          title: Text(
-                            item.productNameSnapshot,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${DecimalUtils.formatQty(item.quantity, unitType: item.unitTypeSnapshot)} × '
-                                '${DecimalUtils.formatUzs(item.unitPrice)}',
-                              ),
-                              if (item.returnedQuantity > Decimal.zero)
-                                Text(
-                                  'Qaytarilgan: ${DecimalUtils.formatQty(item.returnedQuantity, unitType: item.unitTypeSnapshot)}',
-                                  style: TextStyle(
-                                    color: Colors.red.shade700,
-                                    fontWeight: FontWeight.w600,
+                      return AppSurfaceCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.productNameSnapshot,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.inkPrimary,
+                                    ),
                                   ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${DecimalUtils.formatQty(item.quantity, unitType: item.unitTypeSnapshot)} × '
+                                    '${DecimalUtils.formatUzs(item.unitPrice)}',
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontSize: 12.5,
+                                        color: AppColors.inkSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  if (item.returnedQuantity > Decimal.zero) ...[
+                                    const SizedBox(height: 4),
+                                    StatusPill(
+                                      label:
+                                          'Qaytarilgan: ${DecimalUtils.formatQty(item.returnedQuantity, unitType: item.unitTypeSnapshot)}',
+                                      tone: StatusTone.danger,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            Text(
+                              DecimalUtils.formatUzs(item.lineTotal),
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.inkPrimary,
                                 ),
-                            ],
-                          ),
-                          trailing: Text(
-                            DecimalUtils.formatUzs(item.lineTotal),
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
+                              ),
+                            ),
+                          ],
                         ),
                       );
                     },
                   ),
                 ),
-                Padding(
+                Container(
                   padding: const EdgeInsets.all(16),
+                  decoration: const BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border(top: BorderSide(color: AppColors.border)),
+                  ),
                   child: SizedBox(
                     width: double.infinity,
-                    child: FilledButton.icon(
+                    child: OutlinedButton.icon(
                       onPressed:
                           hasReturnable
                               ? () => _openReturnSheet(context, ref, items)
@@ -264,6 +253,13 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
           _submitting = false;
         });
       }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorText = AppStringsUz.unknownError;
+          _submitting = false;
+        });
+      }
     }
   }
 
@@ -272,7 +268,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -282,9 +278,9 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
               AppStringsUz.returnAction,
               style: Theme.of(
                 context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppSpacing.md),
             ...widget.items.map((item) {
               final remaining = item.quantity - item.returnedQuantity;
               return Padding(
@@ -302,7 +298,11 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                           ),
                           Text(
                             'Maks: ${DecimalUtils.formatQty(remaining, unitType: item.unitTypeSnapshot)}',
-                            style: Theme.of(context).textTheme.bodySmall,
+                            style: AppTypography.tabular(
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: AppColors.inkMuted,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -314,6 +314,9 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: [
+                          DecimalTextInputFormatter(decimalRange: 3),
+                        ],
                         decoration: const InputDecoration(hintText: '0'),
                       ),
                     ),
@@ -328,16 +331,13 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
               ),
             ),
             if (_errorText != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _errorText!,
-                style: const TextStyle(
-                  color: Colors.red,
-                  fontWeight: FontWeight.w600,
-                ),
+              const SizedBox(height: AppSpacing.md),
+              AppAlertBanner(
+                message: _errorText!,
+                tone: AppAlertTone.danger,
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             FilledButton(
               onPressed: _submitting ? null : _submit,
               child: const Text(AppStringsUz.returnAction),

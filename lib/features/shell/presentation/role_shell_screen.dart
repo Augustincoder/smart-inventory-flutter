@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 import 'sync_status_banner.dart';
@@ -76,7 +78,11 @@ class RoleShellScreen extends ConsumerWidget {
     ),
   ];
 
-  Future<void> _handleLogout(BuildContext context, WidgetRef ref, UserModel user) async {
+  Future<void> _handleLogout(
+    BuildContext context,
+    WidgetRef ref,
+    UserModel user,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -88,6 +94,9 @@ class RoleShellScreen extends ConsumerWidget {
             child: const Text(AppStringsUz.cancel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.brandSlate,
+            ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text(AppStringsUz.logout),
           ),
@@ -115,7 +124,7 @@ class RoleShellScreen extends ConsumerWidget {
                       .read(authControllerProvider.notifier)
                       .logout(force: true);
                 },
-                style: TextButton.styleFrom(foregroundColor: Colors.red),
+                style: TextButton.styleFrom(foregroundColor: AppColors.crimson),
                 child: const Text(AppStringsUz.forceLogout),
               ),
             FilledButton(
@@ -137,28 +146,48 @@ class RoleShellScreen extends ConsumerWidget {
       );
     }
 
-    final tabs = user.role == UserRole.owner ? _ownerTabs : _cashierTabs;
+    final isOwner = user.role == UserRole.owner;
+    final tabs = isOwner ? _ownerTabs : _cashierTabs;
     final selectedIndex = tabs.indexWhere(
       (tab) => currentLocation.startsWith(tab.location),
     );
     final activeIndex = selectedIndex < 0 ? 0 : selectedIndex;
     final roleLabel =
-        user.role == UserRole.owner
-            ? AppStringsUz.roleOwner
-            : AppStringsUz.roleCashier;
+        isOwner ? AppStringsUz.roleOwner : AppStringsUz.roleCashier;
 
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: AppSpacing.lg,
+        bottom: const PreferredSize(
+          preferredSize: Size.fromHeight(1),
+          child: Divider(height: 1),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               tabs[activeIndex].label,
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 18,
+                color: AppColors.inkPrimary,
+              ),
             ),
-            Text(
-              '${user.fullName} • $roleLabel',
-              style: Theme.of(context).textTheme.bodySmall,
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                Text(
+                  user.fullName,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                StatusPill(
+                  label: roleLabel,
+                  tone: isOwner ? StatusTone.success : StatusTone.neutral,
+                ),
+              ],
             ),
           ],
         ),
@@ -166,7 +195,10 @@ class RoleShellScreen extends ConsumerWidget {
           IconButton(
             tooltip: AppStringsUz.logout,
             onPressed: () => _handleLogout(context, ref, user),
-            icon: const Icon(Icons.logout_rounded),
+            icon: const Icon(
+              Icons.logout_rounded,
+              color: AppColors.inkSecondary,
+            ),
           ),
         ],
       ),
@@ -176,25 +208,30 @@ class RoleShellScreen extends ConsumerWidget {
           Expanded(child: child),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: activeIndex,
-        onDestinationSelected: (index) {
-          context.go(tabs[index].location);
-        },
-        destinations: tabs
-            .map(
-              (tab) => NavigationDestination(
-                icon: Icon(tab.icon),
-                label: tab.label,
-              ),
-            )
-            .toList(growable: false),
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: NavigationBar(
+          selectedIndex: activeIndex,
+          onDestinationSelected: (index) {
+            context.go(tabs[index].location);
+          },
+          destinations: tabs
+              .map(
+                (tab) => NavigationDestination(
+                  icon: Icon(tab.icon),
+                  label: tab.label,
+                ),
+              )
+              .toList(growable: false),
+        ),
       ),
     );
   }
 }
 
-/// Temporary Phase 1 placeholder body for upcoming feature screens.
+/// Temporary placeholder body if needed by future extensions.
 class PhasePlaceholderPage extends StatelessWidget {
   const PhasePlaceholderPage({
     required this.title,
@@ -207,34 +244,10 @@ class PhasePlaceholderPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.construction_rounded,
-              size: 48,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleLarge,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Colors.grey.shade600,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
+    return AppEmptyState(
+      icon: Icons.construction_rounded,
+      title: title,
+      subtitle: subtitle,
     );
   }
 }

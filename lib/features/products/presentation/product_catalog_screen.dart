@@ -4,17 +4,16 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
+import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 
-final _catalogCategoriesProvider = StreamProvider<List<LocalCategory>>((ref) {
-  return ref.watch(appDatabaseProvider).productDao.watchActiveCategories();
-});
-
 final _catalogProductsProvider =
-    StreamProvider<List<ProductWithEffectiveStock>>((ref) {
+    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
       return ref.watch(appDatabaseProvider).productDao.watchActiveProducts();
     });
 
@@ -75,13 +74,14 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final categoriesAsync = ref.watch(_catalogCategoriesProvider);
+    final categoriesAsync = ref.watch(activeCategoriesProvider);
     final productsAsync = ref.watch(_catalogProductsProvider);
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        Container(
+          color: AppColors.surface,
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           child: Column(
             children: [
               Row(
@@ -89,25 +89,25 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   Expanded(
                     child: FilledButton.icon(
                       onPressed: () => context.go('/owner/products/new'),
-                      icon: const Icon(Icons.add_rounded),
+                      icon: const Icon(Icons.add_rounded, size: 18),
                       label: const Text(AppStringsUz.newProductButton),
                     ),
                   ),
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
                     onPressed: () => context.go('/owner/inventory/receipt'),
-                    icon: const Icon(Icons.add_box_outlined),
+                    icon: const Icon(Icons.add_box_outlined, size: 18),
                     label: const Text('Kirim'),
                   ),
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
                     onPressed: () => context.go('/owner/inventory/stocktaking'),
-                    icon: const Icon(Icons.fact_check_outlined),
+                    icon: const Icon(Icons.fact_check_outlined, size: 18),
                     label: const Text('Reviziya'),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -121,59 +121,63 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton.tonalIcon(
+                  IconButton.filledTonal(
+                    tooltip: AppStringsUz.scannerOpen,
                     onPressed: _scanProduct,
                     icon: const Icon(Icons.qr_code_scanner_rounded),
-                    label: const Text(AppStringsUz.scannerOpen),
                   ),
                 ],
               ),
-            ],
-          ),
-        ),
-        SizedBox(
-          height: 44,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            children: [
-              FilterChip(
-                label: const Text(AppStringsUz.filterLowStock),
-                selected: _onlyLowStock,
-                onSelected: (val) => setState(() => _onlyLowStock = val),
-              ),
-              const SizedBox(width: 8),
-              FilterChip(
-                label: const Text(AppStringsUz.filterNegativeStock),
-                selected: _onlyNegativeStock,
-                onSelected: (val) => setState(() => _onlyNegativeStock = val),
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('Barchasi'),
-                selected: _selectedCategoryId == null,
-                onSelected: (_) => setState(() => _selectedCategoryId = null),
-              ),
-              ...categoriesAsync.when(
-                data:
-                    (cats) => cats.map(
-                      (c) => Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: ChoiceChip(
-                          label: Text(c.name),
-                          selected: _selectedCategoryId == c.id,
-                          onSelected:
-                              (_) => setState(() => _selectedCategoryId = c.id),
-                        ),
-                      ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 38,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    FilterChip(
+                      label: const Text(AppStringsUz.filterLowStock),
+                      selected: _onlyLowStock,
+                      onSelected: (val) => setState(() => _onlyLowStock = val),
                     ),
-                loading: () => const <Widget>[],
-                error: (_, _) => const <Widget>[],
+                    const SizedBox(width: 8),
+                    FilterChip(
+                      label: const Text(AppStringsUz.filterNegativeStock),
+                      selected: _onlyNegativeStock,
+                      onSelected:
+                          (val) => setState(() => _onlyNegativeStock = val),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('Barchasi'),
+                      selected: _selectedCategoryId == null,
+                      onSelected:
+                          (_) => setState(() => _selectedCategoryId = null),
+                    ),
+                    ...categoriesAsync.when(
+                      data:
+                          (cats) => cats.map(
+                            (c) => Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: ChoiceChip(
+                                label: Text(c.name),
+                                selected: _selectedCategoryId == c.id,
+                                onSelected:
+                                    (_) => setState(
+                                      () => _selectedCategoryId = c.id,
+                                    ),
+                              ),
+                            ),
+                          ),
+                      loading: () => const <Widget>[],
+                      error: (_, _) => const <Widget>[],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 6),
+        const Divider(height: 1),
         Expanded(
           child: productsAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
@@ -207,13 +211,17 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   .toList(growable: false);
 
               if (filtered.isEmpty) {
-                return const Center(
-                  child: Text('Mos mahsulotlar topilmadi'),
+                return AppEmptyState(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Mos mahsulotlar topilmadi',
+                  subtitle: 'Filtrlarni tozalang yoki yangi tovar qo\'shing',
+                  actionLabel: AppStringsUz.newProductButton,
+                  onAction: () => context.go('/owner/products/new'),
                 );
               }
 
               return ListView.separated(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(AppSpacing.md),
                 itemCount: filtered.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
@@ -221,41 +229,53 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   final p = entry.product;
                   final isNegative = entry.effectiveStock < Decimal.zero;
                   final isLow = entry.effectiveStock <= p.minStock;
-                  return Card(
-                    child: ListTile(
-                      onTap: () => context.go('/owner/products/${p.id}/edit'),
-                      title: Text(
-                        p.name,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(
-                        'Sotuv: ${DecimalUtils.formatUzs(p.sellingPrice)}'
-                        '${p.costPrice != null ? ' • Tannarx: ${DecimalUtils.formatUzs(p.costPrice!)}' : ''}',
-                      ),
-                      trailing: Chip(
-                        label: Text(
-                          DecimalUtils.formatQty(
+                  final tone =
+                      isNegative
+                          ? StatusTone.danger
+                          : (isLow ? StatusTone.warning : StatusTone.success);
+
+                  return AppSurfaceCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    onTap: () => context.go('/owner/products/${p.id}/edit'),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.inkPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Sotuv: ${DecimalUtils.formatUzs(p.sellingPrice)}'
+                                '${p.costPrice != null ? ' • Tannarx: ${DecimalUtils.formatUzs(p.costPrice!)}' : ''}',
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        StatusPill(
+                          label: DecimalUtils.formatQty(
                             entry.effectiveStock,
                             unitType: p.unitType,
                           ),
-                          style: TextStyle(
-                            color:
-                                isNegative
-                                    ? Colors.red.shade900
-                                    : (isLow
-                                        ? Colors.amber.shade900
-                                        : Colors.green.shade900),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
+                          tone: tone,
                         ),
-                        backgroundColor:
-                            isNegative
-                                ? Colors.red.shade50
-                                : (isLow
-                                    ? Colors.amber.shade50
-                                    : Colors.green.shade50),
-                      ),
+                      ],
                     ),
                   );
                 },

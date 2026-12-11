@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../domain/pos_models.dart';
 import 'pos_controller.dart';
 
@@ -33,6 +35,15 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
     _cashController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  IconData _paymentIcon(PaymentType type) {
+    return switch (type) {
+      PaymentType.cash => Icons.payments_outlined,
+      PaymentType.card => Icons.credit_card_rounded,
+      PaymentType.debt => Icons.handshake_outlined,
+      PaymentType.mixed => Icons.account_balance_wallet_outlined,
+    };
   }
 
   Future<void> _submit() async {
@@ -68,56 +79,54 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
             : DecimalUtils.roundMoney(cashReceived - total);
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              AppStringsUz.totalSumLabel,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Colors.grey.shade600,
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceSubtle,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: AppColors.border),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              DecimalUtils.formatUzs(total),
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.bold,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    AppStringsUz.totalSumLabel,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    DecimalUtils.formatUzs(total),
+                    style: AppTypography.tabular(
+                      Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             if (posState.hasNegativeStock) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.amber.shade300),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      color: Colors.amber.shade900,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        AppStringsUz.negativeStockWarning,
-                        style: TextStyle(fontSize: 13),
-                      ),
-                    ),
-                  ],
-                ),
+              const SizedBox(height: AppSpacing.md),
+              const AppAlertBanner(
+                message: AppStringsUz.negativeStockWarning,
+                tone: AppAlertTone.warning,
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: AppSpacing.lg),
             Text(
               AppStringsUz.paymentTypeLabel,
-              style: Theme.of(context).textTheme.titleSmall,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 8),
             Wrap(
@@ -126,6 +135,23 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
               children: PaymentType.values
                   .map(
                     (type) => ChoiceChip(
+                      avatar: Icon(
+                        _paymentIcon(type),
+                        size: 16,
+                        color:
+                            _paymentType == type
+                                ? Colors.white
+                                : AppColors.inkSecondary,
+                      ),
+                      selectedColor: AppColors.brandSlate,
+                      labelStyle: TextStyle(
+                        color:
+                            _paymentType == type
+                                ? Colors.white
+                                : AppColors.inkPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      showCheckmark: false,
                       label: Text(type.labelUz),
                       selected: _paymentType == type,
                       onSelected: (_) => setState(() => _paymentType = type),
@@ -134,11 +160,14 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                   .toList(growable: false),
             ),
             if (_paymentType == PaymentType.cash) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.lg),
               TextField(
                 controller: _cashController,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
+                ),
+                style: AppTypography.tabular(
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
                 onChanged: (_) => setState(() {}),
@@ -175,15 +204,21 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                 ],
               ),
               if (changeDue != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.md),
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color:
                         changeDue < Decimal.zero
-                            ? Colors.red.shade50
-                            : Colors.green.shade50,
-                    borderRadius: BorderRadius.circular(12),
+                            ? AppColors.crimsonBg
+                            : AppColors.emeraldBg,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    border: Border.all(
+                      color:
+                          changeDue < Decimal.zero
+                              ? AppColors.crimsonBorder
+                              : AppColors.emeraldBorder,
+                    ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -195,20 +230,22 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                         style: TextStyle(
                           color:
                               changeDue < Decimal.zero
-                                  ? Colors.red.shade900
-                                  : Colors.green.shade900,
+                                  ? AppColors.crimsonInk
+                                  : AppColors.emeraldInk,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       Text(
                         DecimalUtils.formatUzs(changeDue),
-                        style: TextStyle(
-                          color:
-                              changeDue < Decimal.zero
-                                  ? Colors.red.shade900
-                                  : Colors.green.shade900,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                        style: AppTypography.tabular(
+                          TextStyle(
+                            color:
+                                changeDue < Decimal.zero
+                                    ? AppColors.crimsonInk
+                                    : AppColors.emeraldInk,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 17,
+                          ),
                         ),
                       ),
                     ],
@@ -218,7 +255,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
             ],
             if (_paymentType == PaymentType.debt ||
                 _paymentType == PaymentType.mixed) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.lg),
               TextField(
                 controller: _noteController,
                 decoration: const InputDecoration(
@@ -227,10 +264,13 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                 ),
               ),
             ],
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: posState.isCheckingOut ? null : _submit,
-              child: const Text(AppStringsUz.finishSaleButton),
+            const SizedBox(height: AppSpacing.xl),
+            TactilePress(
+              enabled: !posState.isCheckingOut,
+              child: FilledButton(
+                onPressed: posState.isCheckingOut ? null : _submit,
+                child: const Text(AppStringsUz.finishSaleButton),
+              ),
             ),
           ],
         ),
