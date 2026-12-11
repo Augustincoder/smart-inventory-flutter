@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../pos/presentation/pos_screen.dart';
 import '../../shell/presentation/role_shell_screen.dart';
 import '../../sync_center/presentation/sync_center_screen.dart';
 import '../domain/user_model.dart';
@@ -60,10 +61,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: '/pos',
-            builder: (context, state) => const PhasePlaceholderPage(
-              title: AppStringsUz.tabPos,
-              subtitle: '3-bosqichda kamera skaneri va tezkor kassa qo\'shiladi.',
-            ),
+            builder: (context, state) => const PosScreen(),
           ),
           GoRoute(
             path: '/sales',

@@ -3463,6 +3463,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final ProductDao productDao = ProductDao(this as AppDatabase);
   late final SyncDao syncDao = SyncDao(this as AppDatabase);
+  late final SalesDao salesDao = SalesDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();

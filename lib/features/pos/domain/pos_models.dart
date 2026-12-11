@@ -1,0 +1,79 @@
+import 'package:decimal/decimal.dart';
+
+import '../../../core/utils/decimal_utils.dart';
+import '../../../data/local/app_database.dart';
+
+enum PaymentType {
+  cash('cash', 'Naqd'),
+  card('card', 'Karta'),
+  debt('debt', 'Nasiya'),
+  mixed('mixed', 'Aralash');
+
+  const PaymentType(this.value, this.labelUz);
+
+  final String value;
+  final String labelUz;
+}
+
+class CartItem {
+  const CartItem({
+    required this.lineKey,
+    required this.product,
+    required this.effectiveStock,
+    required this.quantity,
+    required this.unitPrice,
+    required this.lineTotal,
+    required this.enteredByPrice,
+  });
+
+  final String lineKey;
+  final LocalProduct product;
+  final Decimal effectiveStock;
+  final Decimal quantity;
+  final Decimal unitPrice;
+  final Decimal lineTotal;
+  final bool enteredByPrice;
+
+  CartItem copyWith({
+    Decimal? quantity,
+    Decimal? lineTotal,
+  }) {
+    return CartItem(
+      lineKey: lineKey,
+      product: product,
+      effectiveStock: effectiveStock,
+      quantity: quantity ?? this.quantity,
+      unitPrice: unitPrice,
+      lineTotal: lineTotal ?? this.lineTotal,
+      enteredByPrice: enteredByPrice,
+    );
+  }
+
+  /// Serializes to exact backend `SaleItemCreate` payload shape.
+  Map<String, dynamic> toSyncPayloadJson() {
+    if (enteredByPrice) {
+      return <String, dynamic>{
+        'product_id': product.id,
+        'line_total': DecimalUtils.toApiMoneyString(lineTotal),
+        'unit_price': DecimalUtils.toApiMoneyString(unitPrice),
+      };
+    }
+    return <String, dynamic>{
+      'product_id': product.id,
+      'quantity': DecimalUtils.toApiQtyString(quantity),
+      'unit_price': DecimalUtils.toApiMoneyString(unitPrice),
+    };
+  }
+}
+
+class PosCheckoutResult {
+  const PosCheckoutResult({
+    required this.saleId,
+    required this.totalAmount,
+    required this.negativeStockProductNames,
+  });
+
+  final String saleId;
+  final Decimal totalAmount;
+  final List<String> negativeStockProductNames;
+}

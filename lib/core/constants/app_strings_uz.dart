@@ -89,4 +89,29 @@ abstract final class AppStringsUz {
   static const String failedCountLabel = 'Xatoliklar';
   static const String onlineLabel = 'Onlayn';
   static const String offlineLabel = 'Oflayn';
+
+  // POS, Scanner & Dumb Scale
+  static const String scannerOpen = 'Skaner';
+  static const String scannerClose = 'Yopish';
+  static const String scannerProductNotFound = 'Tovar topilmadi';
+  static const String searchProductHint =
+      'Shtrix-kod, PLU kod yoki nom bo\'yicha qidiring...';
+  static const String quickPicksTitle = 'Tezkor tugmalar';
+  static const String emptyCartMessage =
+      'Savat bo\'sh. Skanerlang yoki mahsulot tanlang.';
+  static const String checkoutButton = 'To\'lov';
+  static const String finishSaleButton = 'Sotuvni yakunlash';
+  static const String totalSumLabel = 'Jami summa';
+  static const String paymentTypeLabel = 'To\'lov turi';
+  static const String customerNoteLabel = 'Mijoz ismi / izoh (Nasiya)';
+  static const String customerNoteHint = 'Masalan: Akmal aka';
+  static const String cashReceivedLabel = 'Mijoz bergan pul';
+  static const String changeDueLabel = 'Qaytim';
+  static const String insufficientCash = 'Berilgan pul jami summadan kam';
+  static const String negativeStockWarning =
+      'Diqqat: ba\'zi tovarlar qoldig\'i manfiyga tushadi (sotuv davom etadi).';
+  static const String saleCompleted = 'Sotuv yakunlandi!';
+  static const String dumbScaleModePrice = 'Summa (so\'m)';
+  static const String dumbScaleModeWeight = 'Og\'irlik (kg)';
+  static const String addToCart = 'Savatga qo\'shish';
 }

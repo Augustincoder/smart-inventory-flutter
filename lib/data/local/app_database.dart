@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'converters/decimal_converter.dart';
 import 'daos/product_dao.dart';
+import 'daos/sales_dao.dart';
 import 'daos/sync_dao.dart';
 import 'tables/local_categories.dart';
 import 'tables/local_products.dart';
@@ -32,7 +33,7 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
     LocalSaleItems,
     SyncMetadata,
   ],
-  daos: [ProductDao, SyncDao],
+  daos: [ProductDao, SyncDao, SalesDao],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
