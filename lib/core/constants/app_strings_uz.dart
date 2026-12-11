@@ -114,4 +114,27 @@ abstract final class AppStringsUz {
   static const String dumbScaleModePrice = 'Summa (so\'m)';
   static const String dumbScaleModeWeight = 'Og\'irlik (kg)';
   static const String addToCart = 'Savatga qo\'shish';
+
+  // Sales History, Returns & Write-Off
+  static const String salesHistoryEmpty = 'Hozircha sotuvlar yo\'q';
+  static const String todayLabel = 'Bugun';
+  static const String yesterdayLabel = 'Kecha';
+  static const String returnAction = 'Qaytarish (Vozvrat)';
+  static const String returnSuccess = 'Qaytarish rasmiylashtirildi!';
+  static const String returnQuantityExceeded =
+      'Qaytariladigan miqdor sotilgan miqdordan oshib ketdi';
+  static const String returnSelectAtLeastOne =
+      'Qaytarish uchun kamida bitta mahsulot miqdorini kiriting';
+  static const String returnNoteHint = 'Qaytarish sababi (ixtiyoriy)';
+  static const String writeOffTitle = 'Spisaniya';
+  static const String writeOffReasonRequired =
+      'Spisaniya sababini kiritish majburiy';
+  static const String writeOffInvalidQty = 'Miqdor 0 dan katta bo\'lishi kerak';
+  static const String writeOffSubmit = 'Spisaniya qilish';
+  static const String writeOffSuccess = 'Spisaniya saqlandi!';
+  static const List<String> writeOffQuickReasons = <String>[
+    'Muddati o\'tgan',
+    'Singan',
+    'Uyga olindi',
+  ];
 }

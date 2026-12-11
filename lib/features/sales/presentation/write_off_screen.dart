@@ -1,0 +1,244 @@
+import 'package:decimal/decimal.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/utils/decimal_utils.dart';
+import '../../../data/local/app_database.dart';
+import '../../../data/local/daos/product_dao.dart';
+import '../../scanner/presentation/android_camera_scanner.dart';
+import 'sales_controller.dart';
+
+class WriteOffScreen extends ConsumerStatefulWidget {
+  const WriteOffScreen({super.key});
+
+  @override
+  ConsumerState<WriteOffScreen> createState() => _WriteOffScreenState();
+}
+
+class _WriteOffScreenState extends ConsumerState<WriteOffScreen> {
+  final _searchController = TextEditingController();
+  final _qtyController = TextEditingController(text: '1');
+  final _noteController = TextEditingController();
+
+  String _query = '';
+  ProductWithEffectiveStock? _selected;
+  String? _errorText;
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _qtyController.dispose();
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _scanProduct() async {
+    final code = await showSingleBarcodeScannerSheet(context);
+    if (code == null || !mounted) return;
+    final found = await ref.read(appDatabaseProvider).productDao.findByCode(code);
+    if (!mounted) return;
+    if (found == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${AppStringsUz.scannerProductNotFound}: $code')),
+      );
+      return;
+    }
+    setState(() {
+      _selected = found;
+      _query = '';
+      _searchController.clear();
+      _errorText = null;
+    });
+  }
+
+  Future<void> _submit() async {
+    final selected = _selected;
+    if (selected == null) return;
+
+    final qty = DecimalUtils.tryParse(_qtyController.text);
+    if (qty == null || qty <= Decimal.zero) {
+      setState(() => _errorText = AppStringsUz.writeOffInvalidQty);
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
+
+    try {
+      await ref
+          .read(salesControllerProvider)
+          .submitWriteOff(
+            productId: selected.product.id,
+            quantity: qty,
+            note: _noteController.text,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(AppStringsUz.writeOffSuccess)),
+      );
+      context.go('/sales');
+    } on SalesOperationException catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorText = e.message;
+          _submitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final db = ref.watch(appDatabaseProvider);
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            IconButton(
+              onPressed: () => context.go('/sales'),
+              icon: const Icon(Icons.arrow_back_rounded),
+            ),
+            Text(
+              AppStringsUz.writeOffTitle,
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _searchController,
+                onChanged: (val) => setState(() => _query = val),
+                decoration: const InputDecoration(
+                  hintText: AppStringsUz.searchProductHint,
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonalIcon(
+              onPressed: _scanProduct,
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              label: const Text(AppStringsUz.scannerOpen),
+            ),
+          ],
+        ),
+        if (_query.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          StreamBuilder<List<ProductWithEffectiveStock>>(
+            stream: db.productDao.searchActiveProducts(_query),
+            builder: (context, snapshot) {
+              final results = snapshot.data ?? const <ProductWithEffectiveStock>[];
+              return Column(
+                children: results
+                    .take(6)
+                    .map(
+                      (entry) => Card(
+                        child: ListTile(
+                          title: Text(entry.product.name),
+                          subtitle: Text(
+                            'Qoldiq: ${DecimalUtils.formatQty(entry.effectiveStock, unitType: entry.product.unitType)}',
+                          ),
+                          onTap: () {
+                            setState(() {
+                              _selected = entry;
+                              _query = '';
+                              _searchController.clear();
+                              _errorText = null;
+                            });
+                          },
+                        ),
+                      ),
+                    )
+                    .toList(growable: false),
+              );
+            },
+          ),
+        ],
+        if (_selected != null) ...[
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    _selected!.product.name,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Joriy qoldiq: ${DecimalUtils.formatQty(_selected!.effectiveStock, unitType: _selected!.product.unitType)}',
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _qtyController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Miqdor (${_selected!.product.unitType})',
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: AppStringsUz.writeOffQuickReasons
+                        .map(
+                          (reason) => ActionChip(
+                            label: Text(reason),
+                            onPressed: () {
+                              _noteController.text = reason;
+                              setState(() => _errorText = null);
+                            },
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _noteController,
+                    decoration: const InputDecoration(
+                      labelText: 'Sabab (majburiy)',
+                      hintText: 'Masalan: Singan yoki muddati o\'tgan',
+                    ),
+                  ),
+                  if (_errorText != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _errorText!,
+                      style: const TextStyle(
+                        color: Colors.red,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _submitting ? null : _submit,
+                    child: const Text(AppStringsUz.writeOffSubmit),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

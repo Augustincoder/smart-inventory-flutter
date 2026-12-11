@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
@@ -150,6 +151,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                       ? AppStringsUz.scannerClose
                       : AppStringsUz.scannerOpen,
                 ),
+              ),
+              const SizedBox(width: 4),
+              IconButton.outlined(
+                tooltip: AppStringsUz.tabHistory,
+                onPressed: () => context.go('/sales'),
+                icon: const Icon(Icons.receipt_long_rounded),
               ),
             ],
           ),

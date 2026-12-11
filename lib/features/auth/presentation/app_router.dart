@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../pos/presentation/pos_screen.dart';
+import '../../sales/presentation/sale_detail_screen.dart';
+import '../../sales/presentation/sales_history_screen.dart';
+import '../../sales/presentation/write_off_screen.dart';
 import '../../shell/presentation/role_shell_screen.dart';
 import '../../sync_center/presentation/sync_center_screen.dart';
 import '../domain/user_model.dart';
@@ -65,10 +68,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/sales',
-            builder: (context, state) => const PhasePlaceholderPage(
-              title: AppStringsUz.tabHistory,
-              subtitle: '4-bosqichda sotuvlar tarixi, vozvrat va spisaniya qo\'shiladi.',
-            ),
+            builder: (context, state) => const SalesHistoryScreen(),
+          ),
+          GoRoute(
+            path: '/sales/write-off',
+            builder: (context, state) => const WriteOffScreen(),
+          ),
+          GoRoute(
+            path: '/sales/:saleId',
+            builder:
+                (context, state) => SaleDetailScreen(
+                  saleId: state.pathParameters['saleId']!,
+                ),
           ),
           GoRoute(
             path: '/sync',
