@@ -1,0 +1,454 @@
+import 'dart:async';
+
+import 'package:decimal/decimal.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/network/api_exception.dart';
+import '../../../core/utils/decimal_utils.dart';
+import '../../../data/local/app_database.dart';
+import '../../../data/remote/catalog_api.dart';
+import '../../../sync/sync_engine.dart';
+import '../../scanner/presentation/android_camera_scanner.dart';
+
+class ProductFormScreen extends ConsumerStatefulWidget {
+  const ProductFormScreen({
+    this.productId,
+    this.initialBarcode,
+    super.key,
+  });
+
+  final String? productId;
+  final String? initialBarcode;
+
+  @override
+  ConsumerState<ProductFormScreen> createState() => _ProductFormScreenState();
+}
+
+class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _barcodeController = TextEditingController();
+  final _shortCodeController = TextEditingController();
+  final _packageNameController = TextEditingController();
+  final _packageQtyController = TextEditingController(text: '1');
+  final _costPriceController = TextEditingController();
+  final _sellingPriceController = TextEditingController();
+  final _minStockController = TextEditingController(text: '0');
+
+  String? _categoryId;
+  String _unitType = 'pcs';
+  bool _isQuickPick = false;
+  bool _loadingExisting = false;
+  bool _submitting = false;
+  String? _errorText;
+
+  bool get _isEditing => widget.productId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialBarcode != null) {
+      _barcodeController.text = widget.initialBarcode!;
+    }
+    if (_isEditing) {
+      unawaited(_loadProduct(widget.productId!));
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _barcodeController.dispose();
+    _shortCodeController.dispose();
+    _packageNameController.dispose();
+    _packageQtyController.dispose();
+    _costPriceController.dispose();
+    _sellingPriceController.dispose();
+    _minStockController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadProduct(String id) async {
+    setState(() => _loadingExisting = true);
+    final entry =
+        await ref.read(appDatabaseProvider).productDao.watchProductById(id).first;
+    if (!mounted) return;
+    if (entry != null) {
+      final p = entry.product;
+      _nameController.text = p.name;
+      _barcodeController.text = p.barcode ?? '';
+      _shortCodeController.text = p.shortCode ?? '';
+      _packageNameController.text = p.packageName ?? '';
+      _packageQtyController.text = DecimalUtils.formatQty(p.packageQty);
+      _costPriceController.text =
+          p.costPrice == null ? '' : DecimalUtils.toApiMoneyString(p.costPrice!);
+      _sellingPriceController.text = DecimalUtils.toApiMoneyString(
+        p.sellingPrice,
+      );
+      _minStockController.text = DecimalUtils.formatQty(p.minStock);
+      _categoryId = p.categoryId;
+      _unitType = p.unitType;
+      _isQuickPick = p.isQuickPick;
+    }
+    setState(() => _loadingExisting = false);
+  }
+
+  Future<void> _scanBarcode() async {
+    final code = await showSingleBarcodeScannerSheet(context);
+    if (code != null && mounted) {
+      setState(() => _barcodeController.text = code);
+    }
+  }
+
+  Future<void> _createCategoryDialog() async {
+    final ctrl = TextEditingController();
+    final createdName = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Yangi toifa'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Toifa nomi'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text(AppStringsUz.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(ctrl.text.trim()),
+            child: const Text(AppStringsUz.save),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+
+    if (createdName == null || createdName.isEmpty || !mounted) return;
+    try {
+      final created = await ref
+          .read(catalogApiProvider)
+          .createCategory(name: createdName);
+      await ref.read(syncEngineProvider.notifier).syncNow();
+      if (mounted) {
+        setState(() => _categoryId = created['id'] as String?);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final packageQty =
+        DecimalUtils.tryParse(_packageQtyController.text) ?? Decimal.one;
+    final costPrice =
+        DecimalUtils.tryParse(_costPriceController.text) ?? Decimal.zero;
+    final sellingPrice = DecimalUtils.tryParse(_sellingPriceController.text);
+    final minStock =
+        DecimalUtils.tryParse(_minStockController.text) ?? Decimal.zero;
+
+    if (sellingPrice == null || sellingPrice < Decimal.zero) {
+      setState(() => _errorText = 'Sotuv narxi to\'g\'ri kiritilishi shart');
+      return;
+    }
+    if (packageQty <= Decimal.zero) {
+      setState(() => _errorText = 'Qadoq miqdori 0 dan katta bo\'lishi kerak');
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _errorText = null;
+    });
+
+    final req = ProductUpsertRequest(
+      categoryId: _categoryId,
+      barcode: _barcodeController.text,
+      shortCode: _shortCodeController.text,
+      name: _nameController.text,
+      unitType: _unitType,
+      packageName: _packageNameController.text,
+      packageQty: packageQty,
+      costPrice: costPrice,
+      sellingPrice: sellingPrice,
+      minStock: minStock,
+      isQuickPick: _isQuickPick,
+    );
+
+    try {
+      final api = ref.read(catalogApiProvider);
+      if (_isEditing) {
+        await api.updateProduct(widget.productId!, req);
+      } else {
+        await api.createProduct(req);
+      }
+      await ref.read(syncEngineProvider.notifier).syncNow();
+      if (mounted) {
+        context.go('/owner/inventory');
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorText = e.message;
+          _submitting = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _deleteProduct() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Tovarni o\'chirish'),
+        content: const Text(
+          'Tovar katalogdan o\'chiriladi (eski cheklarda saqlanib qoladi). Davom etasizmi?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text(AppStringsUz.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text(AppStringsUz.deleteEvent),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _submitting = true);
+    try {
+      await ref.read(catalogApiProvider).deleteProduct(widget.productId!);
+      await ref.read(syncEngineProvider.notifier).syncNow();
+      if (mounted) {
+        context.go('/owner/inventory');
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorText = e.message;
+          _submitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loadingExisting) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final categoriesStream =
+        ref.watch(appDatabaseProvider).productDao.watchActiveCategories();
+
+    return Form(
+      key: _formKey,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            children: [
+              IconButton(
+                onPressed: () => context.go('/owner/inventory'),
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+              Expanded(
+                child: Text(
+                  _isEditing
+                      ? AppStringsUz.editProductTitle
+                      : AppStringsUz.newProductButton,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              if (_isEditing)
+                IconButton(
+                  tooltip: AppStringsUz.deleteEvent,
+                  onPressed: _submitting ? null : _deleteProduct,
+                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _nameController,
+            decoration: const InputDecoration(labelText: 'Mahsulot nomi *'),
+            validator:
+                (v) =>
+                    v == null || v.trim().isEmpty
+                        ? 'Mahsulot nomini kiriting'
+                        : null,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _barcodeController,
+                  decoration: const InputDecoration(labelText: 'Shtrix-kod'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                onPressed: _scanBarcode,
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _shortCodeController,
+            decoration: const InputDecoration(labelText: 'Tezkor kod (PLU)'),
+          ),
+          const SizedBox(height: 12),
+          StreamBuilder<List<LocalCategory>>(
+            stream: categoriesStream,
+            builder: (context, snapshot) {
+              final cats = snapshot.data ?? const <LocalCategory>[];
+              final validCategory =
+                  cats.any((c) => c.id == _categoryId) ? _categoryId : null;
+              return Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String?>(
+                      initialValue: validCategory,
+                      decoration: const InputDecoration(labelText: 'Toifa'),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Toifasiz'),
+                        ),
+                        ...cats.map(
+                          (c) => DropdownMenuItem<String?>(
+                            value: c.id,
+                            child: Text(c.name),
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) => setState(() => _categoryId = val),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    tooltip: 'Yangi toifa',
+                    onPressed: _createCategoryDialog,
+                    icon: const Icon(Icons.create_new_folder_outlined),
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment<String>(value: 'pcs', label: Text('Dona (pcs)')),
+              ButtonSegment<String>(value: 'kg', label: Text('Kg')),
+              ButtonSegment<String>(value: 'l', label: Text('Litr (l)')),
+            ],
+            selected: <String>{_unitType},
+            onSelectionChanged: (sel) => setState(() => _unitType = sel.first),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _packageNameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Qadoq nomi',
+                    hintText: 'blok / quti',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextFormField(
+                  controller: _packageQtyController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(labelText: 'Qadoqdagi soni'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _costPriceController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(labelText: 'Tannarx (so\'m)'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextFormField(
+                  controller: _sellingPriceController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Sotuv narxi (so\'m) *',
+                  ),
+                  validator:
+                      (v) =>
+                          DecimalUtils.tryParse(v) == null
+                              ? 'Narx kiriting'
+                              : null,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _minStockController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Minimal qoldiq (Bozorlik chegarasi)',
+            ),
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            value: _isQuickPick,
+            onChanged: (val) => setState(() => _isQuickPick = val),
+            title: const Text('Tezkor tugmalarga chiqarish (Quick-Pick)'),
+          ),
+          if (_errorText != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _errorText!,
+              style: const TextStyle(
+                color: Colors.red,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _submitting ? null : _save,
+            child: const Text(AppStringsUz.save),
+          ),
+        ],
+      ),
+    );
+  }
+}

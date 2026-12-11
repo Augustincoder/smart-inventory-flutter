@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -248,6 +249,21 @@ class SyncCenterScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 16),
+        if (isOwnerSettingsTab && isOwner) ...[
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.people_outline_rounded),
+              title: const Text(
+                AppStringsUz.staffManagementTitle,
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('Sotuvchi qo\'shish va bloklash'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.go('/owner/users'),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         outboxAsync.when(
           loading: () => const Center(
             child: Padding(

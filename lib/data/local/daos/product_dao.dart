@@ -25,6 +25,16 @@ class ProductWithEffectiveStock {
 class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
   ProductDao(super.db);
 
+  Stream<List<LocalCategory>> watchActiveCategories() {
+    return (select(localCategories)
+          ..where((t) => t.deletedAt.isNull())
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.sortOrder),
+            (t) => OrderingTerm.asc(t.name),
+          ]))
+        .watch();
+  }
+
   Stream<List<ProductWithEffectiveStock>> watchActiveProducts() {
     final productsStream =
         (select(localProducts)

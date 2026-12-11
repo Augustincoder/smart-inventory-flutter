@@ -12,6 +12,7 @@ import 'package:smart_inventory_app/core/constants/app_strings_uz.dart';
 import 'package:smart_inventory_app/core/security/token_storage.dart';
 import 'package:smart_inventory_app/data/local/app_database.dart';
 import 'package:smart_inventory_app/data/remote/auth_api.dart';
+import 'package:smart_inventory_app/data/remote/reports_api.dart';
 import 'package:smart_inventory_app/data/remote/sync_api.dart';
 import 'package:smart_inventory_app/features/auth/domain/user_model.dart';
 import 'package:smart_inventory_app/features/auth/presentation/app_router.dart';
@@ -29,6 +30,8 @@ class FakeOfflineConnectivity implements ConnectivityWatcher {
 }
 
 class MockSyncApi extends Mock implements SyncApi {}
+
+class MockReportsApi extends Mock implements ReportsApi {}
 
 class FakeTokenStorage implements TokenStorage {
   TokenResponseModel? _session;
@@ -81,6 +84,7 @@ void main() {
   late AppDatabase db;
   late bool dbClosed;
   late MockAuthApi mockAuthApi;
+  late MockReportsApi mockReportsApi;
   late SharedPreferences prefs;
 
   setUp(() async {
@@ -90,6 +94,25 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     dbClosed = false;
     mockAuthApi = MockAuthApi();
+    mockReportsApi = MockReportsApi();
+    when(
+      () => mockReportsApi.getSummary(
+        dateFrom: any(named: 'dateFrom'),
+        dateTo: any(named: 'dateTo'),
+      ),
+    ).thenAnswer(
+      (_) async => SummaryReportResponseDto(
+        dateFrom: DateTime.utc(2026, 12, 11),
+        dateTo: DateTime.utc(2026, 12, 11),
+        totalRevenue: Decimal.parse('500000.00'),
+        totalCost: Decimal.parse('400000.00'),
+        grossProfit: Decimal.parse('100000.00'),
+        salesCount: 8,
+        paymentBreakdown: {'cash': Decimal.parse('500000.00')},
+        top10Products: const [],
+        negativeStockProducts: const [],
+      ),
+    );
   });
 
   tearDown(() async {
@@ -236,6 +259,7 @@ void main() {
             tokenStorageProvider.overrideWithValue(tokenStorage),
             appDatabaseProvider.overrideWithValue(db),
             authApiProvider.overrideWithValue(mockAuthApi),
+            reportsApiProvider.overrideWithValue(mockReportsApi),
             syncApiProvider.overrideWithValue(MockSyncApi()),
             connectivityWatcherProvider.overrideWithValue(
               FakeOfflineConnectivity(),
@@ -252,6 +276,8 @@ void main() {
       expect(find.text(AppStringsUz.tabSync), findsOneWidget);
       expect(find.text(AppStringsUz.tabDashboard), findsNothing);
       expect(find.text(AppStringsUz.tabShoppingList), findsNothing);
+      expect(find.text(AppStringsUz.grossProfitLabel), findsNothing);
+      expect(find.text(AppStringsUz.totalCostLabel), findsNothing);
 
       final element = tester.element(find.byType(SmartInventoryApp));
       final container = ProviderScope.containerOf(element);
@@ -260,6 +286,11 @@ void main() {
 
       expect(find.text(AppStringsUz.tabPos), findsWidgets);
       expect(find.text(AppStringsUz.tabDashboard), findsNothing);
+
+      container.read(appRouterProvider).go('/owner/users');
+      await tester.pumpAndSettle();
+      expect(find.text(AppStringsUz.tabPos), findsWidgets);
+      expect(find.text(AppStringsUz.staffManagementTitle), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);
@@ -279,6 +310,7 @@ void main() {
             tokenStorageProvider.overrideWithValue(tokenStorage),
             appDatabaseProvider.overrideWithValue(db),
             authApiProvider.overrideWithValue(mockAuthApi),
+            reportsApiProvider.overrideWithValue(mockReportsApi),
             syncApiProvider.overrideWithValue(MockSyncApi()),
             connectivityWatcherProvider.overrideWithValue(
               FakeOfflineConnectivity(),
@@ -295,6 +327,9 @@ void main() {
       expect(find.text(AppStringsUz.tabPos), findsOneWidget);
       expect(find.text(AppStringsUz.tabInventory), findsOneWidget);
       expect(find.text(AppStringsUz.tabSettings), findsOneWidget);
+      expect(find.text(AppStringsUz.totalRevenueLabel), findsOneWidget);
+      expect(find.text(AppStringsUz.totalCostLabel), findsOneWidget);
+      expect(find.text(AppStringsUz.grossProfitLabel), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);

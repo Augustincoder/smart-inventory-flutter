@@ -158,4 +158,18 @@ abstract final class AppStringsUz {
   static const String adjustmentSuccess = 'Reviziya muvaffaqiyatli saqlandi!';
   static const String ownerOnlyActionError =
       'Bu amal faqat do\'kon egasi (owner) uchun ruxsat etilgan';
+
+  // Owner Catalog, Dashboard & Staff Management
+  static const String newProductButton = 'Yangi tovar';
+  static const String editProductTitle = 'Tovarni tahrirlash';
+  static const String filterLowStock = 'Faqat kam qolganlar';
+  static const String filterNegativeStock = 'Manfiy qoldiq';
+  static const String totalRevenueLabel = 'Jami tushum';
+  static const String totalCostLabel = 'Jami tannarx';
+  static const String grossProfitLabel = 'Sof foyda';
+  static const String salesCountLabel = 'Cheklar soni';
+  static const String top10ProductsTitle = 'TOP-10 mahsulotlar';
+  static const String negativeStockTitle = 'Manfiy qoldiqli tovarlar';
+  static const String staffManagementTitle = 'Xodimlar (Sotuvchilar)';
+  static const String newCashierButton = 'Yangi sotuvchi';
 }

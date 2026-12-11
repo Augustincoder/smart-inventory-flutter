@@ -2,11 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/constants/app_strings_uz.dart';
-import '../../inventory/presentation/inventory_hub_screen.dart';
 import '../../inventory/presentation/standalone_stock_receipt_screen.dart';
 import '../../inventory/presentation/stocktaking_screen.dart';
 import '../../pos/presentation/pos_screen.dart';
+import '../../products/presentation/product_catalog_screen.dart';
+import '../../products/presentation/product_form_screen.dart';
+import '../../reports/presentation/owner_dashboard_screen.dart';
 import '../../sales/presentation/sale_detail_screen.dart';
 import '../../sales/presentation/sales_history_screen.dart';
 import '../../sales/presentation/write_off_screen.dart';
@@ -16,6 +17,7 @@ import '../../sync_center/presentation/sync_center_screen.dart';
 import '../domain/user_model.dart';
 import 'auth_controller.dart';
 import 'login_screen.dart';
+import 'users_management_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshListenable = _RouterRefreshNotifier(ref);
@@ -91,10 +93,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/owner/dashboard',
-            builder: (context, state) => const PhasePlaceholderPage(
-              title: AppStringsUz.tabDashboard,
-              subtitle: '6-bosqichda egasi uchun kunlik foyda va hisobotlar qo\'shiladi.',
-            ),
+            builder: (context, state) => const OwnerDashboardScreen(),
           ),
           GoRoute(
             path: '/owner/shopping-list',
@@ -102,7 +101,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/owner/inventory',
-            builder: (context, state) => const InventoryHubScreen(),
+            builder: (context, state) => const ProductCatalogScreen(),
           ),
           GoRoute(
             path: '/owner/inventory/receipt',
@@ -114,6 +113,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 (context, state) => StocktakingScreen(
                   initialProductId: state.uri.queryParameters['productId'],
                 ),
+          ),
+          GoRoute(
+            path: '/owner/products/new',
+            builder:
+                (context, state) => ProductFormScreen(
+                  initialBarcode: state.uri.queryParameters['barcode'],
+                ),
+          ),
+          GoRoute(
+            path: '/owner/products/:productId/edit',
+            builder:
+                (context, state) => ProductFormScreen(
+                  productId: state.pathParameters['productId'],
+                ),
+          ),
+          GoRoute(
+            path: '/owner/users',
+            builder: (context, state) => const UsersManagementScreen(),
           ),
           GoRoute(
             path: '/owner/settings',

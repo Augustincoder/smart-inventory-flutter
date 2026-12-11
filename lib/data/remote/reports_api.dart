@@ -127,6 +127,115 @@ class ShoppingListResponseDto {
   }
 }
 
+class TopProductItemDto {
+  const TopProductItemDto({
+    required this.productId,
+    required this.name,
+    required this.unitType,
+    required this.totalQtySold,
+    required this.totalRevenue,
+    required this.totalCost,
+    required this.grossProfit,
+  });
+
+  final String productId;
+  final String name;
+  final String unitType;
+  final Decimal totalQtySold;
+  final Decimal totalRevenue;
+  final Decimal totalCost;
+  final Decimal grossProfit;
+
+  factory TopProductItemDto.fromJson(Map<String, dynamic> json) {
+    return TopProductItemDto(
+      productId: json['product_id'] as String,
+      name: json['name'] as String,
+      unitType: json['unit_type'] as String,
+      totalQtySold: Decimal.parse(json['total_qty_sold'].toString()),
+      totalRevenue: Decimal.parse(json['total_revenue'].toString()),
+      totalCost: Decimal.parse(json['total_cost'].toString()),
+      grossProfit: Decimal.parse(json['gross_profit'].toString()),
+    );
+  }
+}
+
+class NegativeStockItemDto {
+  const NegativeStockItemDto({
+    required this.productId,
+    required this.name,
+    required this.unitType,
+    required this.currentStock,
+  });
+
+  final String productId;
+  final String name;
+  final String unitType;
+  final Decimal currentStock;
+
+  factory NegativeStockItemDto.fromJson(Map<String, dynamic> json) {
+    return NegativeStockItemDto(
+      productId: json['product_id'] as String,
+      name: json['name'] as String,
+      unitType: json['unit_type'] as String,
+      currentStock: Decimal.parse(json['current_stock'].toString()),
+    );
+  }
+}
+
+class SummaryReportResponseDto {
+  const SummaryReportResponseDto({
+    required this.dateFrom,
+    required this.dateTo,
+    required this.totalRevenue,
+    required this.totalCost,
+    required this.grossProfit,
+    required this.salesCount,
+    required this.paymentBreakdown,
+    required this.top10Products,
+    required this.negativeStockProducts,
+  });
+
+  final DateTime dateFrom;
+  final DateTime dateTo;
+  final Decimal totalRevenue;
+  final Decimal totalCost;
+  final Decimal grossProfit;
+  final int salesCount;
+  final Map<String, Decimal> paymentBreakdown;
+  final List<TopProductItemDto> top10Products;
+  final List<NegativeStockItemDto> negativeStockProducts;
+
+  factory SummaryReportResponseDto.fromJson(Map<String, dynamic> json) {
+    final rawBreakdown =
+        json['payment_breakdown'] as Map<String, dynamic>? ?? const {};
+    final breakdown = <String, Decimal>{
+      for (final e in rawBreakdown.entries)
+        e.key: Decimal.parse(e.value.toString()),
+    };
+    final rawTop = json['top_10_products'] as List<dynamic>? ?? const [];
+    final rawNeg =
+        json['negative_stock_products'] as List<dynamic>? ?? const [];
+
+    return SummaryReportResponseDto(
+      dateFrom: DateTime.parse(json['date_from'] as String),
+      dateTo: DateTime.parse(json['date_to'] as String),
+      totalRevenue: Decimal.parse(json['total_revenue'].toString()),
+      totalCost: Decimal.parse(json['total_cost'].toString()),
+      grossProfit: Decimal.parse(json['gross_profit'].toString()),
+      salesCount: (json['sales_count'] as num).toInt(),
+      paymentBreakdown: breakdown,
+      top10Products: rawTop
+          .map((e) => TopProductItemDto.fromJson(e as Map<String, dynamic>))
+          .toList(growable: false),
+      negativeStockProducts: rawNeg
+          .map(
+            (e) => NegativeStockItemDto.fromJson(e as Map<String, dynamic>),
+          )
+          .toList(growable: false),
+    );
+  }
+}
+
 class ReportsApi {
   ReportsApi(this._dio);
 
@@ -145,6 +254,29 @@ class ReportsApi {
         },
       );
       return ShoppingListResponseDto.fromJson(response.data!);
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
+  Future<SummaryReportResponseDto> getSummary({
+    required DateTime dateFrom,
+    required DateTime dateTo,
+  }) async {
+    String fmtDate(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
+
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/api/v1/reports/summary',
+        queryParameters: <String, dynamic>{
+          'date_from': fmtDate(dateFrom),
+          'date_to': fmtDate(dateTo),
+        },
+      );
+      return SummaryReportResponseDto.fromJson(response.data!);
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
