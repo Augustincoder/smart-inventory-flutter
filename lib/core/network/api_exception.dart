@@ -16,6 +16,11 @@ class ApiException implements Exception {
   final String message;
   final dynamic details;
 
+  bool get isRetryableNetworkError =>
+      code == 'NETWORK_ERROR' ||
+      code == 'TIMEOUT' ||
+      (statusCode != null && statusCode! >= 500);
+
   factory ApiException.fromDioException(DioException error) {
     if (error.type == DioExceptionType.connectionTimeout ||
         error.type == DioExceptionType.receiveTimeout ||

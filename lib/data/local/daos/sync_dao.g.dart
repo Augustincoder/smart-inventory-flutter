@@ -4,6 +4,8 @@ part of 'sync_dao.dart';
 
 // ignore_for_file: type=lint
 mixin _$SyncDaoMixin on DatabaseAccessor<AppDatabase> {
+  $LocalCategoriesTable get localCategories => attachedDatabase.localCategories;
+  $LocalProductsTable get localProducts => attachedDatabase.localProducts;
   $SyncOutboxTable get syncOutbox => attachedDatabase.syncOutbox;
   $PendingStockDeltasTable get pendingStockDeltas =>
       attachedDatabase.pendingStockDeltas;
@@ -15,6 +17,13 @@ mixin _$SyncDaoMixin on DatabaseAccessor<AppDatabase> {
 class SyncDaoManager {
   final _$SyncDaoMixin _db;
   SyncDaoManager(this._db);
+  $$LocalCategoriesTableTableManager get localCategories =>
+      $$LocalCategoriesTableTableManager(
+        _db.attachedDatabase,
+        _db.localCategories,
+      );
+  $$LocalProductsTableTableManager get localProducts =>
+      $$LocalProductsTableTableManager(_db.attachedDatabase, _db.localProducts);
   $$SyncOutboxTableTableManager get syncOutbox =>
       $$SyncOutboxTableTableManager(_db.attachedDatabase, _db.syncOutbox);
   $$PendingStockDeltasTableTableManager get pendingStockDeltas =>

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
+import 'sync_status_banner.dart';
 
 class _ShellTab {
   const _ShellTab({
@@ -169,7 +170,12 @@ class RoleShellScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: child,
+      body: Column(
+        children: [
+          const SyncStatusBanner(),
+          Expanded(child: child),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: activeIndex,
         onDestinationSelected: (index) {

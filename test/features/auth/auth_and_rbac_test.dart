@@ -12,11 +12,23 @@ import 'package:smart_inventory_app/core/constants/app_strings_uz.dart';
 import 'package:smart_inventory_app/core/security/token_storage.dart';
 import 'package:smart_inventory_app/data/local/app_database.dart';
 import 'package:smart_inventory_app/data/remote/auth_api.dart';
+import 'package:smart_inventory_app/data/remote/sync_api.dart';
 import 'package:smart_inventory_app/features/auth/domain/user_model.dart';
 import 'package:smart_inventory_app/features/auth/presentation/app_router.dart';
 import 'package:smart_inventory_app/features/auth/presentation/auth_controller.dart';
+import 'package:smart_inventory_app/sync/connectivity_watcher.dart';
 
 class MockAuthApi extends Mock implements AuthApi {}
+
+class FakeOfflineConnectivity implements ConnectivityWatcher {
+  @override
+  Future<bool> isOnline() async => false;
+
+  @override
+  Stream<bool> get onOnlineChanged => const Stream<bool>.empty();
+}
+
+class MockSyncApi extends Mock implements SyncApi {}
 
 class FakeTokenStorage implements TokenStorage {
   TokenResponseModel? _session;
@@ -67,6 +79,7 @@ TokenResponseModel _makeTokenResponse(UserRole role) {
 void main() {
   late FakeTokenStorage tokenStorage;
   late AppDatabase db;
+  late bool dbClosed;
   late MockAuthApi mockAuthApi;
   late SharedPreferences prefs;
 
@@ -75,11 +88,15 @@ void main() {
     prefs = await SharedPreferences.getInstance();
     tokenStorage = FakeTokenStorage();
     db = AppDatabase(NativeDatabase.memory());
+    dbClosed = false;
     mockAuthApi = MockAuthApi();
   });
 
   tearDown(() async {
-    await db.close();
+    if (!dbClosed) {
+      await db.close();
+      dbClosed = true;
+    }
   });
 
   ProviderContainer createContainer() {
@@ -219,6 +236,10 @@ void main() {
             tokenStorageProvider.overrideWithValue(tokenStorage),
             appDatabaseProvider.overrideWithValue(db),
             authApiProvider.overrideWithValue(mockAuthApi),
+            syncApiProvider.overrideWithValue(MockSyncApi()),
+            connectivityWatcherProvider.overrideWithValue(
+              FakeOfflineConnectivity(),
+            ),
           ],
           child: const SmartInventoryApp(),
         ),
@@ -239,6 +260,13 @@ void main() {
 
       expect(find.text(AppStringsUz.tabPos), findsWidgets);
       expect(find.text(AppStringsUz.tabDashboard), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+      await tester.runAsync(() async {
+        await db.close();
+        dbClosed = true;
+      });
     });
 
     testWidgets('owner sees all 5 tabs', (tester) async {
@@ -251,6 +279,10 @@ void main() {
             tokenStorageProvider.overrideWithValue(tokenStorage),
             appDatabaseProvider.overrideWithValue(db),
             authApiProvider.overrideWithValue(mockAuthApi),
+            syncApiProvider.overrideWithValue(MockSyncApi()),
+            connectivityWatcherProvider.overrideWithValue(
+              FakeOfflineConnectivity(),
+            ),
           ],
           child: const SmartInventoryApp(),
         ),
@@ -263,6 +295,13 @@ void main() {
       expect(find.text(AppStringsUz.tabPos), findsOneWidget);
       expect(find.text(AppStringsUz.tabInventory), findsOneWidget);
       expect(find.text(AppStringsUz.tabSettings), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+      await tester.runAsync(() async {
+        await db.close();
+        dbClosed = true;
+      });
     });
   });
 }

@@ -1,0 +1,47 @@
+enum SyncPhase { idle, syncing, offline, error }
+
+class SyncState {
+  const SyncState({
+    required this.phase,
+    required this.isOnline,
+    this.pendingCount = 0,
+    this.failedCount = 0,
+    this.lastSyncSuccessAt,
+    this.lastErrorMessage,
+  });
+
+  const SyncState.initial()
+    : this(
+        phase: SyncPhase.idle,
+        isOnline: true,
+      );
+
+  final SyncPhase phase;
+  final bool isOnline;
+  final int pendingCount;
+  final int failedCount;
+  final DateTime? lastSyncSuccessAt;
+  final String? lastErrorMessage;
+
+  int get totalUnsynced => pendingCount + failedCount;
+
+  SyncState copyWith({
+    SyncPhase? phase,
+    bool? isOnline,
+    int? pendingCount,
+    int? failedCount,
+    DateTime? lastSyncSuccessAt,
+    String? lastErrorMessage,
+    bool clearError = false,
+  }) {
+    return SyncState(
+      phase: phase ?? this.phase,
+      isOnline: isOnline ?? this.isOnline,
+      pendingCount: pendingCount ?? this.pendingCount,
+      failedCount: failedCount ?? this.failedCount,
+      lastSyncSuccessAt: lastSyncSuccessAt ?? this.lastSyncSuccessAt,
+      lastErrorMessage:
+          clearError ? null : (lastErrorMessage ?? this.lastErrorMessage),
+    );
+  }
+}

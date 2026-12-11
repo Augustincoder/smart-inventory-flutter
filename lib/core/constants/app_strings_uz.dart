@@ -61,4 +61,32 @@ abstract final class AppStringsUz {
   static const String rateLimitExceeded =
       'Juda ko\'p urinish. Biroz kutib qayta urinib ko\'ring.';
   static const String unknownError = 'Kutilmagan xatolik yuz berdi.';
+
+  // Sync & Sync Center
+  static const String syncingNow = 'Sinxronlanmoqda...';
+  static const String syncedAll = 'Sinxronlandi';
+  static const String offlineMode = 'Offline rejim';
+  static String offlinePendingBanner(int count) =>
+      count > 0
+          ? 'Offline rejim • $count ta hodisa kutilmoqda'
+          : 'Offline rejim';
+  static String pendingBanner(int count) =>
+      '$count ta hodisa sinxronlanishini kutmoqda';
+  static String failedBanner(int count) =>
+      '$count ta hodisada xatolik — ko\'rish uchun bosing';
+  static const String syncNowButton = 'Hozir sinxronlash';
+  static const String syncCenterEmpty = 'Barcha ma\'lumotlar sinxronlangan';
+  static const String statusPending = 'Kutilmoqda';
+  static const String statusFailed = 'Xatolik';
+  static const String retryEvent = 'Qayta urinish';
+  static const String deleteEvent = 'O\'chirish';
+  static const String deleteEventConfirmTitle = 'Hodisani o\'chirish';
+  static const String deleteEventConfirmMessage =
+      'Ushbu xatolik bergan hodisani navbatdan butunlay o\'chirasizmi?';
+  static const String lastSyncLabel = 'Oxirgi sinxronizatsiya';
+  static const String neverSynced = 'Hali sinxronlanmagan';
+  static const String pendingCountLabel = 'Kutilmoqda';
+  static const String failedCountLabel = 'Xatoliklar';
+  static const String onlineLabel = 'Onlayn';
+  static const String offlineLabel = 'Oflayn';
 }

@@ -1,6 +1,11 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
+import '../../remote/sync_api.dart';
 import '../app_database.dart';
+import '../tables/local_categories.dart';
+import '../tables/local_products.dart';
 import '../tables/local_sales.dart';
 import '../tables/pending_stock_deltas.dart';
 import '../tables/sync_metadata.dart';
@@ -9,7 +14,14 @@ import '../tables/sync_outbox.dart';
 part 'sync_dao.g.dart';
 
 @DriftAccessor(
-  tables: [SyncOutbox, PendingStockDeltas, LocalSales, SyncMetadata],
+  tables: [
+    LocalCategories,
+    LocalProducts,
+    SyncOutbox,
+    PendingStockDeltas,
+    LocalSales,
+    SyncMetadata,
+  ],
 )
 class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
   SyncDao(super.db);
@@ -38,17 +50,79 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
         .get();
   }
 
+  /// Applies all `/sync/push` results in a single atomic Drift transaction.
+  Future<void> applyPushResults(List<SyncEventResultDto> results) async {
+    if (results.isEmpty) return;
+    await transaction(() async {
+      for (final r in results) {
+        if (r.status == 'applied' || r.status == 'duplicate') {
+          await (delete(syncOutbox)
+                ..where((t) => t.eventId.equals(r.eventId)))
+              .go();
+          await (delete(pendingStockDeltas)
+                ..where((t) => t.eventId.equals(r.eventId)))
+              .go();
+          await (update(localSales)..where((t) => t.id.equals(r.eventId))).write(
+            LocalSalesCompanion(
+              syncStatus: const Value('synced'),
+              warningsJson:
+                  r.warnings.isEmpty
+                      ? const Value.absent()
+                      : Value(jsonEncode(r.warnings)),
+            ),
+          );
+        } else {
+          await (update(syncOutbox)..where((t) => t.eventId.equals(r.eventId)))
+              .write(
+                SyncOutboxCompanion(
+                  status: const Value('failed'),
+                  lastErrorCode: Value(r.errorCode),
+                  lastErrorMessage: Value(r.errorMessage),
+                ),
+              );
+          await (delete(pendingStockDeltas)
+                ..where((t) => t.eventId.equals(r.eventId)))
+              .go();
+          await (update(localSales)..where((t) => t.id.equals(r.eventId))).write(
+            const LocalSalesCompanion(syncStatus: Value('failed')),
+          );
+        }
+      }
+    });
+  }
+
+  /// Upserts pulled categories/products and updates sync metadata in one transaction.
+  Future<void> applyPullSnapshot({
+    required List<LocalCategoriesCompanion> categories,
+    required List<LocalProductsCompanion> products,
+    required DateTime serverTime,
+    required DateTime syncedAt,
+  }) async {
+    await transaction(() async {
+      if (categories.isNotEmpty) {
+        await batch((b) {
+          b.insertAllOnConflictUpdate(localCategories, categories);
+        });
+      }
+      if (products.isNotEmpty) {
+        await batch((b) {
+          b.insertAllOnConflictUpdate(localProducts, products);
+        });
+      }
+      await setMeta('last_pull_at', serverTime.toUtc().toIso8601String());
+      await setMeta('last_sync_success_at', syncedAt.toUtc().toIso8601String());
+    });
+  }
+
   /// Removes a synced/duplicate event, clears its pending deltas, and marks local sale synced.
   Future<void> markEventSynced(String eventId) async {
-    await transaction(() async {
-      await (delete(syncOutbox)..where((t) => t.eventId.equals(eventId))).go();
-      await (delete(pendingStockDeltas)
-            ..where((t) => t.eventId.equals(eventId)))
-          .go();
-      await (update(localSales)..where((t) => t.id.equals(eventId))).write(
-        const LocalSalesCompanion(syncStatus: Value('synced')),
-      );
-    });
+    await applyPushResults([
+      SyncEventResultDto(
+        eventId: eventId,
+        status: 'applied',
+        warnings: const [],
+      ),
+    ]);
   }
 
   /// Marks an event as `failed` and removes its optimistic deltas so UI reflects server state.
@@ -57,22 +131,15 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
     String? errorCode,
     String? errorMessage,
   }) async {
-    await transaction(() async {
-      await (update(syncOutbox)..where((t) => t.eventId.equals(eventId)))
-          .write(
-            SyncOutboxCompanion(
-              status: const Value('failed'),
-              lastErrorCode: Value(errorCode),
-              lastErrorMessage: Value(errorMessage),
-            ),
-          );
-      await (delete(pendingStockDeltas)
-            ..where((t) => t.eventId.equals(eventId)))
-          .go();
-      await (update(localSales)..where((t) => t.id.equals(eventId))).write(
-        const LocalSalesCompanion(syncStatus: Value('failed')),
-      );
-    });
+    await applyPushResults([
+      SyncEventResultDto(
+        eventId: eventId,
+        status: 'error',
+        warnings: const [],
+        errorCode: errorCode,
+        errorMessage: errorMessage,
+      ),
+    ]);
   }
 
   Future<void> incrementRetryCount(String eventId) async {
@@ -80,6 +147,43 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
       'UPDATE sync_outbox SET retry_count = retry_count + 1 WHERE event_id = ?',
       [eventId],
     );
+  }
+
+  Future<void> incrementRetryCounts(List<String> eventIds) async {
+    if (eventIds.isEmpty) return;
+    await transaction(() async {
+      for (final id in eventIds) {
+        await incrementRetryCount(id);
+      }
+    });
+  }
+
+  /// Streams all outbox events ordered with `failed` first, then FIFO `createdAt`.
+  Stream<List<SyncOutboxData>> watchOutboxEvents() {
+    return (select(syncOutbox)..orderBy([
+          (t) => OrderingTerm.asc(t.status),
+          (t) => OrderingTerm.asc(t.createdAt),
+        ]))
+        .watch();
+  }
+
+  Future<void> retryFailedEvent(String eventId) async {
+    await (update(syncOutbox)..where((t) => t.eventId.equals(eventId))).write(
+      const SyncOutboxCompanion(
+        status: Value('pending'),
+        lastErrorCode: Value(null),
+        lastErrorMessage: Value(null),
+      ),
+    );
+  }
+
+  Future<void> deleteOutboxEvent(String eventId) async {
+    await transaction(() async {
+      await (delete(syncOutbox)..where((t) => t.eventId.equals(eventId))).go();
+      await (delete(pendingStockDeltas)
+            ..where((t) => t.eventId.equals(eventId)))
+          .go();
+    });
   }
 
   /// Counts all unsynced events (`pending` + `failed`) for the Logout Guard.

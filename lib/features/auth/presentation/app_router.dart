@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../shell/presentation/role_shell_screen.dart';
+import '../../sync_center/presentation/sync_center_screen.dart';
 import '../domain/user_model.dart';
 import 'auth_controller.dart';
 import 'login_screen.dart';
@@ -73,10 +74,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/sync',
-            builder: (context, state) => const PhasePlaceholderPage(
-              title: AppStringsUz.tabSync,
-              subtitle: '2-bosqichda Sync Center va offline navbat boshqaruvi qo\'shiladi.',
-            ),
+            builder: (context, state) => const SyncCenterScreen(),
           ),
           GoRoute(
             path: '/owner/dashboard',
@@ -101,10 +99,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/owner/settings',
-            builder: (context, state) => const PhasePlaceholderPage(
-              title: AppStringsUz.tabSettings,
-              subtitle: '2-6-bosqichlarda Sync Center va xodimlar boshqaruvi qo\'shiladi.',
-            ),
+            builder:
+                (context, state) =>
+                    const SyncCenterScreen(isOwnerSettingsTab: true),
           ),
         ],
       ),
