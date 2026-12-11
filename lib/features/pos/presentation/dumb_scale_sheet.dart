@@ -2,6 +2,7 @@ import 'package:decimal/decimal.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/dumb_scale_calc.dart';
 import '../../../data/local/daos/product_dao.dart';
@@ -159,6 +160,11 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
             controller: _controller,
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              DecimalTextInputFormatter(
+                decimalRange: _mode == _ScaleInputMode.price ? 2 : 3,
+              ),
+            ],
             onChanged: (_) => _recalculate(),
             decoration: InputDecoration(
               labelText:

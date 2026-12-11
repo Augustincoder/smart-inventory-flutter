@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../domain/pos_models.dart';
 import 'pos_controller.dart';
@@ -131,6 +132,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: AppStringsUz.cashReceivedLabel,

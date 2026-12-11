@@ -1,5 +1,6 @@
 import 'package:decimal/decimal.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smart_inventory_app/core/utils/decimal_input_formatter.dart';
 import 'package:smart_inventory_app/core/utils/decimal_utils.dart';
 
 void main() {
@@ -65,6 +66,38 @@ void main() {
       expect(DecimalUtils.tryParse('12,50'), Decimal.parse('12.50'));
       expect(DecimalUtils.tryParse('  '), isNull);
       expect(DecimalUtils.tryParse('abc'), isNull);
+    });
+
+    test('DecimalTextInputFormatter enforces decimal precision', () {
+      final formatter2 = DecimalTextInputFormatter(decimalRange: 2);
+      const oldVal = TextEditingValue(text: '14500.50');
+      expect(
+        formatter2
+            .formatEditUpdate(
+              oldVal,
+              const TextEditingValue(text: '14500.501'),
+            )
+            .text,
+        '14500.50',
+      );
+      expect(
+        formatter2
+            .formatEditUpdate(
+              const TextEditingValue(text: '14'),
+              const TextEditingValue(text: '14,25'),
+            )
+            .text,
+        '14,25',
+      );
+      expect(
+        formatter2
+            .formatEditUpdate(
+              oldVal,
+              const TextEditingValue(text: '14.5.0'),
+            )
+            .text,
+        '14500.50',
+      );
     });
   });
 }

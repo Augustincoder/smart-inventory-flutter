@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/daos/product_dao.dart';
@@ -190,6 +191,9 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
+                    inputFormatters: [
+                      DecimalTextInputFormatter(decimalRange: 3),
+                    ],
                     decoration: InputDecoration(
                       labelText: 'Miqdor (${_selected!.product.unitType})',
                     ),

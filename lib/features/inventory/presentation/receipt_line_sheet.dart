@@ -2,6 +2,7 @@ import 'package:decimal/decimal.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../domain/receipt_models.dart';
 
@@ -191,6 +192,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
               controller: _qtyController,
               autofocus: true,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
               onChanged: (_) => setState(() => _errorText = null),
               decoration: InputDecoration(
                 labelText:
@@ -203,6 +205,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             TextField(
               controller: _costController,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
               onChanged: (_) => setState(() => _errorText = null),
               decoration: InputDecoration(
                 labelText:

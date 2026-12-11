@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/daos/product_dao.dart';
@@ -227,6 +228,9 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
+                    inputFormatters: [
+                      DecimalTextInputFormatter(decimalRange: 3),
+                    ],
                     onChanged: (_) => setState(() => _errorText = null),
                     decoration: InputDecoration(
                       labelText:

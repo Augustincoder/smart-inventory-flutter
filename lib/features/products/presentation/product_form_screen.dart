@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/remote/catalog_api.dart';
@@ -382,6 +383,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+                  inputFormatters: [
+                    DecimalTextInputFormatter(decimalRange: 3),
+                  ],
                   decoration: const InputDecoration(labelText: 'Qadoqdagi soni'),
                 ),
               ),
@@ -396,6 +400,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+                  inputFormatters: [
+                    DecimalTextInputFormatter(decimalRange: 2),
+                  ],
                   decoration: const InputDecoration(labelText: 'Tannarx (so\'m)'),
                 ),
               ),
@@ -406,6 +413,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+                  inputFormatters: [
+                    DecimalTextInputFormatter(decimalRange: 2),
+                  ],
                   decoration: const InputDecoration(
                     labelText: 'Sotuv narxi (so\'m) *',
                   ),
@@ -422,6 +432,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           TextFormField(
             controller: _minStockController,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
             decoration: const InputDecoration(
               labelText: 'Minimal qoldiq (Bozorlik chegarasi)',
             ),
