@@ -1,0 +1,253 @@
+import 'package:decimal/decimal.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/utils/decimal_utils.dart';
+import '../domain/receipt_models.dart';
+
+Future<ReceiptLineDraft?> showReceiptLineSheet(
+  BuildContext context, {
+  required String productId,
+  required String productName,
+  required String unitType,
+  String? packageName,
+  required Decimal packageQty,
+  required Decimal defaultUnitCost,
+  Decimal? initialQty,
+  ReceiptInputMode? initialMode,
+}) {
+  return showModalBottomSheet<ReceiptLineDraft>(
+    context: context,
+    isScrollControlled: true,
+    builder:
+        (_) => _ReceiptLineSheet(
+          productId: productId,
+          productName: productName,
+          unitType: unitType,
+          packageName: packageName,
+          packageQty: packageQty,
+          defaultUnitCost: defaultUnitCost,
+          initialQty: initialQty,
+          initialMode: initialMode,
+        ),
+  );
+}
+
+class _ReceiptLineSheet extends StatefulWidget {
+  const _ReceiptLineSheet({
+    required this.productId,
+    required this.productName,
+    required this.unitType,
+    this.packageName,
+    required this.packageQty,
+    required this.defaultUnitCost,
+    this.initialQty,
+    this.initialMode,
+  });
+
+  final String productId;
+  final String productName;
+  final String unitType;
+  final String? packageName;
+  final Decimal packageQty;
+  final Decimal defaultUnitCost;
+  final Decimal? initialQty;
+  final ReceiptInputMode? initialMode;
+
+  @override
+  State<_ReceiptLineSheet> createState() => _ReceiptLineSheetState();
+}
+
+class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
+  late ReceiptInputMode _mode;
+  late final TextEditingController _qtyController;
+  late final TextEditingController _costController;
+  String? _errorText;
+
+  bool get _hasPackage => widget.packageQty > Decimal.one;
+
+  @override
+  void initState() {
+    super.initState();
+    _mode =
+        widget.initialMode ??
+        (_hasPackage ? ReceiptInputMode.package : ReceiptInputMode.unit);
+    _qtyController = TextEditingController(
+      text:
+          widget.initialQty == null
+              ? '1'
+              : DecimalUtils.formatQty(widget.initialQty!),
+    );
+    _costController = TextEditingController(
+      text: _defaultCostText(_mode),
+    );
+  }
+
+  @override
+  void dispose() {
+    _qtyController.dispose();
+    _costController.dispose();
+    super.dispose();
+  }
+
+  String _defaultCostText(ReceiptInputMode mode) {
+    final cost =
+        mode == ReceiptInputMode.package
+            ? DecimalUtils.roundMoney(widget.defaultUnitCost * widget.packageQty)
+            : DecimalUtils.roundMoney(widget.defaultUnitCost);
+    return cost == Decimal.zero ? '' : DecimalUtils.toApiMoneyString(cost);
+  }
+
+  void _onModeChanged(ReceiptInputMode newMode) {
+    setState(() {
+      _mode = newMode;
+      _costController.text = _defaultCostText(newMode);
+      _errorText = null;
+    });
+  }
+
+  void _submit() {
+    final qty = DecimalUtils.tryParse(_qtyController.text);
+    final cost = DecimalUtils.tryParse(_costController.text) ?? Decimal.zero;
+
+    if (qty == null || qty <= Decimal.zero) {
+      setState(() => _errorText = 'Miqdor 0 dan katta bo\'lishi kerak');
+      return;
+    }
+    if (cost < Decimal.zero) {
+      setState(() => _errorText = 'Narx manfiy bo\'lishi mumkin emas');
+      return;
+    }
+
+    Navigator.of(context).pop(
+      ReceiptLineDraft(
+        productId: widget.productId,
+        productName: widget.productName,
+        unitType: widget.unitType,
+        packageName: widget.packageName,
+        packageQty: widget.packageQty,
+        inputMode: _mode,
+        inputQty: DecimalUtils.roundQty(qty),
+        inputCost: DecimalUtils.roundMoney(cost),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final parsedQty = DecimalUtils.tryParse(_qtyController.text);
+    final parsedCost = DecimalUtils.tryParse(_costController.text) ?? Decimal.zero;
+    final resolvedBaseQty =
+        parsedQty == null
+            ? null
+            : (_mode == ReceiptInputMode.package
+                ? DecimalUtils.roundQty(parsedQty * widget.packageQty)
+                : DecimalUtils.roundQty(parsedQty));
+    final lineCost =
+        parsedQty == null
+            ? null
+            : DecimalUtils.roundMoney(parsedQty * parsedCost);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.productName,
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            if (_hasPackage) ...[
+              const SizedBox(height: 4),
+              Text(
+                '1 ${widget.packageName ?? 'qadoq'} = ${DecimalUtils.formatQty(widget.packageQty, unitType: widget.unitType)}',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Colors.grey.shade700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SegmentedButton<ReceiptInputMode>(
+                segments: [
+                  ButtonSegment<ReceiptInputMode>(
+                    value: ReceiptInputMode.package,
+                    label: Text(widget.packageName ?? ReceiptInputMode.package.labelUz),
+                  ),
+                  ButtonSegment<ReceiptInputMode>(
+                    value: ReceiptInputMode.unit,
+                    label: Text(ReceiptInputMode.unit.labelUz),
+                  ),
+                ],
+                selected: <ReceiptInputMode>{_mode},
+                onSelectionChanged: (sel) => _onModeChanged(sel.first),
+              ),
+            ],
+            const SizedBox(height: 16),
+            TextField(
+              controller: _qtyController,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() => _errorText = null),
+              decoration: InputDecoration(
+                labelText:
+                    _mode == ReceiptInputMode.package
+                        ? 'Miqdor (${widget.packageName ?? 'qadoq'})'
+                        : 'Miqdor (${widget.unitType})',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _costController,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => setState(() => _errorText = null),
+              decoration: InputDecoration(
+                labelText:
+                    _mode == ReceiptInputMode.package
+                        ? '1 ${widget.packageName ?? 'qadoq'} kelish narxi (so\'m)'
+                        : '1 ${widget.unitType} kelish narxi (so\'m)',
+              ),
+            ),
+            if (resolvedBaseQty != null && lineCost != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.teal.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  'Omborga: +${DecimalUtils.formatQty(resolvedBaseQty, unitType: widget.unitType)} • '
+                  'Jami: ${DecimalUtils.formatUzs(lineCost)}',
+                  style: TextStyle(
+                    color: Colors.teal.shade900,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ],
+            if (_errorText != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorText!,
+                style: const TextStyle(
+                  color: Colors.red,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _submit,
+              child: const Text(AppStringsUz.markPickedButton),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

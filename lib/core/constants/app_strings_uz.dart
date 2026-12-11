@@ -137,4 +137,25 @@ abstract final class AppStringsUz {
     'Singan',
     'Uyga olindi',
   ];
+
+  // Shopping List (Bozorlik), Stock Receipt (Kirim) & Stocktaking (Reviziya)
+  static const String bozorlikEmpty = 'Hozircha bozorlik uchun tugayotgan tovar yo\'q';
+  static const String bozorlikCachedBanner =
+      'Offline keshdan ko\'rsatilmoqda (oxirgi yuklangan ro\'yxat)';
+  static const String estimatedBudgetLabel = 'Taxminiy byudjet';
+  static const String pickedTotalLabel = 'Tanlangan summa';
+  static const String markPickedButton = 'Olindi';
+  static String convertToReceiptButton(int count) =>
+      'Omborga kirim qilish ($count ta tovar)';
+  static const String receiptTitle = 'Kirim (Nakladnoy)';
+  static const String supplierNoteHint = 'Yetkazib beruvchi / bozor (ixtiyoriy)';
+  static const String receiptSavedSuccess = 'Kirim saqlandi va navbatga qo\'shildi!';
+  static const String stocktakingTitle = 'Reviziya (Qoldiq tekshirish)';
+  static const String systemStockLabel = 'Tizimdagi qoldiq';
+  static const String actualStockLabel = 'Haqiqiy sanalgan miqdor';
+  static const String diffLabel = 'Farq';
+  static const String confirmAdjustmentButton = 'Reviziyani tasdiqlash';
+  static const String adjustmentSuccess = 'Reviziya muvaffaqiyatli saqlandi!';
+  static const String ownerOnlyActionError =
+      'Bu amal faqat do\'kon egasi (owner) uchun ruxsat etilgan';
 }

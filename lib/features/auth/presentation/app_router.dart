@@ -3,11 +3,15 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../inventory/presentation/inventory_hub_screen.dart';
+import '../../inventory/presentation/standalone_stock_receipt_screen.dart';
+import '../../inventory/presentation/stocktaking_screen.dart';
 import '../../pos/presentation/pos_screen.dart';
 import '../../sales/presentation/sale_detail_screen.dart';
 import '../../sales/presentation/sales_history_screen.dart';
 import '../../sales/presentation/write_off_screen.dart';
 import '../../shell/presentation/role_shell_screen.dart';
+import '../../shopping_list/presentation/shopping_list_screen.dart';
 import '../../sync_center/presentation/sync_center_screen.dart';
 import '../domain/user_model.dart';
 import 'auth_controller.dart';
@@ -94,17 +98,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/owner/shopping-list',
-            builder: (context, state) => const PhasePlaceholderPage(
-              title: AppStringsUz.tabShoppingList,
-              subtitle: '5-bosqichda Bozorlik ro\'yxati va tezkor kirim qo\'shiladi.',
-            ),
+            builder: (context, state) => const ShoppingListScreen(),
           ),
           GoRoute(
             path: '/owner/inventory',
-            builder: (context, state) => const PhasePlaceholderPage(
-              title: AppStringsUz.tabInventory,
-              subtitle: '5-6-bosqichlarda ombor, reviziya va mahsulotlar katalogi qo\'shiladi.',
-            ),
+            builder: (context, state) => const InventoryHubScreen(),
+          ),
+          GoRoute(
+            path: '/owner/inventory/receipt',
+            builder: (context, state) => const StandaloneStockReceiptScreen(),
+          ),
+          GoRoute(
+            path: '/owner/inventory/stocktaking',
+            builder:
+                (context, state) => StocktakingScreen(
+                  initialProductId: state.uri.queryParameters['productId'],
+                ),
           ),
           GoRoute(
             path: '/owner/settings',
