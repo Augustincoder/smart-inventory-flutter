@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Top face -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,27 L75,39 L54,51 L33,39 Z" />
+    <!-- Left face -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M33,42 L52.5,53.2 L52.5,77 L33,65.8 Z" />
+    <!-- Right face -->
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M75,42 L55.5,53.2 L55.5,77 L75,65.8 Z" />
+    <!-- Subtle ledger / barcode stripes on left face -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M37,49.5 L48.5,56.1 L48.5,58.6 L37,52 Z" />
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M37,55.5 L45.5,60.4 L45.5,62.9 L37,58 Z" />
+    <!-- Emerald badge cutout ring -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M70,55 A13,13 0 1,0 70,81 A13,13 0 1,0 70,55 Z" />
+    <!-- Emerald badge -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M70,57.5 A10.5,10.5 0 1,0 70,78.5 A10.5,10.5 0 1,0 70,57.5 Z" />
+    <!-- Checkmark -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M65.2,68.2 L68.6,71.6 L75.2,64.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.4" />
+</vector>

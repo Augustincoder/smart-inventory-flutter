@@ -35,6 +35,7 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
   ProductWithEffectiveStock? _selected;
   String? _errorText;
   bool _submitting = false;
+  int _auditedCount = 0;
 
   @override
   void initState() {
@@ -106,9 +107,24 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStringsUz.adjustmentSuccess)),
+        SnackBar(
+          content: const Text(
+            'Reviziya saqlandi! Keyingi tovarni skanerlang',
+          ),
+          action: SnackBarAction(
+            label: AppStringsUz.scannerOpen,
+            onPressed: () => unawaited(_scanProduct()),
+          ),
+        ),
       );
-      context.go('/owner/inventory');
+      setState(() {
+        _auditedCount += 1;
+        _selected = null;
+        _actualController.clear();
+        _noteController.text = 'Reviziya';
+        _errorText = null;
+        _submitting = false;
+      });
     } on InventoryOperationException catch (e) {
       if (mounted) {
         setState(() {
@@ -150,6 +166,13 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
         AppSubPageHeader(
           title: AppStringsUz.stocktakingTitle,
           onBack: () => context.go('/owner/inventory'),
+          trailing:
+              _auditedCount > 0
+                  ? StatusPill(
+                    label: '$_auditedCount ta tekshirildi',
+                    tone: StatusTone.success,
+                  )
+                  : null,
         ),
         Expanded(
           child: ListView(
@@ -161,9 +184,19 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
                     child: TextField(
                       controller: _searchController,
                       onChanged: (val) => setState(() => _query = val),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: AppStringsUz.searchProductHint,
-                        prefixIcon: Icon(Icons.search_rounded),
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon:
+                            _query.isEmpty
+                                ? null
+                                : IconButton(
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: const Icon(Icons.clear_rounded),
+                                ),
                       ),
                     ),
                   ),
@@ -267,6 +300,31 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
                           labelText:
                               '${AppStringsUz.actualStockLabel} (${_selected!.product.unitType})',
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          if (_selected!.effectiveStock >= Decimal.zero)
+                            ActionChip(
+                              label: Text(
+                                'Tizimdagidek (${DecimalUtils.formatQty(_selected!.effectiveStock)})',
+                              ),
+                              onPressed: () {
+                                _actualController.text = DecimalUtils.formatQty(
+                                  _selected!.effectiveStock,
+                                );
+                                setState(() => _errorText = null);
+                              },
+                            ),
+                          ActionChip(
+                            label: const Text('0 ga tushirish'),
+                            onPressed: () {
+                              _actualController.text = '0';
+                              setState(() => _errorText = null);
+                            },
+                          ),
+                        ],
                       ),
                       if (diff != null) ...[
                         const SizedBox(height: AppSpacing.md),

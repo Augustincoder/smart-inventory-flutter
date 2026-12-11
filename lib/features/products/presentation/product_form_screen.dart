@@ -185,6 +185,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       }
       await ref.read(syncEngineProvider.notifier).syncNow();
       if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _isEditing ? 'Tovar yangilandi!' : 'Yangi tovar qo\'shildi!',
+            ),
+          ),
+        );
         context.go('/owner/inventory');
       }
     } on ApiException catch (e) {
@@ -232,6 +239,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       await ref.read(catalogApiProvider).deleteProduct(widget.productId!);
       await ref.read(syncEngineProvider.notifier).syncNow();
       if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _isEditing ? 'Tovar yangilandi!' : 'Yangi tovar qo\'shildi!',
+            ),
+          ),
+        );
         context.go('/owner/inventory');
       }
     } on ApiException catch (e) {
@@ -251,6 +265,28 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     }
   }
 
+  void _applyMarkupPercent(int percent) {
+    final cost = DecimalUtils.tryParse(_costPriceController.text);
+    if (cost == null || cost <= Decimal.zero) return;
+    final factor = Decimal.fromInt(100 + percent);
+    final rawSelling = DecimalUtils.divideAndRound(
+      cost * factor,
+      Decimal.fromInt(100),
+      2,
+    );
+    final hundred = Decimal.fromInt(100);
+    final rounded100 =
+        DecimalUtils.roundHalfUp(
+          DecimalUtils.divideAndRound(rawSelling, hundred, 4),
+          0,
+        ) *
+        hundred;
+    _sellingPriceController.text = DecimalUtils.toApiMoneyString(
+      DecimalUtils.roundMoney(rounded100),
+    );
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loadingExisting) {
@@ -258,6 +294,21 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
     }
 
     final categoriesAsync = ref.watch(activeCategoriesProvider);
+    final parsedCost = DecimalUtils.tryParse(_costPriceController.text);
+    final parsedSelling = DecimalUtils.tryParse(_sellingPriceController.text);
+    final showMarkup = parsedCost != null && parsedCost > Decimal.zero;
+    final profit =
+        showMarkup && parsedSelling != null
+            ? DecimalUtils.roundMoney(parsedSelling - parsedCost)
+            : null;
+    final marginPct =
+        profit != null && parsedSelling != null && parsedSelling > Decimal.zero
+            ? DecimalUtils.divideAndRound(
+              profit * Decimal.fromInt(100),
+              parsedSelling,
+              1,
+            )
+            : null;
 
     return Form(
       key: _formKey,
@@ -447,6 +498,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                               inputFormatters: [
                                 DecimalTextInputFormatter(decimalRange: 2),
                               ],
+                              onChanged: (_) => setState(() {}),
                               decoration: const InputDecoration(
                                 labelText: 'Tannarx (so\'m)',
                               ),
@@ -463,6 +515,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                               inputFormatters: [
                                 DecimalTextInputFormatter(decimalRange: 2),
                               ],
+                              onChanged: (_) => setState(() {}),
                               decoration: const InputDecoration(
                                 labelText: 'Sotuv narxi (so\'m) *',
                               ),
@@ -475,6 +528,35 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                           ),
                         ],
                       ),
+                      if (showMarkup) ...[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [15, 20, 25, 30]
+                              .map(
+                                (pct) => ActionChip(
+                                  label: Text('+$pct%'),
+                                  onPressed: () => _applyMarkupPercent(pct),
+                                ),
+                              )
+                              .toList(growable: false),
+                        ),
+                      ],
+                      if (profit != null) ...[
+                        const SizedBox(height: 10),
+                        AppAlertBanner(
+                          message:
+                              profit < Decimal.zero
+                                  ? 'Zarar: ${DecimalUtils.formatUzs(profit)} (sotuv tannarxdan past)'
+                                  : 'Foyda: +${DecimalUtils.formatUzs(profit)}'
+                                      '${marginPct != null ? ' • $marginPct% marja' : ''}',
+                          tone:
+                              profit < Decimal.zero
+                                  ? AppAlertTone.danger
+                                  : AppAlertTone.success,
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.md),
                       TextFormField(
                         controller: _minStockController,

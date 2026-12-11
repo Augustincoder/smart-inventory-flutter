@@ -108,6 +108,61 @@ abstract final class DecimalUtils {
     return '$text $unitLabel';
   }
 
+  /// Suggests up to 4 realistic UZS cash payment amounts (exact total + next bills).
+  static List<Decimal> suggestUzsCashAmounts(Decimal total) {
+    final roundedTotal = roundMoney(total);
+    if (roundedTotal <= Decimal.zero) {
+      return <Decimal>[
+        Decimal.fromInt(5000),
+        Decimal.fromInt(10000),
+        Decimal.fromInt(20000),
+        Decimal.fromInt(50000),
+      ];
+    }
+
+    final suggestions = <Decimal>[roundedTotal];
+    final seen = <String>{toApiMoneyString(roundedTotal)};
+
+    void addCandidate(Decimal candidate) {
+      if (suggestions.length >= 4) return;
+      final rounded = roundMoney(candidate);
+      if (rounded <= roundedTotal) return;
+      final key = toApiMoneyString(rounded);
+      if (seen.add(key)) {
+        suggestions.add(rounded);
+      }
+    }
+
+    if (roundedTotal > Decimal.fromInt(100000)) {
+      final step50k = Decimal.fromInt(50000);
+      final next50k =
+          Decimal.fromBigInt((roundedTotal / step50k).ceil()) * step50k;
+      addCandidate(next50k);
+
+      final step100k = Decimal.fromInt(100000);
+      final next100k =
+          Decimal.fromBigInt((roundedTotal / step100k).ceil()) * step100k;
+      addCandidate(next100k);
+    }
+
+    const bills = <int>[5000, 10000, 20000, 50000, 100000, 200000, 500000];
+    for (final bill in bills) {
+      addCandidate(Decimal.fromInt(bill));
+    }
+
+    if (suggestions.length < 4 && roundedTotal > Decimal.fromInt(500000)) {
+      final step100k = Decimal.fromInt(100000);
+      var next =
+          Decimal.fromBigInt((roundedTotal / step100k).ceil()) * step100k;
+      while (suggestions.length < 4) {
+        addCandidate(next);
+        next += step100k;
+      }
+    }
+
+    return suggestions;
+  }
+
   static String _groupThousands(String digits) {
     if (digits.length <= 3) return digits;
     final buffer = StringBuffer();

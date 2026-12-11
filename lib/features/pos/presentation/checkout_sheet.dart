@@ -29,6 +29,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
   final _cashController = TextEditingController();
   final _noteController = TextEditingController();
   PaymentType _paymentType = PaymentType.cash;
+  String? _noteError;
 
   @override
   void dispose() {
@@ -47,12 +48,24 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
   }
 
   Future<void> _submit() async {
+    if (_paymentType == PaymentType.debt &&
+        _noteController.text.trim().isEmpty) {
+      setState(() => _noteError = 'Nasiya uchun mijoz ismini kiriting');
+      return;
+    }
+
+    final cashReceived =
+        _paymentType == PaymentType.cash
+            ? DecimalUtils.tryParse(_cashController.text)
+            : null;
+
     try {
       final result = await ref
           .read(posControllerProvider.notifier)
           .completeSale(
             paymentType: _paymentType,
             note: _noteController.text,
+            cashReceived: cashReceived,
           );
       if (mounted) {
         Navigator.of(context).pop(result);
@@ -77,6 +90,11 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
         cashReceived == null
             ? null
             : DecimalUtils.roundMoney(cashReceived - total);
+    final cashInsufficient =
+        _paymentType == PaymentType.cash &&
+        changeDue != null &&
+        changeDue < Decimal.zero;
+    final cashSuggestions = DecimalUtils.suggestUzsCashAmounts(total);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
@@ -154,7 +172,11 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                       showCheckmark: false,
                       label: Text(type.labelUz),
                       selected: _paymentType == type,
-                      onSelected: (_) => setState(() => _paymentType = type),
+                      onSelected:
+                          (_) => setState(() {
+                            _paymentType = type;
+                            _noteError = null;
+                          }),
                     ),
                   )
                   .toList(growable: false),
@@ -179,29 +201,25 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
-                children: [
-                  ActionChip(
-                    label: Text(DecimalUtils.formatUzs(total)),
-                    onPressed: () {
-                      _cashController.text = DecimalUtils.toApiMoneyString(total);
-                      setState(() {});
-                    },
-                  ),
-                  ActionChip(
-                    label: const Text("50 000 so'm"),
-                    onPressed: () {
-                      _cashController.text = '50000';
-                      setState(() {});
-                    },
-                  ),
-                  ActionChip(
-                    label: const Text("100 000 so'm"),
-                    onPressed: () {
-                      _cashController.text = '100000';
-                      setState(() {});
-                    },
-                  ),
-                ],
+                runSpacing: 8,
+                children: cashSuggestions
+                    .map(
+                      (amount) => ActionChip(
+                        label: Text(
+                          DecimalUtils.formatUzs(amount),
+                          style: AppTypography.tabular(
+                            const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        onPressed: () {
+                          _cashController.text = DecimalUtils.toApiMoneyString(
+                            amount,
+                          );
+                          setState(() {});
+                        },
+                      ),
+                    )
+                    .toList(growable: false),
               ),
               if (changeDue != null) ...[
                 const SizedBox(height: AppSpacing.md),
@@ -258,17 +276,24 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
               const SizedBox(height: AppSpacing.lg),
               TextField(
                 controller: _noteController,
-                decoration: const InputDecoration(
+                onChanged: (_) {
+                  if (_noteError != null) {
+                    setState(() => _noteError = null);
+                  }
+                },
+                decoration: InputDecoration(
                   labelText: AppStringsUz.customerNoteLabel,
                   hintText: AppStringsUz.customerNoteHint,
+                  errorText: _noteError,
                 ),
               ),
             ],
             const SizedBox(height: AppSpacing.xl),
             TactilePress(
-              enabled: !posState.isCheckingOut,
+              enabled: !posState.isCheckingOut && !cashInsufficient,
               child: FilledButton(
-                onPressed: posState.isCheckingOut ? null : _submit,
+                onPressed:
+                    posState.isCheckingOut || cashInsufficient ? null : _submit,
                 child: const Text(AppStringsUz.finishSaleButton),
               ),
             ),

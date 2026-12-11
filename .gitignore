@@ -51,3 +51,7 @@ app.*.map.json
 *.jks
 android/key.properties
 
+# Impeccable local state
+.impeccable/config.local.json
+.gemini/settings.json.bak
+

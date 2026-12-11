@@ -109,6 +109,11 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen> {
         _query.trim().isEmpty
             ? null
             : ref.watch(productSearchProvider(_query));
+    final parsedQty = DecimalUtils.tryParse(_qtyController.text);
+    final remainingAfter =
+        _selected != null && parsedQty != null && parsedQty > Decimal.zero
+            ? DecimalUtils.roundQty(_selected!.effectiveStock - parsedQty)
+            : null;
 
     return Column(
       children: [
@@ -126,9 +131,19 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen> {
                     child: TextField(
                       controller: _searchController,
                       onChanged: (val) => setState(() => _query = val),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: AppStringsUz.searchProductHint,
-                        prefixIcon: Icon(Icons.search_rounded),
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon:
+                            _query.isEmpty
+                                ? null
+                                : IconButton(
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: const Icon(Icons.clear_rounded),
+                                ),
                       ),
                     ),
                   ),
@@ -229,19 +244,37 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen> {
                         inputFormatters: [
                           DecimalTextInputFormatter(decimalRange: 3),
                         ],
+                        onChanged: (_) => setState(() => _errorText = null),
                         decoration: InputDecoration(
                           labelText: 'Miqdor (${_selected!.product.unitType})',
                         ),
                       ),
+                      if (remainingAfter != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Qoladigan qoldiq: ${DecimalUtils.formatQty(remainingAfter, unitType: _selected!.product.unitType)}',
+                          style: AppTypography.tabular(
+                            TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color:
+                                  remainingAfter < Decimal.zero
+                                      ? AppColors.crimsonInk
+                                      : AppColors.inkSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.md),
                       Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         children: AppStringsUz.writeOffQuickReasons
                             .map(
-                              (reason) => ActionChip(
+                              (reason) => ChoiceChip(
                                 label: Text(reason),
-                                onPressed: () {
+                                selected: _noteController.text.trim() == reason,
+                                onSelected: (_) {
                                   _noteController.text = reason;
                                   setState(() => _errorText = null);
                                 },
@@ -252,6 +285,7 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen> {
                       const SizedBox(height: AppSpacing.md),
                       TextField(
                         controller: _noteController,
+                        onChanged: (_) => setState(() => _errorText = null),
                         decoration: const InputDecoration(
                           labelText: 'Sabab (majburiy)',
                           hintText: 'Masalan: Singan yoki muddati o\'tgan',

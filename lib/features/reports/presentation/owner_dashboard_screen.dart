@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
@@ -155,8 +156,12 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               itemBuilder: (context, index) {
                 final p = _DashboardPeriod.values[index];
                 final selected = _period == p;
+                final label =
+                    p == _DashboardPeriod.custom && _customRange != null
+                        ? '${DateFormat('dd.MM').format(_customRange!.start)} – ${DateFormat('dd.MM').format(_customRange!.end)}'
+                        : p.label;
                 return ChoiceChip(
-                  label: Text(p.label),
+                  label: Text(label),
                   selected: selected,
                   showCheckmark: false,
                   selectedColor: AppColors.brandSlate,
@@ -192,6 +197,23 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
           ] else if (_errorText != null && _report == null)
             AppErrorState(message: _errorText!, onRetry: _load)
           else if (_report != null) ...[
+            if (_loading) ...[
+              const ClipRRect(
+                borderRadius: BorderRadius.all(Radius.circular(4)),
+                child: LinearProgressIndicator(
+                  minHeight: 2,
+                  color: AppColors.emerald,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+            if (_errorText != null) ...[
+              AppAlertBanner(
+                message: _errorText!,
+                tone: AppAlertTone.danger,
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
             _ExecutiveFinancialCard(
               report: _report!,
               marginLabel: _marginPercentLabel(_report!),

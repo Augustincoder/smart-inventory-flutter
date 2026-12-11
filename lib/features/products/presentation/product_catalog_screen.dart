@@ -114,9 +114,19 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                     child: TextField(
                       controller: _searchController,
                       onChanged: (val) => setState(() => _query = val),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: AppStringsUz.searchProductHint,
-                        prefixIcon: Icon(Icons.search_rounded),
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon:
+                            _query.isEmpty
+                                ? null
+                                : IconButton(
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: const Icon(Icons.clear_rounded),
+                                ),
                       ),
                     ),
                   ),
@@ -210,21 +220,59 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   })
                   .toList(growable: false);
 
+              final hasActiveFilter =
+                  q.isNotEmpty ||
+                  _selectedCategoryId != null ||
+                  _onlyLowStock ||
+                  _onlyNegativeStock;
+
               if (filtered.isEmpty) {
                 return AppEmptyState(
                   icon: Icons.inventory_2_outlined,
                   title: 'Mos mahsulotlar topilmadi',
                   subtitle: 'Filtrlarni tozalang yoki yangi tovar qo\'shing',
-                  actionLabel: AppStringsUz.newProductButton,
-                  onAction: () => context.go('/owner/products/new'),
+                  actionLabel:
+                      hasActiveFilter
+                          ? 'Filtrlarni tozalash'
+                          : AppStringsUz.newProductButton,
+                  onAction: () {
+                    if (hasActiveFilter) {
+                      _searchController.clear();
+                      setState(() {
+                        _query = '';
+                        _selectedCategoryId = null;
+                        _onlyLowStock = false;
+                        _onlyNegativeStock = false;
+                      });
+                    } else {
+                      context.go('/owner/products/new');
+                    }
+                  },
                 );
               }
 
-              return ListView.separated(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                itemCount: filtered.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Text(
+                      '${filtered.length} ta tovar',
+                      style: AppTypography.tabular(
+                        const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.inkMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.separated(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
                   final entry = filtered[index];
                   final p = entry.product;
                   final isNegative = entry.effectiveStock < Decimal.zero;
@@ -279,6 +327,9 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                     ),
                   );
                 },
+                    ),
+                  ),
+                ],
               );
             },
           ),

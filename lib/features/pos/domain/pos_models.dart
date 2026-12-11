@@ -71,9 +71,13 @@ class PosCheckoutResult {
     required this.saleId,
     required this.totalAmount,
     required this.negativeStockProductNames,
+    this.cashReceived,
+    this.changeDue,
   });
 
   final String saleId;
   final Decimal totalAmount;
   final List<String> negativeStockProductNames;
+  final Decimal? cashReceived;
+  final Decimal? changeDue;
 }

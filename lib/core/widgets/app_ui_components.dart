@@ -462,3 +462,114 @@ class AppSkeletonBox extends StatelessWidget {
     );
   }
 }
+
+/// Custom-painted Smart Ombor emblem matching the Android launcher icon.
+class SmartOmborLogo extends StatelessWidget {
+  const SmartOmborLogo({this.size = 64, super.key});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _SmartOmborLogoPainter()),
+    );
+  }
+}
+
+class _SmartOmborLogoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 108.0;
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(24 * s),
+    );
+
+    final bgPaint =
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [AppColors.brandSlate, AppColors.inkPrimary],
+          ).createShader(rect);
+    canvas.drawRRect(rrect, bgPaint);
+
+    Offset p(double x, double y) => Offset(x * s, y * s);
+
+    final topPath =
+        Path()
+          ..moveTo(54 * s, 27 * s)
+          ..lineTo(75 * s, 39 * s)
+          ..lineTo(54 * s, 51 * s)
+          ..lineTo(33 * s, 39 * s)
+          ..close();
+    canvas.drawPath(topPath, Paint()..color = Colors.white);
+
+    final leftPath =
+        Path()
+          ..moveTo(33 * s, 42 * s)
+          ..lineTo(52.5 * s, 53.2 * s)
+          ..lineTo(52.5 * s, 77 * s)
+          ..lineTo(33 * s, 65.8 * s)
+          ..close();
+    canvas.drawPath(leftPath, Paint()..color = const Color(0xFFE2E8F0));
+
+    final rightPath =
+        Path()
+          ..moveTo(75 * s, 42 * s)
+          ..lineTo(55.5 * s, 53.2 * s)
+          ..lineTo(55.5 * s, 77 * s)
+          ..lineTo(75 * s, 65.8 * s)
+          ..close();
+    canvas.drawPath(rightPath, Paint()..color = const Color(0xFFCBD5E1));
+
+    final stripePaint = Paint()..color = AppColors.brandSlate;
+    final stripe1 =
+        Path()
+          ..moveTo(37 * s, 49.5 * s)
+          ..lineTo(48.5 * s, 56.1 * s)
+          ..lineTo(48.5 * s, 58.6 * s)
+          ..lineTo(37 * s, 52 * s)
+          ..close();
+    canvas.drawPath(stripe1, stripePaint);
+
+    final stripe2 =
+        Path()
+          ..moveTo(37 * s, 55.5 * s)
+          ..lineTo(45.5 * s, 60.4 * s)
+          ..lineTo(45.5 * s, 62.9 * s)
+          ..lineTo(37 * s, 58 * s)
+          ..close();
+    canvas.drawPath(stripe2, stripePaint);
+
+    final badgeCenter = p(70, 68);
+    canvas.drawCircle(badgeCenter, 13 * s, stripePaint);
+    canvas.drawCircle(
+      badgeCenter,
+      10.5 * s,
+      Paint()..color = const Color(0xFF10B981),
+    );
+
+    final checkPath =
+        Path()
+          ..moveTo(65.2 * s, 68.2 * s)
+          ..lineTo(68.6 * s, 71.6 * s)
+          ..lineTo(75.2 * s, 64.8 * s);
+    canvas.drawPath(
+      checkPath,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4 * s
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}

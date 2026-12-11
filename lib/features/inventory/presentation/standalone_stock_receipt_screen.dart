@@ -56,6 +56,7 @@ class _StandaloneStockReceiptScreenState
       packageName: p.packageName,
       packageQty: p.packageQty,
       defaultUnitCost: p.costPrice ?? Decimal.zero,
+      sellingPrice: p.sellingPrice,
     );
     if (draft != null && mounted) {
       setState(() {
@@ -63,6 +64,64 @@ class _StandaloneStockReceiptScreenState
         _query = '';
         _searchController.clear();
       });
+    }
+  }
+
+  Future<void> _editLine(int index) async {
+    final existing = _lines[index];
+    final productEntry =
+        await ref
+            .read(appDatabaseProvider)
+            .productDao
+            .watchProductById(existing.productId)
+            .first;
+    if (!mounted) return;
+    final draft = await showReceiptLineSheet(
+      context,
+      productId: existing.productId,
+      productName: existing.productName,
+      unitType: existing.unitType,
+      packageName: existing.packageName,
+      packageQty: existing.packageQty,
+      defaultUnitCost:
+          productEntry?.product.costPrice ?? existing.inputCost,
+      initialQty: existing.inputQty,
+      initialCost: existing.inputCost,
+      initialMode: existing.inputMode,
+      sellingPrice: productEntry?.product.sellingPrice,
+    );
+    if (draft != null && mounted) {
+      setState(() => _lines[index] = draft);
+    }
+  }
+
+  Future<void> _handleBack() async {
+    if (_lines.isEmpty) {
+      context.go('/owner/inventory');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Kirimni bekor qilish'),
+        content: const Text(
+          'Saqlanmagan kirim satrlari bor. Chiqib ketasizmi?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text(AppStringsUz.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.crimson),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Chiqish'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      context.go('/owner/inventory');
     }
   }
 
@@ -123,7 +182,7 @@ class _StandaloneStockReceiptScreenState
       children: [
         AppSubPageHeader(
           title: AppStringsUz.receiptTitle,
-          onBack: () => context.go('/owner/inventory'),
+          onBack: _handleBack,
         ),
         Container(
           color: AppColors.surface,
@@ -144,9 +203,19 @@ class _StandaloneStockReceiptScreenState
                     child: TextField(
                       controller: _searchController,
                       onChanged: (val) => setState(() => _query = val),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: AppStringsUz.searchProductHint,
-                        prefixIcon: Icon(Icons.search_rounded),
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon:
+                            _query.isEmpty
+                                ? null
+                                : IconButton(
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: const Icon(Icons.clear_rounded),
+                                ),
                       ),
                     ),
                   ),
@@ -238,6 +307,7 @@ class _StandaloneStockReceiptScreenState
                             horizontal: 14,
                             vertical: 10,
                           ),
+                          onTap: () => _editLine(index),
                           child: Row(
                             children: [
                               Expanded(

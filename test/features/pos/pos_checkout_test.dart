@@ -182,4 +182,106 @@ void main() {
     expect(updatedKg.product.serverStock, Decimal.parse('5.000'));
     expect(updatedKg.effectiveStock, Decimal.parse('4.552'));
   });
+
+  test('setLineQuantity, updateWeightedLine, clearCart, and cashReceived compute exact Decimal changeDue', () async {
+    final now = DateTime.now().toUtc();
+    await db.productDao.upsertProducts([
+      LocalProductsCompanion.insert(
+        id: 'prod-pcs',
+        name: 'Choy',
+        unitType: 'pcs',
+        packageQty: Decimal.one,
+        sellingPrice: Decimal.parse('12000.00'),
+        minStock: Decimal.one,
+        serverStock: Decimal.ten,
+        updatedAt: now,
+      ),
+      LocalProductsCompanion.insert(
+        id: 'prod-kg',
+        name: 'Shakar',
+        unitType: 'kg',
+        packageQty: Decimal.one,
+        sellingPrice: Decimal.parse('15000.00'),
+        minStock: Decimal.one,
+        serverStock: Decimal.ten,
+        updatedAt: now,
+      ),
+    ]);
+
+    final session = TokenResponseModel(
+      accessToken: 'tok',
+      refreshToken: 'ref',
+      tokenType: 'bearer',
+      expiresIn: 1800,
+      user: UserModel(
+        id: 'u1',
+        username: 'cashier',
+        fullName: 'Ali',
+        role: UserRole.cashier,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        tokenStorageProvider.overrideWithValue(FakeTokenStorage(session)),
+        appDatabaseProvider.overrideWithValue(db),
+        syncApiProvider.overrideWithValue(MockSyncApi()),
+        connectivityWatcherProvider.overrideWithValue(
+          FakeOfflineConnectivity(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(authControllerProvider);
+    await Future<void>.delayed(Duration.zero);
+
+    final pcsEntry =
+        (await db.productDao.watchProductById('prod-pcs').first)!;
+    final kgEntry =
+        (await db.productDao.watchProductById('prod-kg').first)!;
+
+    final pos = container.read(posControllerProvider.notifier);
+    pos.addUnitProduct(pcsEntry);
+    final pcsKey = container.read(posControllerProvider).items.first.lineKey;
+    pos.setLineQuantity(pcsKey, Decimal.fromInt(3));
+    expect(
+      container.read(posControllerProvider).totalAmount,
+      Decimal.parse('36000.00'),
+    );
+
+    pos.addWeightedProduct(
+      kgEntry,
+      quantity: Decimal.parse('0.500'),
+      lineTotal: Decimal.parse('7500.00'),
+      enteredByPrice: false,
+    );
+    final kgKey = container.read(posControllerProvider).items.last.lineKey;
+    pos.updateWeightedLine(
+      kgKey,
+      quantity: Decimal.parse('1.000'),
+      lineTotal: Decimal.parse('15000.00'),
+      enteredByPrice: false,
+    );
+    expect(
+      container.read(posControllerProvider).totalAmount,
+      Decimal.parse('51000.00'),
+    );
+
+    final result = await pos.completeSale(
+      paymentType: PaymentType.cash,
+      cashReceived: Decimal.parse('100000'),
+    );
+    expect(result.cashReceived, Decimal.parse('100000.00'));
+    expect(result.changeDue, Decimal.parse('49000.00'));
+
+    pos.addUnitProduct(pcsEntry);
+    expect(container.read(posControllerProvider).items, hasLength(1));
+    pos.clearCart();
+    expect(container.read(posControllerProvider).items, isEmpty);
+  });
 }

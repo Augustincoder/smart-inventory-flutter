@@ -25,19 +25,36 @@ enum _ScaleInputMode { price, weight }
 
 Future<DumbScaleResult?> showDumbScaleSheet(
   BuildContext context,
-  ProductWithEffectiveStock entry,
-) {
+  ProductWithEffectiveStock entry, {
+  Decimal? initialQuantity,
+  Decimal? initialLineTotal,
+  bool? initialEnteredByPrice,
+}) {
   return showModalBottomSheet<DumbScaleResult>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _DumbScaleSheet(entry: entry),
+    builder:
+        (_) => _DumbScaleSheet(
+          entry: entry,
+          initialQuantity: initialQuantity,
+          initialLineTotal: initialLineTotal,
+          initialEnteredByPrice: initialEnteredByPrice,
+        ),
   );
 }
 
 class _DumbScaleSheet extends StatefulWidget {
-  const _DumbScaleSheet({required this.entry});
+  const _DumbScaleSheet({
+    required this.entry,
+    this.initialQuantity,
+    this.initialLineTotal,
+    this.initialEnteredByPrice,
+  });
 
   final ProductWithEffectiveStock entry;
+  final Decimal? initialQuantity;
+  final Decimal? initialLineTotal;
+  final bool? initialEnteredByPrice;
 
   @override
   State<_DumbScaleSheet> createState() => _DumbScaleSheetState();
@@ -48,6 +65,24 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
   _ScaleInputMode _mode = _ScaleInputMode.price;
   DumbScaleResult? _computed;
   String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialEnteredByPrice == false && widget.initialQuantity != null) {
+      _mode = _ScaleInputMode.weight;
+      _controller.text = DecimalUtils.formatQty(widget.initialQuantity!);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _recalculate();
+      });
+    } else if (widget.initialLineTotal != null) {
+      _mode = _ScaleInputMode.price;
+      _controller.text = DecimalUtils.toApiMoneyString(widget.initialLineTotal!);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _recalculate();
+      });
+    }
+  }
 
   @override
   void dispose() {

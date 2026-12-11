@@ -13,6 +13,8 @@ import '../../inventory/domain/receipt_models.dart';
 import '../../inventory/presentation/receipt_line_sheet.dart';
 import 'shopping_list_controller.dart';
 
+enum _ShoppingFilter { all, remaining, picked }
+
 class ShoppingListScreen extends ConsumerStatefulWidget {
   const ShoppingListScreen({super.key});
 
@@ -21,6 +23,10 @@ class ShoppingListScreen extends ConsumerStatefulWidget {
 }
 
 class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
+  final _searchController = TextEditingController();
+  String _query = '';
+  _ShoppingFilter _filter = _ShoppingFilter.all;
+
   @override
   void initState() {
     super.initState();
@@ -30,6 +36,12 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         unawaited(ref.read(shoppingListControllerProvider.notifier).load());
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _pickItem(ShoppingListItemDto item) async {
@@ -97,9 +109,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               icon: Icons.offline_pin_outlined,
             ),
           ),
-        if (resp != null && resp.items.isNotEmpty)
+        if (resp != null && resp.items.isNotEmpty) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
             child: Row(
               children: [
                 Text(
@@ -127,6 +139,68 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Column(
+              children: [
+                TextField(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _query = val),
+                  decoration: InputDecoration(
+                    hintText: 'Bozorlikdan qidirish...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon:
+                        _query.isEmpty
+                            ? null
+                            : IconButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _query = '');
+                              },
+                              icon: const Icon(Icons.clear_rounded),
+                            ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 36,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      ChoiceChip(
+                        label: Text('Barchasi (${resp.items.length})'),
+                        selected: _filter == _ShoppingFilter.all,
+                        onSelected:
+                            (_) =>
+                                setState(() => _filter = _ShoppingFilter.all),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: Text(
+                          'Qolgan (${resp.items.length - state.pickedCount})',
+                        ),
+                        selected: _filter == _ShoppingFilter.remaining,
+                        onSelected:
+                            (_) => setState(
+                              () => _filter = _ShoppingFilter.remaining,
+                            ),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: Text('Olindi (${state.pickedCount})'),
+                        selected: _filter == _ShoppingFilter.picked,
+                        onSelected:
+                            (_) => setState(
+                              () => _filter = _ShoppingFilter.picked,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         Expanded(
           child: RefreshIndicator(
             onRefresh:
@@ -171,12 +245,64 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                         ),
                       ],
                     )
-                    : ListView.separated(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      itemCount: resp.items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final item = resp.items[index];
+                    : Builder(
+                      builder: (context) {
+                        final q = _query.trim().toLowerCase();
+                        final visible = resp.items.where((item) {
+                          final isPicked =
+                              state.pickedItems.containsKey(item.productId);
+                          if (_filter == _ShoppingFilter.remaining && isPicked) {
+                            return false;
+                          }
+                          if (_filter == _ShoppingFilter.picked && !isPicked) {
+                            return false;
+                          }
+                          if (q.isNotEmpty &&
+                              !item.name.toLowerCase().contains(q)) {
+                            return false;
+                          }
+                          return true;
+                        }).toList(growable: false);
+
+                        if (_filter == _ShoppingFilter.all) {
+                          visible.sort((a, b) {
+                            final aPicked =
+                                state.pickedItems.containsKey(a.productId);
+                            final bPicked =
+                                state.pickedItems.containsKey(b.productId);
+                            if (aPicked == bPicked) return 0;
+                            return aPicked ? 1 : -1;
+                          });
+                        }
+
+                        if (visible.isEmpty) {
+                          return ListView(
+                            padding: const EdgeInsets.all(24),
+                            children: [
+                              AppEmptyState(
+                                icon: Icons.filter_list_off_rounded,
+                                title: 'Mos tovarlar topilmadi',
+                                subtitle:
+                                    'Filtrni yoki qidiruvni tozalab ko\'ring',
+                                actionLabel: 'Filtrlarni tozalash',
+                                onAction: () {
+                                  _searchController.clear();
+                                  setState(() {
+                                    _query = '';
+                                    _filter = _ShoppingFilter.all;
+                                  });
+                                },
+                              ),
+                            ],
+                          );
+                        }
+
+                        return ListView.separated(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          itemCount: visible.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final item = visible[index];
                         final picked = state.pickedItems[item.productId];
                         final isPicked = picked != null;
 
@@ -271,6 +397,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                             ],
                           ),
                         );
+                      },
+                    );
                       },
                     ),
           ),

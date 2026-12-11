@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../sync/sync_engine.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../pos/presentation/pos_controller.dart';
 import 'sync_status_banner.dart';
 
 class _ShellTab {
@@ -137,6 +139,49 @@ class RoleShellScreen extends ConsumerWidget {
     }
   }
 
+  int _resolveActiveTabIndex(String location, bool isOwner) {
+    if (isOwner) {
+      if (location.startsWith('/owner/products') ||
+          location.startsWith('/owner/inventory')) {
+        return 3;
+      }
+      if (location.startsWith('/owner/users') ||
+          location.startsWith('/owner/settings')) {
+        return 4;
+      }
+      if (location.startsWith('/pos') || location.startsWith('/sales')) {
+        return 2;
+      }
+      if (location.startsWith('/owner/shopping-list')) {
+        return 1;
+      }
+      return 0;
+    }
+
+    if (location.startsWith('/sales')) return 1;
+    if (location.startsWith('/sync')) return 2;
+    return 0;
+  }
+
+  Widget _buildTabIcon(_ShellTab tab, int cartCount, int unsyncedCount, bool hasFailed) {
+    if (tab.location == '/pos' && cartCount > 0) {
+      return Badge.count(
+        count: cartCount,
+        backgroundColor: AppColors.emerald,
+        child: Icon(tab.icon),
+      );
+    }
+    if ((tab.location == '/sync' || tab.location == '/owner/settings') &&
+        unsyncedCount > 0) {
+      return Badge.count(
+        count: unsyncedCount,
+        backgroundColor: hasFailed ? AppColors.crimson : AppColors.amber,
+        child: Icon(tab.icon),
+      );
+    }
+    return Icon(tab.icon);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).user;
@@ -148,12 +193,18 @@ class RoleShellScreen extends ConsumerWidget {
 
     final isOwner = user.role == UserRole.owner;
     final tabs = isOwner ? _ownerTabs : _cashierTabs;
-    final selectedIndex = tabs.indexWhere(
-      (tab) => currentLocation.startsWith(tab.location),
-    );
-    final activeIndex = selectedIndex < 0 ? 0 : selectedIndex;
+    final activeIndex = _resolveActiveTabIndex(currentLocation, isOwner);
     final roleLabel =
         isOwner ? AppStringsUz.roleOwner : AppStringsUz.roleCashier;
+    final cartCount = ref.watch(
+      posControllerProvider.select((s) => s.totalLineCount),
+    );
+    final unsyncedCount = ref.watch(
+      syncEngineProvider.select((s) => s.totalUnsynced),
+    );
+    final hasFailed = ref.watch(
+      syncEngineProvider.select((s) => s.failedCount > 0),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -220,7 +271,7 @@ class RoleShellScreen extends ConsumerWidget {
           destinations: tabs
               .map(
                 (tab) => NavigationDestination(
-                  icon: Icon(tab.icon),
+                  icon: _buildTabIcon(tab, cartCount, unsyncedCount, hasFailed),
                   label: tab.label,
                 ),
               )

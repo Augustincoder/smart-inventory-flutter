@@ -17,7 +17,9 @@ Future<ReceiptLineDraft?> showReceiptLineSheet(
   required Decimal packageQty,
   required Decimal defaultUnitCost,
   Decimal? initialQty,
+  Decimal? initialCost,
   ReceiptInputMode? initialMode,
+  Decimal? sellingPrice,
 }) {
   return showModalBottomSheet<ReceiptLineDraft>(
     context: context,
@@ -31,7 +33,9 @@ Future<ReceiptLineDraft?> showReceiptLineSheet(
           packageQty: packageQty,
           defaultUnitCost: defaultUnitCost,
           initialQty: initialQty,
+          initialCost: initialCost,
           initialMode: initialMode,
+          sellingPrice: sellingPrice,
         ),
   );
 }
@@ -45,7 +49,9 @@ class _ReceiptLineSheet extends StatefulWidget {
     required this.packageQty,
     required this.defaultUnitCost,
     this.initialQty,
+    this.initialCost,
     this.initialMode,
+    this.sellingPrice,
   });
 
   final String productId;
@@ -55,7 +61,9 @@ class _ReceiptLineSheet extends StatefulWidget {
   final Decimal packageQty;
   final Decimal defaultUnitCost;
   final Decimal? initialQty;
+  final Decimal? initialCost;
   final ReceiptInputMode? initialMode;
+  final Decimal? sellingPrice;
 
   @override
   State<_ReceiptLineSheet> createState() => _ReceiptLineSheetState();
@@ -82,7 +90,10 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
               : DecimalUtils.formatQty(widget.initialQty!),
     );
     _costController = TextEditingController(
-      text: _defaultCostText(_mode),
+      text:
+          widget.initialCost != null
+              ? DecimalUtils.toApiMoneyString(widget.initialCost!)
+              : _defaultCostText(_mode),
     );
   }
 
@@ -151,6 +162,14 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         parsedQty == null
             ? null
             : DecimalUtils.roundMoney(parsedQty * parsedCost);
+    final resolvedUnitCost =
+        _mode == ReceiptInputMode.package && widget.packageQty > Decimal.zero
+            ? DecimalUtils.divideAndRound(parsedCost, widget.packageQty, 2)
+            : DecimalUtils.roundMoney(parsedCost);
+    final costAboveSelling =
+        widget.sellingPrice != null &&
+        resolvedUnitCost > Decimal.zero &&
+        resolvedUnitCost > widget.sellingPrice!;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
@@ -234,17 +253,43 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                   borderRadius: BorderRadius.circular(AppRadius.md),
                   border: Border.all(color: AppColors.emeraldBorder),
                 ),
-                child: Text(
-                  'Omborga: +${DecimalUtils.formatQty(resolvedBaseQty, unitType: widget.unitType)} • '
-                  'Jami: ${DecimalUtils.formatUzs(lineCost)}',
-                  style: AppTypography.tabular(
-                    const TextStyle(
-                      color: AppColors.emeraldInk,
-                      fontWeight: FontWeight.w700,
+                child: Column(
+                  children: [
+                    Text(
+                      'Omborga: +${DecimalUtils.formatQty(resolvedBaseQty, unitType: widget.unitType)} • '
+                      'Jami: ${DecimalUtils.formatUzs(lineCost)}',
+                      style: AppTypography.tabular(
+                        const TextStyle(
+                          color: AppColors.emeraldInk,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      textAlign: TextAlign.center,
                     ),
-                  ),
-                  textAlign: TextAlign.center,
+                    if (_mode == ReceiptInputMode.package &&
+                        parsedCost > Decimal.zero) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        '1 ${widget.unitType == 'pcs' ? 'dona' : widget.unitType} = ${DecimalUtils.formatUzs(resolvedUnitCost)}',
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            color: AppColors.emeraldInk,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
+              ),
+            ],
+            if (costAboveSelling) ...[
+              const SizedBox(height: AppSpacing.sm),
+              AppAlertBanner(
+                message:
+                    'Diqqat: Kelish narxi sotuv narxidan (${DecimalUtils.formatUzs(widget.sellingPrice!)}) yuqori!',
+                tone: AppAlertTone.warning,
               ),
             ],
             if (_errorText != null) ...[

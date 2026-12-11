@@ -99,5 +99,44 @@ void main() {
         '14500.50',
       );
     });
+
+    test('suggestUzsCashAmounts suggests realistic UZS bills', () {
+      expect(
+        DecimalUtils.suggestUzsCashAmounts(Decimal.parse('13500')),
+        [
+          Decimal.parse('13500.00'),
+          Decimal.parse('20000.00'),
+          Decimal.parse('50000.00'),
+          Decimal.parse('100000.00'),
+        ],
+      );
+      expect(
+        DecimalUtils.suggestUzsCashAmounts(Decimal.parse('50000')),
+        [
+          Decimal.parse('50000.00'),
+          Decimal.parse('100000.00'),
+          Decimal.parse('200000.00'),
+          Decimal.parse('500000.00'),
+        ],
+      );
+      expect(
+        DecimalUtils.suggestUzsCashAmounts(Decimal.parse('127000')),
+        [
+          Decimal.parse('127000.00'),
+          Decimal.parse('150000.00'),
+          Decimal.parse('200000.00'),
+          Decimal.parse('500000.00'),
+        ],
+      );
+      expect(
+        DecimalUtils.suggestUzsCashAmounts(Decimal.zero),
+        [
+          Decimal.parse('5000'),
+          Decimal.parse('10000'),
+          Decimal.parse('20000'),
+          Decimal.parse('50000'),
+        ],
+      );
+    });
   });
 }

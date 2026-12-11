@@ -263,9 +263,30 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
     }
   }
 
+  void _fillAllMax() {
+    for (final item in widget.items) {
+      final remaining = item.quantity - item.returnedQuantity;
+      _qtyControllers[item.id]!.text = DecimalUtils.formatQty(remaining);
+    }
+    setState(() => _errorText = null);
+  }
+
+  Decimal _computeRefundTotal() {
+    var total = Decimal.zero;
+    for (final item in widget.items) {
+      final raw = _qtyControllers[item.id]!.text.trim();
+      if (raw.isEmpty) continue;
+      final parsed = DecimalUtils.tryParse(raw);
+      if (parsed == null || parsed <= Decimal.zero) continue;
+      total += DecimalUtils.roundMoney(parsed * item.unitPrice);
+    }
+    return DecimalUtils.roundMoney(total);
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final refundTotal = _computeRefundTotal();
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
@@ -274,11 +295,21 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              AppStringsUz.returnAction,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    AppStringsUz.returnAction,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _fillAllMax,
+                  child: const Text('Hammasini to\'ldirish'),
+                ),
+              ],
             ),
             const SizedBox(height: AppSpacing.md),
             ...widget.items.map((item) {
@@ -317,6 +348,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                         inputFormatters: [
                           DecimalTextInputFormatter(decimalRange: 3),
                         ],
+                        onChanged: (_) => setState(() => _errorText = null),
                         decoration: const InputDecoration(hintText: '0'),
                       ),
                     ),
@@ -330,6 +362,39 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                 labelText: AppStringsUz.returnNoteHint,
               ),
             ),
+            if (refundTotal > Decimal.zero) ...[
+              const SizedBox(height: AppSpacing.md),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.crimsonBg,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(color: AppColors.crimsonBorder),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Qaytariladigan summa',
+                      style: TextStyle(
+                        color: AppColors.crimsonInk,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      DecimalUtils.formatUzs(refundTotal),
+                      style: AppTypography.tabular(
+                        const TextStyle(
+                          color: AppColors.crimsonInk,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (_errorText != null) ...[
               const SizedBox(height: AppSpacing.md),
               AppAlertBanner(

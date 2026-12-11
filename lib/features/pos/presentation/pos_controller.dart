@@ -208,6 +208,54 @@ class PosController extends Notifier<PosState> {
     state = state.copyWith(items: updated);
   }
 
+  void setLineQuantity(String lineKey, Decimal newQuantity) {
+    final roundedQty = DecimalUtils.roundQty(newQuantity);
+    if (roundedQty <= Decimal.zero) {
+      removeLine(lineKey);
+      return;
+    }
+
+    final idx = state.items.indexWhere((i) => i.lineKey == lineKey);
+    if (idx < 0) return;
+
+    final item = state.items[idx];
+    final newTotal = DecimalUtils.roundMoney(roundedQty * item.unitPrice);
+    final updated = List<CartItem>.from(state.items);
+    updated[idx] = CartItem(
+      lineKey: item.lineKey,
+      product: item.product,
+      effectiveStock: item.effectiveStock,
+      quantity: roundedQty,
+      unitPrice: item.unitPrice,
+      lineTotal: newTotal,
+      enteredByPrice: false,
+    );
+    state = state.copyWith(items: updated);
+  }
+
+  void updateWeightedLine(
+    String lineKey, {
+    required Decimal quantity,
+    required Decimal lineTotal,
+    required bool enteredByPrice,
+  }) {
+    final idx = state.items.indexWhere((i) => i.lineKey == lineKey);
+    if (idx < 0) return;
+
+    final item = state.items[idx];
+    final updated = List<CartItem>.from(state.items);
+    updated[idx] = CartItem(
+      lineKey: item.lineKey,
+      product: item.product,
+      effectiveStock: item.effectiveStock,
+      quantity: DecimalUtils.roundQty(quantity),
+      unitPrice: item.unitPrice,
+      lineTotal: DecimalUtils.roundMoney(lineTotal),
+      enteredByPrice: enteredByPrice,
+    );
+    state = state.copyWith(items: updated);
+  }
+
   void removeLine(String lineKey) {
     state = state.copyWith(
       items: state.items.where((i) => i.lineKey != lineKey).toList(),
@@ -223,6 +271,7 @@ class PosController extends Notifier<PosState> {
   Future<PosCheckoutResult> completeSale({
     required PaymentType paymentType,
     String? note,
+    Decimal? cashReceived,
   }) async {
     if (state.items.isEmpty) {
       throw StateError('Cannot complete sale with an empty cart');
@@ -240,6 +289,12 @@ class PosController extends Notifier<PosState> {
       final currentItems = List<CartItem>.from(state.items);
       final totalAmount = state.totalAmount;
       final negativeWarnings = state.negativeStockProductNames;
+      final roundedCash =
+          cashReceived == null ? null : DecimalUtils.roundMoney(cashReceived);
+      final changeDue =
+          roundedCash == null
+              ? null
+              : DecimalUtils.roundMoney(roundedCash - totalAmount);
 
       final payload = <String, dynamic>{
         'payment_type': paymentType.value,
@@ -306,6 +361,8 @@ class PosController extends Notifier<PosState> {
         saleId: saleId,
         totalAmount: totalAmount,
         negativeStockProductNames: negativeWarnings,
+        cashReceived: roundedCash,
+        changeDue: changeDue,
       );
     } finally {
       if (state.isCheckingOut) {
