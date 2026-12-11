@@ -65,6 +65,7 @@ class SyncEngine extends Notifier<SyncState> {
   Future<void> _loadLastSyncTime() async {
     final db = ref.read(appDatabaseProvider);
     final raw = await db.syncDao.getMeta('last_sync_success_at');
+    if (!ref.mounted) return;
     if (raw != null && raw.isNotEmpty) {
       final parsed = DateTime.tryParse(raw)?.toUtc();
       if (parsed != null) {
@@ -84,6 +85,7 @@ class SyncEngine extends Notifier<SyncState> {
     try {
       final connectivity = ref.read(connectivityWatcherProvider);
       final online = await connectivity.isOnline();
+      if (!ref.mounted) return;
       if (!online) {
         state = state.copyWith(
           phase: SyncPhase.offline,
@@ -105,19 +107,44 @@ class SyncEngine extends Notifier<SyncState> {
       // 1. PUSH PHASE (strictly BEFORE PULL, FIFO batches of max 100)
       while (true) {
         final batch = await db.syncDao.getPendingBatch(limit: 100);
+        if (!ref.mounted) return;
         if (batch.isEmpty) break;
 
-        final batchIds = batch.map((e) => e.eventId).toList(growable: false);
-        final events = batch
-            .map(
-              (row) => SyncPushEventDto(
+        final events = <SyncPushEventDto>[];
+        final corruptIds = <String>[];
+        for (final row in batch) {
+          try {
+            final decoded = jsonDecode(row.payloadJson);
+            if (decoded is! Map<String, dynamic>) {
+              corruptIds.add(row.eventId);
+              continue;
+            }
+            events.add(
+              SyncPushEventDto(
                 eventId: row.eventId,
                 eventType: row.eventType,
                 occurredAt: row.occurredAt.toUtc(),
-                payload: jsonDecode(row.payloadJson) as Map<String, dynamic>,
+                payload: decoded,
               ),
-            )
-            .toList(growable: false);
+            );
+          } catch (_) {
+            corruptIds.add(row.eventId);
+          }
+        }
+
+        if (corruptIds.isNotEmpty) {
+          for (final id in corruptIds) {
+            await db.syncDao.markEventFailed(
+              id,
+              errorCode: 'LOCAL_PAYLOAD_ERROR',
+              errorMessage: 'Lokal hodisa JSON ma\'lumoti buzilgan',
+            );
+          }
+          if (!ref.mounted) return;
+          if (events.isEmpty) continue;
+        }
+
+        final batchIds = events.map((e) => e.eventId).toList(growable: false);
 
         try {
           final pushResp = await syncApi.push(
@@ -125,6 +152,7 @@ class SyncEngine extends Notifier<SyncState> {
             events: events,
           );
           await db.syncDao.applyPushResults(pushResp.results);
+          if (!ref.mounted) return;
           if (pushResp.results.isEmpty) break;
         } on ApiException catch (e) {
           await _handlePushFailure(e, batchIds);
@@ -138,6 +166,7 @@ class SyncEngine extends Notifier<SyncState> {
       // 2. PULL PHASE
       try {
         final sinceRaw = await db.syncDao.getMeta('last_pull_at');
+        if (!ref.mounted) return;
         final since =
             sinceRaw == null || sinceRaw.isEmpty
                 ? null
@@ -156,6 +185,7 @@ class SyncEngine extends Notifier<SyncState> {
           serverTime: pullResp.serverTime,
           syncedAt: nowUtc,
         );
+        if (!ref.mounted) return;
 
         state = state.copyWith(
           phase: SyncPhase.idle,
@@ -164,6 +194,7 @@ class SyncEngine extends Notifier<SyncState> {
           clearError: true,
         );
       } on ApiException catch (e) {
+        if (!ref.mounted) return;
         state = state.copyWith(
           phase:
               e.code == 'NETWORK_ERROR' ? SyncPhase.offline : SyncPhase.error,
@@ -171,6 +202,7 @@ class SyncEngine extends Notifier<SyncState> {
           lastErrorMessage: e.message,
         );
       } on DioException catch (e) {
+        if (!ref.mounted) return;
         final apiErr = ApiException.fromDioException(e);
         state = state.copyWith(
           phase:
@@ -179,6 +211,13 @@ class SyncEngine extends Notifier<SyncState> {
                   : SyncPhase.error,
           isOnline: apiErr.code != 'NETWORK_ERROR',
           lastErrorMessage: apiErr.message,
+        );
+      }
+    } catch (_) {
+      if (ref.mounted) {
+        state = state.copyWith(
+          phase: SyncPhase.error,
+          lastErrorMessage: 'Sinxronizatsiyada kutilmagan xatolik',
         );
       }
     } finally {

@@ -15,6 +15,9 @@ class BarcodeDebouncer {
     if (code.isEmpty) return false;
 
     final now = _clock();
+    if (_lastSeen.length > 100) {
+      _lastSeen.removeWhere((_, ts) => now.difference(ts) >= cooldown);
+    }
     final previous = _lastSeen[code];
     if (previous != null && now.difference(previous) < cooldown) {
       return false;

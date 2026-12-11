@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -22,8 +24,8 @@ class DeviceIdService {
       return existing;
     }
     final created = 'android-${const Uuid().v4()}';
-    // Persist synchronously in background; SharedPreferences updates memory immediately.
-    _prefs.setString(_storageKey, created);
+    // Persist asynchronously in background; SharedPreferences updates memory immediately.
+    unawaited(_prefs.setString(_storageKey, created));
     return created;
   }
 }

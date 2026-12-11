@@ -53,11 +53,18 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      if (widget.mode == ScannerMode.single && _singleHandled) return;
       unawaited(_controller.start());
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
       unawaited(_controller.stop());
     }
+  }
+
+  Future<void> _toggleTorch() async {
+    try {
+      await _controller.toggleTorch();
+    } catch (_) {}
   }
 
   void _handleDetect(BarcodeCapture capture) {
@@ -159,8 +166,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
                         foregroundColor:
                             torchOn ? Colors.amberAccent : Colors.white,
                       ),
-                      onPressed:
-                          unavailable ? null : () => _controller.toggleTorch(),
+                      onPressed: unavailable ? null : () => unawaited(_toggleTorch()),
                       icon: Icon(
                         torchOn
                             ? Icons.flash_on_rounded

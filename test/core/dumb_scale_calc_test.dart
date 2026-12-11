@@ -71,5 +71,20 @@ void main() {
       // Empty code -> rejected
       expect(debouncer.shouldAccept('   '), isFalse);
     });
+
+    test('evicts expired entries when cache exceeds 100 distinct barcodes', () {
+      var now = DateTime.utc(2026, 12, 11, 12, 0, 0);
+      final debouncer = BarcodeDebouncer(
+        cooldown: const Duration(milliseconds: 1500),
+        clock: () => now,
+      );
+
+      for (var i = 0; i < 105; i++) {
+        expect(debouncer.shouldAccept('code-$i'), isTrue);
+      }
+
+      now = now.add(const Duration(seconds: 2));
+      expect(debouncer.shouldAccept('code-0'), isTrue);
+    });
   });
 }

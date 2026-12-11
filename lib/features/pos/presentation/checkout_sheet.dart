@@ -36,14 +36,22 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
   }
 
   Future<void> _submit() async {
-    final result = await ref
-        .read(posControllerProvider.notifier)
-        .completeSale(
-          paymentType: _paymentType,
-          note: _noteController.text,
+    try {
+      final result = await ref
+          .read(posControllerProvider.notifier)
+          .completeSale(
+            paymentType: _paymentType,
+            note: _noteController.text,
+          );
+      if (mounted) {
+        Navigator.of(context).pop(result);
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(AppStringsUz.unknownError)),
         );
-    if (mounted) {
-      Navigator.of(context).pop(result);
+      }
     }
   }
 

@@ -190,6 +190,8 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
     B? latestB;
     var hasA = false;
     var hasB = false;
+    var doneA = false;
+    var doneB = false;
 
     void emitIfReady() {
       if (hasA && hasB && !controller.isClosed) {
@@ -197,18 +199,38 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
       }
     }
 
+    void closeIfDone() {
+      if (doneA && doneB && !controller.isClosed) {
+        unawaited(controller.close());
+      }
+    }
+
     controller = StreamController<R>(
       onListen: () {
-        subA = streamA.listen((a) {
-          latestA = a;
-          hasA = true;
-          emitIfReady();
-        }, onError: controller.addError);
-        subB = streamB.listen((b) {
-          latestB = b;
-          hasB = true;
-          emitIfReady();
-        }, onError: controller.addError);
+        subA = streamA.listen(
+          (a) {
+            latestA = a;
+            hasA = true;
+            emitIfReady();
+          },
+          onError: controller.addError,
+          onDone: () {
+            doneA = true;
+            closeIfDone();
+          },
+        );
+        subB = streamB.listen(
+          (b) {
+            latestB = b;
+            hasB = true;
+            emitIfReady();
+          },
+          onError: controller.addError,
+          onDone: () {
+            doneB = true;
+            closeIfDone();
+          },
+        );
       },
       onCancel: () async {
         await subA?.cancel();

@@ -86,12 +86,23 @@ class AuthController extends Notifier<AuthState> {
 
   Future<void> _restoreSession() async {
     final tokenStorage = ref.read(tokenStorageProvider);
-    final accessToken = await tokenStorage.getAccessToken();
-    final cachedUser = await tokenStorage.getCachedUser();
+    try {
+      final accessToken = await tokenStorage.getAccessToken();
+      final cachedUser = await tokenStorage.getCachedUser();
+      if (!ref.mounted) return;
 
-    if (accessToken != null && accessToken.isNotEmpty && cachedUser != null) {
-      state = AuthState.authenticated(cachedUser);
-    } else {
+      if (accessToken != null &&
+          accessToken.isNotEmpty &&
+          cachedUser != null) {
+        state = AuthState.authenticated(cachedUser);
+      } else {
+        state = const AuthState.unauthenticated();
+      }
+    } catch (_) {
+      try {
+        await tokenStorage.clearAll();
+      } catch (_) {}
+      if (!ref.mounted) return;
       state = const AuthState.unauthenticated();
     }
   }
@@ -111,17 +122,37 @@ class AuthController extends Notifier<AuthState> {
         username: username,
         password: password,
       );
+      if (!ref.mounted) return false;
+
+      // Prevent cross-user data/cost_price leaks when logging in after session expiry.
+      final prevUserId = await db.syncDao.getMeta('current_user_id');
+      if (prevUserId != null && prevUserId != session.user.id) {
+        final unsynced = await db.syncDao.getUnsyncedCount();
+        if (unsynced > 0) {
+          if (!ref.mounted) return false;
+          state = AuthState.unauthenticated(
+            errorMessage:
+                'Boshqa foydalanuvchining $unsynced ta sinxronlanmagan hodisasi bor. '
+                'Avval o\'sha akkaunt bilan kirib sinxronlang.',
+          );
+          return false;
+        }
+        await db.clearAllTables();
+      }
 
       await tokenStorage.saveSession(session);
       await db.syncDao.setMeta('current_user_id', session.user.id);
       await db.syncDao.setMeta('current_user_role', session.user.role.value);
+      if (!ref.mounted) return false;
 
       state = AuthState.authenticated(session.user);
       return true;
     } on ApiException catch (e) {
+      if (!ref.mounted) return false;
       state = AuthState.unauthenticated(errorMessage: e.message);
       return false;
     } catch (_) {
+      if (!ref.mounted) return false;
       state = const AuthState.unauthenticated(
         errorMessage: AppStringsUz.unknownError,
       );

@@ -406,5 +406,57 @@ void main() {
           .deleteFailedEvent('evt-fail');
       expect(await db.syncDao.getUnsyncedCount(), 0);
     });
+
+    test('isolates corrupt payloadJson as failed without blocking valid pending events', () async {
+      final now = DateTime.now().toUtc();
+      await db.syncDao.enqueueEventWithDeltas(
+        event: SyncOutboxCompanion.insert(
+          eventId: 'evt-corrupt',
+          eventType: 'sale',
+          payloadJson: '{not-valid-json',
+          occurredAt: now,
+          createdAt: now,
+        ),
+        deltas: const [],
+      );
+      await seedSaleEvent('evt-valid', productId: 'prod-1');
+
+      final serverTime = DateTime.utc(2026, 12, 11, 19, 0);
+      when(
+        () => mockSyncApi.push(
+          deviceId: any(named: 'deviceId'),
+          events: any(named: 'events'),
+        ),
+      ).thenAnswer(
+        (_) async => SyncPushResponseDto(
+          serverTime: serverTime,
+          results: const [
+            SyncEventResultDto(
+              eventId: 'evt-valid',
+              status: 'applied',
+              warnings: [],
+            ),
+          ],
+        ),
+      );
+      when(() => mockSyncApi.pull(since: any(named: 'since'))).thenAnswer(
+        (_) async => SyncPullResponseDto(
+          serverTime: serverTime,
+          categories: const [],
+          products: const [],
+        ),
+      );
+
+      final container = await createAuthenticatedContainer();
+      addTearDown(container.dispose);
+
+      await container.read(syncEngineProvider.notifier).syncNow();
+
+      final outbox = await db.syncDao.watchOutboxEvents().first;
+      expect(outbox, hasLength(1));
+      expect(outbox.first.eventId, 'evt-corrupt');
+      expect(outbox.first.status, 'failed');
+      expect(outbox.first.lastErrorCode, 'LOCAL_PAYLOAD_ERROR');
+    });
   });
 }

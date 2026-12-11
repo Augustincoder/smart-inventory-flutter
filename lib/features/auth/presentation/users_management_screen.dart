@@ -51,6 +51,13 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
           _loading = false;
         });
       }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorText = AppStringsUz.unknownError;
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -68,87 +75,19 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
   }
 
   Future<void> _showCreateCashierDialog() async {
-    final formKey = GlobalKey<FormState>();
-    final usernameCtrl = TextEditingController();
-    final fullNameCtrl = TextEditingController();
-    final passwordCtrl = TextEditingController();
-
-    final created = await showDialog<bool>(
+    final result = await showDialog<({String username, String fullName, String password})>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text(AppStringsUz.newCashierButton),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: usernameCtrl,
-                decoration: const InputDecoration(
-                  labelText: AppStringsUz.usernameLabel,
-                  hintText: 'kassa1',
-                ),
-                validator: (v) {
-                  if (v == null || v.trim().length < 3) {
-                    return 'Kamida 3 ta belgi (a-z, 0-9, . _ -)';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: fullNameCtrl,
-                decoration: const InputDecoration(labelText: 'To\'liq ismi'),
-                validator:
-                    (v) =>
-                        v == null || v.trim().isEmpty ? 'Ism kiriting' : null,
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: passwordCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: AppStringsUz.passwordLabel,
-                ),
-                validator:
-                    (v) =>
-                        v == null || v.length < 6 ? 'Kamida 6 ta belgi' : null,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text(AppStringsUz.cancel),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState?.validate() ?? false) {
-                Navigator.of(dialogCtx).pop(true);
-              }
-            },
-            child: const Text(AppStringsUz.save),
-          ),
-        ],
-      ),
+      builder: (_) => const _CreateCashierDialog(),
     );
 
-    final username = usernameCtrl.text;
-    final fullName = fullNameCtrl.text;
-    final password = passwordCtrl.text;
-    usernameCtrl.dispose();
-    fullNameCtrl.dispose();
-    passwordCtrl.dispose();
-
-    if (created != true || !mounted) return;
+    if (result == null || !mounted) return;
     try {
       await ref
           .read(authApiProvider)
           .createUser(
-            username: username,
-            fullName: fullName,
-            password: password,
+            username: result.username,
+            fullName: result.fullName,
+            password: result.password,
             role: UserRole.cashier,
           );
       await _load();
@@ -156,6 +95,12 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(e.message)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(AppStringsUz.unknownError)),
         );
       }
     }
@@ -236,6 +181,95 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
                       );
                     },
                   ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CreateCashierDialog extends StatefulWidget {
+  const _CreateCashierDialog();
+
+  @override
+  State<_CreateCashierDialog> createState() => _CreateCashierDialogState();
+}
+
+class _CreateCashierDialogState extends State<_CreateCashierDialog> {
+  static final RegExp _usernamePattern = RegExp(r'^[a-z0-9._-]+$');
+
+  final _formKey = GlobalKey<FormState>();
+  final _usernameCtrl = TextEditingController();
+  final _fullNameCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _usernameCtrl.dispose();
+    _fullNameCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text(AppStringsUz.newCashierButton),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _usernameCtrl,
+              decoration: const InputDecoration(
+                labelText: AppStringsUz.usernameLabel,
+                hintText: 'kassa1',
+              ),
+              validator: (v) {
+                final cleaned = v?.trim().toLowerCase() ?? '';
+                if (cleaned.length < 3 || !_usernamePattern.hasMatch(cleaned)) {
+                  return 'Kamida 3 ta belgi (faqat a-z, 0-9, . _ -)';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _fullNameCtrl,
+              decoration: const InputDecoration(labelText: 'To\'liq ismi'),
+              validator:
+                  (v) => v == null || v.trim().isEmpty ? 'Ism kiriting' : null,
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _passwordCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: AppStringsUz.passwordLabel,
+              ),
+              validator:
+                  (v) =>
+                      v == null || v.length < 6 ? 'Kamida 6 ta belgi' : null,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text(AppStringsUz.cancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_formKey.currentState?.validate() ?? false) {
+              Navigator.of(context).pop((
+                username: _usernameCtrl.text.trim().toLowerCase(),
+                fullName: _fullNameCtrl.text.trim(),
+                password: _passwordCtrl.text,
+              ));
+            }
+          },
+          child: const Text(AppStringsUz.save),
         ),
       ],
     );

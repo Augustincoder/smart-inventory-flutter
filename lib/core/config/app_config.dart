@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,12 +39,14 @@ class ApiBaseUrlNotifier extends Notifier<String> {
     return normalizeUrl(AppConfig.defaultApiBaseUrl);
   }
 
-  /// Validates that [raw] uses `http://` or `https://` with a non-empty host.
-  static bool isValidUrl(String raw) {
+  /// Validates that [raw] uses `https://` (or `http://` in non-release builds)
+  /// with a non-empty host.
+  static bool isValidUrl(String raw, {bool allowHttp = !kReleaseMode}) {
     final uri = Uri.tryParse(raw.trim());
     if (uri == null) return false;
-    return (uri.scheme == 'http' || uri.scheme == 'https') &&
-        uri.host.isNotEmpty;
+    final validScheme =
+        uri.scheme == 'https' || (allowHttp && uri.scheme == 'http');
+    return validScheme && uri.host.isNotEmpty;
   }
 
   /// Normalizes URL by trimming whitespace and trailing slashes.

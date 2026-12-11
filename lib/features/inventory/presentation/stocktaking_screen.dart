@@ -10,6 +10,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../data/local/app_database.dart';
+import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import 'inventory_controller.dart';
@@ -120,12 +121,22 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
           _submitting = false;
         });
       }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorText = AppStringsUz.unknownError;
+          _submitting = false;
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final db = ref.watch(appDatabaseProvider);
+    final searchResultsAsync =
+        _query.trim().isEmpty
+            ? null
+            : ref.watch(productSearchProvider(_query));
     final parsedActual = DecimalUtils.tryParse(_actualController.text);
     final diff =
         _selected != null && parsedActual != null
@@ -170,13 +181,12 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
             ),
           ],
         ),
-        if (_query.trim().isNotEmpty) ...[
+        if (searchResultsAsync != null) ...[
           const SizedBox(height: 8),
-          StreamBuilder<List<ProductWithEffectiveStock>>(
-            stream: db.productDao.searchActiveProducts(_query),
-            builder: (context, snapshot) {
-              final results =
-                  snapshot.data ?? const <ProductWithEffectiveStock>[];
+          searchResultsAsync.when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, _) => const SizedBox.shrink(),
+            data: (results) {
               return Column(
                 children: results
                     .take(6)

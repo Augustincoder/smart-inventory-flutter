@@ -34,7 +34,10 @@ class MockSyncApi extends Mock implements SyncApi {}
 class MockReportsApi extends Mock implements ReportsApi {}
 
 class FakeTokenStorage implements TokenStorage {
+  FakeTokenStorage({this.throwOnRead = false});
+
   TokenResponseModel? _session;
+  final bool throwOnRead;
 
   @override
   Future<void> clearAll() async {
@@ -42,10 +45,16 @@ class FakeTokenStorage implements TokenStorage {
   }
 
   @override
-  Future<String?> getAccessToken() async => _session?.accessToken;
+  Future<String?> getAccessToken() async {
+    if (throwOnRead) throw Exception('Keystore AEADBadTagException');
+    return _session?.accessToken;
+  }
 
   @override
-  Future<UserModel?> getCachedUser() async => _session?.user;
+  Future<UserModel?> getCachedUser() async {
+    if (throwOnRead) throw Exception('Keystore AEADBadTagException');
+    return _session?.user;
+  }
 
   @override
   Future<String?> getRefreshToken() async => _session?.refreshToken;
@@ -245,6 +254,109 @@ void main() {
       expect(authState.sessionExpired, isTrue);
       expect(await tokenStorage.getAccessToken(), isNull);
       expect(await db.syncDao.getUnsyncedCount(), 1);
+    });
+
+    test('recovers cleanly to unauthenticated when TokenStorage throws on Keystore corruption', () async {
+      final corruptStorage = FakeTokenStorage(throwOnRead: true);
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          tokenStorageProvider.overrideWithValue(corruptStorage),
+          appDatabaseProvider.overrideWithValue(db),
+          authApiProvider.overrideWithValue(mockAuthApi),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(authControllerProvider);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        container.read(authControllerProvider).status,
+        AuthStatus.unauthenticated,
+      );
+    });
+
+    test('cross-user login after session expiry wipes owner cost_price when outbox is empty', () async {
+      when(
+        () => mockAuthApi.login(username: 'owner', password: 'secret'),
+      ).thenAnswer((_) async => _makeTokenResponse(UserRole.owner));
+      when(
+        () => mockAuthApi.login(username: 'cashier', password: 'secret'),
+      ).thenAnswer((_) async => _makeTokenResponse(UserRole.cashier));
+
+      final container = createContainer();
+      addTearDown(container.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      await container
+          .read(authControllerProvider.notifier)
+          .login(username: 'owner', password: 'secret');
+
+      final now = DateTime.now().toUtc();
+      await db.productDao.upsertProducts([
+        LocalProductsCompanion.insert(
+          id: 'p-secret',
+          name: 'Choy',
+          unitType: 'pcs',
+          packageQty: Decimal.one,
+          costPrice: Value(Decimal.parse('5000.00')),
+          sellingPrice: Decimal.parse('7000.00'),
+          minStock: Decimal.one,
+          serverStock: Decimal.ten,
+          updatedAt: now,
+        ),
+      ]);
+
+      await container.read(authControllerProvider.notifier).onSessionExpired();
+
+      final switched = await container
+          .read(authControllerProvider.notifier)
+          .login(username: 'cashier', password: 'secret');
+      expect(switched, isTrue);
+      expect(await db.productDao.watchActiveProducts().first, isEmpty);
+    });
+
+    test('blocks cross-user login after session expiry if unsynced outbox events exist', () async {
+      when(
+        () => mockAuthApi.login(username: 'owner', password: 'secret'),
+      ).thenAnswer((_) async => _makeTokenResponse(UserRole.owner));
+      when(
+        () => mockAuthApi.login(username: 'cashier', password: 'secret'),
+      ).thenAnswer((_) async => _makeTokenResponse(UserRole.cashier));
+
+      final container = createContainer();
+      addTearDown(container.dispose);
+      await Future<void>.delayed(Duration.zero);
+
+      await container
+          .read(authControllerProvider.notifier)
+          .login(username: 'owner', password: 'secret');
+
+      final now = DateTime.now().toUtc();
+      await db.syncDao.enqueueEventWithDeltas(
+        event: SyncOutboxCompanion.insert(
+          eventId: 'evt-owner-unsynced',
+          eventType: 'sale',
+          payloadJson: '{}',
+          occurredAt: now,
+          createdAt: now,
+        ),
+        deltas: const [],
+      );
+
+      await container.read(authControllerProvider.notifier).onSessionExpired();
+
+      final switched = await container
+          .read(authControllerProvider.notifier)
+          .login(username: 'cashier', password: 'secret');
+      expect(switched, isFalse);
+      expect(
+        container.read(authControllerProvider).status,
+        AuthStatus.unauthenticated,
+      );
+      expect(await db.syncDao.getUnsyncedCount(), 1);
+      expect(await tokenStorage.getAccessToken(), isNull);
     });
   });
 

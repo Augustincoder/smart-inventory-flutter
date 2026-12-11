@@ -10,6 +10,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../data/local/app_database.dart';
+import '../../../data/local/catalog_providers.dart';
 import '../../../data/remote/catalog_api.dart';
 import '../../../sync/sync_engine.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
@@ -105,29 +106,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   }
 
   Future<void> _createCategoryDialog() async {
-    final ctrl = TextEditingController();
     final createdName = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Yangi toifa'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Toifa nomi'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text(AppStringsUz.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(ctrl.text.trim()),
-            child: const Text(AppStringsUz.save),
-          ),
-        ],
-      ),
+      builder: (_) => const _CreateCategoryDialog(),
     );
-    ctrl.dispose();
 
     if (createdName == null || createdName.isEmpty || !mounted) return;
     try {
@@ -142,6 +124,12 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(e.message)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(AppStringsUz.unknownError)),
         );
       }
     }
@@ -204,6 +192,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           _submitting = false;
         });
       }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorText = AppStringsUz.unknownError;
+          _submitting = false;
+        });
+      }
     }
   }
 
@@ -244,6 +239,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           _submitting = false;
         });
       }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorText = AppStringsUz.unknownError;
+          _submitting = false;
+        });
+      }
     }
   }
 
@@ -253,8 +255,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final categoriesStream =
-        ref.watch(appDatabaseProvider).productDao.watchActiveCategories();
+    final categoriesAsync = ref.watch(activeCategoriesProvider);
 
     return Form(
       key: _formKey,
@@ -317,10 +318,10 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             decoration: const InputDecoration(labelText: 'Tezkor kod (PLU)'),
           ),
           const SizedBox(height: 12),
-          StreamBuilder<List<LocalCategory>>(
-            stream: categoriesStream,
-            builder: (context, snapshot) {
-              final cats = snapshot.data ?? const <LocalCategory>[];
+          categoriesAsync.when(
+            loading: () => const SizedBox.shrink(),
+            error: (_, _) => const SizedBox.shrink(),
+            data: (cats) {
               final validCategory =
                   cats.any((c) => c.id == _categoryId) ? _categoryId : null;
               return Row(
@@ -460,6 +461,45 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CreateCategoryDialog extends StatefulWidget {
+  const _CreateCategoryDialog();
+
+  @override
+  State<_CreateCategoryDialog> createState() => _CreateCategoryDialogState();
+}
+
+class _CreateCategoryDialogState extends State<_CreateCategoryDialog> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Yangi toifa'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: const InputDecoration(labelText: 'Toifa nomi'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text(AppStringsUz.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          child: const Text(AppStringsUz.save),
+        ),
+      ],
     );
   }
 }

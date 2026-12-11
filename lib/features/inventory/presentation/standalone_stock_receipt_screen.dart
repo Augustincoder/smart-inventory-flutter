@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../data/local/app_database.dart';
+import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import '../domain/receipt_models.dart';
@@ -99,12 +100,22 @@ class _StandaloneStockReceiptScreenState
         );
         setState(() => _submitting = false);
       }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(AppStringsUz.unknownError)),
+        );
+        setState(() => _submitting = false);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final db = ref.watch(appDatabaseProvider);
+    final searchResultsAsync =
+        _query.trim().isEmpty
+            ? null
+            : ref.watch(productSearchProvider(_query));
 
     return Column(
       children: [
@@ -158,13 +169,12 @@ class _StandaloneStockReceiptScreenState
             ],
           ),
         ),
-        if (_query.trim().isNotEmpty)
+        if (searchResultsAsync != null)
           Expanded(
-            child: StreamBuilder<List<ProductWithEffectiveStock>>(
-              stream: db.productDao.searchActiveProducts(_query),
-              builder: (context, snapshot) {
-                final results =
-                    snapshot.data ?? const <ProductWithEffectiveStock>[];
+            child: searchResultsAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (err, _) => Center(child: Text('Xatolik: $err')),
+              data: (results) {
                 return ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   itemCount: results.length,

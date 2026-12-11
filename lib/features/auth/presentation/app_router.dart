@@ -23,7 +23,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshListenable = _RouterRefreshNotifier(ref);
   ref.onDispose(refreshListenable.dispose);
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/login',
     refreshListenable: refreshListenable,
     redirect: (context, state) {
@@ -142,6 +142,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  ref.onDispose(router.dispose);
+  return router;
 });
 
 class _RouterRefreshNotifier extends ChangeNotifier {

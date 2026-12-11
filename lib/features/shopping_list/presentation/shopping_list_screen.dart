@@ -52,43 +52,29 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
   }
 
   Future<void> _convertToReceipt() async {
-    final noteController = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final supplierNote = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text(AppStringsUz.receiptTitle),
-        content: TextField(
-          controller: noteController,
-          decoration: const InputDecoration(
-            labelText: AppStringsUz.supplierNoteHint,
-            hintText: 'Masalan: Qo\'yliq bozor',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text(AppStringsUz.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: const Text(AppStringsUz.save),
-          ),
-        ],
-      ),
+      builder: (_) => const _SupplierNoteDialog(),
     );
 
-    final supplierNote = noteController.text;
-    noteController.dispose();
-    if (confirmed != true || !mounted) return;
+    if (supplierNote == null || !mounted) return;
 
-    await ref
-        .read(shoppingListControllerProvider.notifier)
-        .convertPickedToReceipt(supplierNote: supplierNote);
+    try {
+      await ref
+          .read(shoppingListControllerProvider.notifier)
+          .convertPickedToReceipt(supplierNote: supplierNote);
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStringsUz.receiptSavedSuccess)),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(AppStringsUz.receiptSavedSuccess)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(AppStringsUz.unknownError)),
+        );
+      }
     }
   }
 
@@ -276,6 +262,47 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               ],
             ),
           ),
+      ],
+    );
+  }
+}
+
+class _SupplierNoteDialog extends StatefulWidget {
+  const _SupplierNoteDialog();
+
+  @override
+  State<_SupplierNoteDialog> createState() => _SupplierNoteDialogState();
+}
+
+class _SupplierNoteDialogState extends State<_SupplierNoteDialog> {
+  final _noteController = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text(AppStringsUz.receiptTitle),
+      content: TextField(
+        controller: _noteController,
+        decoration: const InputDecoration(
+          labelText: AppStringsUz.supplierNoteHint,
+          hintText: 'Masalan: Qo\'yliq bozor',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text(AppStringsUz.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_noteController.text),
+          child: const Text(AppStringsUz.save),
+        ),
       ],
     );
   }
