@@ -1,0 +1,29 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'product_dao.dart';
+
+// ignore_for_file: type=lint
+mixin _$ProductDaoMixin on DatabaseAccessor<AppDatabase> {
+  $LocalCategoriesTable get localCategories => attachedDatabase.localCategories;
+  $LocalProductsTable get localProducts => attachedDatabase.localProducts;
+  $PendingStockDeltasTable get pendingStockDeltas =>
+      attachedDatabase.pendingStockDeltas;
+  ProductDaoManager get managers => ProductDaoManager(this);
+}
+
+class ProductDaoManager {
+  final _$ProductDaoMixin _db;
+  ProductDaoManager(this._db);
+  $$LocalCategoriesTableTableManager get localCategories =>
+      $$LocalCategoriesTableTableManager(
+        _db.attachedDatabase,
+        _db.localCategories,
+      );
+  $$LocalProductsTableTableManager get localProducts =>
+      $$LocalProductsTableTableManager(_db.attachedDatabase, _db.localProducts);
+  $$PendingStockDeltasTableTableManager get pendingStockDeltas =>
+      $$PendingStockDeltasTableTableManager(
+        _db.attachedDatabase,
+        _db.pendingStockDeltas,
+      );
+}
