@@ -65,6 +65,45 @@ class ReceiptLineDraft {
     return DecimalUtils.roundMoney(inputCost);
   }
 
+  /// JSON round-trip used by the local form-draft store.
+  Map<String, dynamic> toDraftJson() => <String, dynamic>{
+    'productId': productId,
+    'productName': productName,
+    'unitType': unitType,
+    'packageName': packageName,
+    'packageQty': packageQty.toString(),
+    'packageQtyOverride': packageQtyOverride?.toString(),
+    'inputMode': inputMode.value,
+    'inputQty': inputQty.toString(),
+    'inputCost': inputCost.toString(),
+    'expiryDate': expiryDate?.toIso8601String(),
+    'newSellingPrice': newSellingPrice?.toString(),
+  };
+
+  factory ReceiptLineDraft.fromDraftJson(Map<String, dynamic> json) {
+    final packageQtyOverride = json['packageQtyOverride'] as String?;
+    final expiry = json['expiryDate'] as String?;
+    final newSelling = json['newSellingPrice'] as String?;
+    return ReceiptLineDraft(
+      productId: json['productId'] as String,
+      productName: json['productName'] as String,
+      unitType: json['unitType'] as String,
+      packageName: json['packageName'] as String?,
+      packageQty: Decimal.parse(json['packageQty'] as String),
+      packageQtyOverride: packageQtyOverride == null
+          ? null
+          : Decimal.parse(packageQtyOverride),
+      inputMode: ReceiptInputMode.values.firstWhere(
+        (m) => m.value == json['inputMode'],
+        orElse: () => ReceiptInputMode.unit,
+      ),
+      inputQty: Decimal.parse(json['inputQty'] as String),
+      inputCost: Decimal.parse(json['inputCost'] as String),
+      expiryDate: expiry == null ? null : DateTime.tryParse(expiry),
+      newSellingPrice: newSelling == null ? null : Decimal.parse(newSelling),
+    );
+  }
+
   Map<String, dynamic> toSyncPayloadJson() {
     String? formattedExpiry;
     if (expiryDate != null) {
@@ -78,7 +117,9 @@ class ReceiptLineDraft {
       'input_qty': DecimalUtils.toApiQtyString(inputQty),
       'input_cost': DecimalUtils.toApiMoneyString(inputCost),
       if (inputMode == ReceiptInputMode.package && packageQtyOverride != null)
-        'package_qty_override': DecimalUtils.toApiQtyString(packageQtyOverride!),
+        'package_qty_override': DecimalUtils.toApiQtyString(
+          packageQtyOverride!,
+        ),
       'expiry_date': ?formattedExpiry,
       if (newSellingPrice != null && newSellingPrice! > Decimal.zero)
         'new_selling_price': DecimalUtils.toApiMoneyString(newSellingPrice!),

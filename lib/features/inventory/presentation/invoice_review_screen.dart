@@ -10,9 +10,9 @@ import 'package:uuid/uuid.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
-import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../core/widgets/money_field.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
@@ -110,9 +110,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
       setState(() {
         _parsed = resp;
         _lines = resp.items
-            .map(
-              (dto) => InvoiceReviewLine.fromDto(dto, lineKey: _uuid.v4()),
-            )
+            .map((dto) => InvoiceReviewLine.fromDto(dto, lineKey: _uuid.v4()))
             .toList(growable: true);
         _loading = false;
       });
@@ -145,9 +143,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
             children: [
               Text(
                 AppStringsUz.aiInvoicePickTitle,
-                style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: Theme.of(
+                  sheetCtx,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 12),
               ListTile(
@@ -271,9 +269,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
     final current = _lines[index];
     final nextMode =
         current.inputMode == ReceiptInputMode.package &&
-                p.packageQty > Decimal.one
-            ? ReceiptInputMode.package
-            : ReceiptInputMode.unit;
+            p.packageQty > Decimal.one
+        ? ReceiptInputMode.package
+        : ReceiptInputMode.unit;
     setState(() {
       _lines[index] = current.copyWith(
         matchedProductId: p.id,
@@ -307,9 +305,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
           sellingPrice: created.sellingPrice,
           inputMode:
               line.inputMode == ReceiptInputMode.package &&
-                      created.packageQty > Decimal.one
-                  ? ReceiptInputMode.package
-                  : ReceiptInputMode.unit,
+                  created.packageQty > Decimal.one
+              ? ReceiptInputMode.package
+              : ReceiptInputMode.unit,
           confidence: 'high',
           clearWarning: true,
         );
@@ -438,17 +436,16 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
         setState(() => _submitting = false);
         return;
       }
-      final msg =
-          result.status == ReceiptSubmitStatus.synced
-              ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
-              : AppStringsUz.receiptSavedSuccess;
+      final msg = result.status == ReceiptSubmitStatus.synced
+          ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
+          : AppStringsUz.receiptSavedSuccess;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       Navigator.of(context).pop(const InvoiceReviewResult.committed());
     } on InventoryOperationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
         setState(() => _submitting = false);
       }
     } catch (_) {
@@ -466,10 +463,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
     final included = _includedLines;
     final unmatchedCount = _unmatchedIncludedCount;
     final canConfirm =
-        !_loading &&
-        !_submitting &&
-        included.isNotEmpty &&
-        unmatchedCount == 0;
+        !_loading && !_submitting && included.isNotEmpty && unmatchedCount == 0;
 
     return Scaffold(
       body: SafeArea(
@@ -690,15 +684,14 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                           padding: const EdgeInsets.only(bottom: 8),
                           child: AppSurfaceCard(
                             padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
-                            borderColor:
-                                !line.included
-                                    ? AppColors.border
-                                    : !line.isMatched
-                                    ? AppColors.amberBorder
-                                    : (line.costAboveSelling ||
-                                        line.warning != null)
-                                    ? AppColors.amberBorder
-                                    : AppColors.border,
+                            borderColor: !line.included
+                                ? AppColors.border
+                                : !line.isMatched
+                                ? AppColors.amberBorder
+                                : (line.costAboveSelling ||
+                                      line.warning != null)
+                                ? AppColors.amberBorder
+                                : AppColors.border,
                             onTap: () => unawaited(_editLine(index)),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -730,30 +723,25 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                                       line.rawName,
                                                   style: TextStyle(
                                                     fontWeight: FontWeight.w700,
-                                                    color:
-                                                        line.included
-                                                            ? AppColors
-                                                                .inkPrimary
-                                                            : AppColors
-                                                                .inkMuted,
+                                                    color: line.included
+                                                        ? AppColors.inkPrimary
+                                                        : AppColors.inkMuted,
                                                   ),
                                                 ),
                                               ),
                                               const SizedBox(width: 6),
                                               StatusPill(
-                                                label:
-                                                    !line.isMatched
-                                                        ? 'Bog\'lanmagan'
-                                                        : line.confidence ==
-                                                            'high'
-                                                        ? 'Mos'
-                                                        : 'Tekshiring',
+                                                label: !line.isMatched
+                                                    ? 'Bog\'lanmagan'
+                                                    : line.confidence == 'high'
+                                                    ? 'Mos'
+                                                    : 'Tekshiring',
                                                 tone:
                                                     !line.isMatched ||
-                                                            line.confidence !=
-                                                                'high'
-                                                        ? StatusTone.warning
-                                                        : StatusTone.success,
+                                                        line.confidence !=
+                                                            'high'
+                                                    ? StatusTone.warning
+                                                    : StatusTone.success,
                                               ),
                                             ],
                                           ),
@@ -807,10 +795,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                     ),
                                     IconButton(
                                       tooltip: AppStringsUz.deleteEvent,
-                                      onPressed:
-                                          () => setState(
-                                            () => _lines.removeAt(index),
-                                          ),
+                                      onPressed: () => setState(
+                                        () => _lines.removeAt(index),
+                                      ),
                                       icon: const Icon(
                                         Icons.delete_outline_rounded,
                                         color: AppColors.crimson,
@@ -828,10 +815,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                     children: [
                                       if (!line.isMatched) ...[
                                         FilledButton.tonalIcon(
-                                          onPressed:
-                                              () => unawaited(
-                                                _linkExistingProduct(index),
-                                              ),
+                                          onPressed: () => unawaited(
+                                            _linkExistingProduct(index),
+                                          ),
                                           icon: const Icon(
                                             Icons.link_rounded,
                                             size: 16,
@@ -841,10 +827,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                           ),
                                         ),
                                         OutlinedButton.icon(
-                                          onPressed:
-                                              () => unawaited(
-                                                _createAndLinkProduct(index),
-                                              ),
+                                          onPressed: () => unawaited(
+                                            _createAndLinkProduct(index),
+                                          ),
                                           icon: const Icon(
                                             Icons.add_rounded,
                                             size: 16,
@@ -855,10 +840,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                         ),
                                       ] else ...[
                                         TextButton.icon(
-                                          onPressed:
-                                              () => unawaited(
-                                                _linkExistingProduct(index),
-                                              ),
+                                          onPressed: () => unawaited(
+                                            _linkExistingProduct(index),
+                                          ),
                                           icon: const Icon(
                                             Icons.swap_horiz_rounded,
                                             size: 16,
@@ -981,7 +965,10 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
   Future<void> _scanCode() async {
     final code = await showSingleBarcodeScannerSheet(context);
     if (code == null || !mounted) return;
-    final found = await ref.read(appDatabaseProvider).productDao.findByCode(code);
+    final found = await ref
+        .read(appDatabaseProvider)
+        .productDao
+        .findByCode(code);
     if (!mounted) return;
     if (found != null) {
       Navigator.of(context).pop(found);
@@ -995,10 +982,9 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final productsAsync =
-        _query.trim().isEmpty
-            ? ref.watch(_allProductsStreamProvider)
-            : ref.watch(productSearchProvider(_query));
+    final productsAsync = _query.trim().isEmpty
+        ? ref.watch(_allProductsStreamProvider)
+        : ref.watch(productSearchProvider(_query));
 
     return SafeArea(
       child: SizedBox(
@@ -1010,9 +996,9 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
             children: [
               Text(
                 AppStringsUz.aiInvoiceLinkProduct,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 10),
               Row(
@@ -1025,16 +1011,15 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
                       decoration: InputDecoration(
                         hintText: AppStringsUz.searchProductHint,
                         prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon:
-                            _query.isEmpty
-                                ? null
-                                : IconButton(
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() => _query = '');
-                                  },
-                                  icon: const Icon(Icons.clear_rounded),
-                                ),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _query = '');
+                                },
+                                icon: const Icon(Icons.clear_rounded),
+                              ),
                       ),
                     ),
                   ),
@@ -1048,7 +1033,8 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
               const SizedBox(height: 10),
               Expanded(
                 child: productsAsync.when(
-                  loading: () => const Center(child: CircularProgressIndicator()),
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
                   error: (e, _) => Center(child: Text('Xatolik: $e')),
                   data: (items) {
                     if (items.isEmpty) {
@@ -1147,17 +1133,17 @@ class _QuickCreateProductSheetState
     _nameController = TextEditingController(text: widget.initialLine.rawName);
     final baseCost = widget.initialLine.resolvedUnitCost;
     _costController = TextEditingController(
-      text: baseCost > Decimal.zero ? DecimalUtils.toApiMoneyString(baseCost) : '',
+      text: baseCost > Decimal.zero
+          ? DecimalUtils.toApiMoneyString(baseCost)
+          : '',
     );
-    final suggestedSelling =
-        baseCost > Decimal.zero
-            ? _suggestSelling(baseCost)
-            : Decimal.zero;
+    final suggestedSelling = baseCost > Decimal.zero
+        ? _suggestSelling(baseCost)
+        : Decimal.zero;
     _sellingController = TextEditingController(
-      text:
-          suggestedSelling > Decimal.zero
-              ? DecimalUtils.toApiMoneyString(suggestedSelling)
-              : '',
+      text: suggestedSelling > Decimal.zero
+          ? DecimalUtils.toApiMoneyString(suggestedSelling)
+          : '',
     );
   }
 
@@ -1220,12 +1206,11 @@ class _QuickCreateProductSheetState
           );
       await ref.read(syncEngineProvider.notifier).syncNow();
       final createdId = createdJson['id'] as String;
-      final local =
-          await ref
-              .read(appDatabaseProvider)
-              .productDao
-              .watchProductById(createdId)
-              .first;
+      final local = await ref
+          .read(appDatabaseProvider)
+          .productDao
+          .watchProductById(createdId)
+          .first;
       if (!mounted) return;
       if (local != null) {
         Navigator.of(context).pop(local.product);
@@ -1264,9 +1249,9 @@ class _QuickCreateProductSheetState
           children: [
             Text(
               AppStringsUz.newProductButton,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: AppSpacing.md),
             TextField(
@@ -1281,48 +1266,30 @@ class _QuickCreateProductSheetState
                 ButtonSegment<String>(value: 'l', label: Text('Litr')),
               ],
               selected: <String>{_unitType},
-              onSelectionChanged: (sel) => setState(() => _unitType = sel.first),
+              onSelectionChanged: (sel) =>
+                  setState(() => _unitType = sel.first),
             ),
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: MoneyField(
                     controller: _costController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: [
-                      DecimalTextInputFormatter(decimalRange: 2),
-                    ],
-                    decoration: const InputDecoration(
-                      labelText: 'Tannarx (so\'m)',
-                    ),
+                    labelText: 'Tannarx (so\'m)',
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: TextField(
+                  child: MoneyField(
                     controller: _sellingController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: [
-                      DecimalTextInputFormatter(decimalRange: 2),
-                    ],
-                    decoration: const InputDecoration(
-                      labelText: 'Sotuv narxi *',
-                    ),
+                    labelText: 'Sotuv narxi *',
                   ),
                 ),
               ],
             ),
             if (_errorText != null) ...[
               const SizedBox(height: AppSpacing.md),
-              AppAlertBanner(
-                message: _errorText!,
-                tone: AppAlertTone.danger,
-              ),
+              AppAlertBanner(message: _errorText!, tone: AppAlertTone.danger),
             ],
             const SizedBox(height: AppSpacing.lg),
             FilledButton(

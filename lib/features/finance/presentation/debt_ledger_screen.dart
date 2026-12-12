@@ -6,9 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/theme/app_tokens.dart';
-import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../core/widgets/money_field.dart';
 import '../../../data/remote/finance_api.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -45,7 +45,9 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
       _error = null;
     });
     try {
-      final res = await ref.read(financeApiProvider).listDebtCustomers(
+      final res = await ref
+          .read(financeApiProvider)
+          .listDebtCustomers(
             search: _searchController.text.trim().isEmpty
                 ? null
                 : _searchController.text.trim(),
@@ -102,15 +104,10 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    TextField(
+                    MoneyField(
                       controller: openingCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
-                      decoration: const InputDecoration(
-                        labelText: 'Eski qarz qoldig\'i (ixtiyoriy)',
-                        suffixText: "so'm",
-                      ),
+                      labelText: 'Eski qarz qoldig\'i (ixtiyoriy)',
+                      suffixText: "so'm",
                     ),
                     const SizedBox(height: 10),
                     TextField(
@@ -145,8 +142,9 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                             );
                             return;
                           }
-                          final opening =
-                              DecimalUtils.tryParse(openingCtrl.text);
+                          final opening = DecimalUtils.tryParse(
+                            openingCtrl.text,
+                          );
                           setDialogState(() {
                             saving = true;
                             localErr = null;
@@ -212,318 +210,294 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
     final body = Material(
       color: AppColors.canvas,
       child: Column(
-      children: [
-        if (isOwner)
-          AppSubPageHeader(
-            title: 'Nasiya daftari',
-            onBack: () => context.go('/owner/dashboard'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.refresh),
-                  tooltip: 'Yangilash',
-                  onPressed: _load,
-                ),
-                FilledButton.icon(
-                  onPressed: _showCreateCustomerDialog,
-                  icon: const Icon(Icons.person_add_alt_1, size: 18),
-                  label: const Text('Yangi mijoz'),
-                ),
-              ],
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.brandSlate,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Jami nasiya qoldig\'i',
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        DecimalUtils.formatUzs(totalReceivable),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (!isOwner) ...[
+        children: [
+          if (isOwner)
+            AppSubPageHeader(
+              title: 'Nasiya daftari',
+              onBack: () => context.go('/owner/dashboard'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   IconButton(
-                    icon: const Icon(Icons.refresh, color: Colors.white70),
+                    icon: const Icon(Icons.refresh),
                     tooltip: 'Yangilash',
                     onPressed: _load,
                   ),
                   FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.emerald,
-                    ),
                     onPressed: _showCreateCustomerDialog,
-                    icon: const Icon(Icons.person_add_alt_1, size: 17),
-                    label: const Text('Mijoz'),
+                    icon: const Icon(Icons.person_add_alt_1, size: 18),
+                    label: const Text('Yangi mijoz'),
                   ),
-                  const SizedBox(width: 8),
                 ],
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                  ),
-                  child: Column(
-                    children: [
-                          Text(
-                            '${customers.length}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                            ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.brandSlate,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Jami nasiya qoldig\'i',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
                           ),
-                          const Text(
-                            'Mijoz',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 11,
-                            ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          DecimalUtils.formatUzs(totalReceivable),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!isOwner) ...[
+                    IconButton(
+                      icon: const Icon(Icons.refresh, color: Colors.white70),
+                      tooltip: 'Yangilash',
+                      onPressed: _load,
+                    ),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.emerald,
+                      ),
+                      onPressed: _showCreateCustomerDialog,
+                      icon: const Icon(Icons.person_add_alt_1, size: 17),
+                      label: const Text('Mijoz'),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          '${customers.length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Text(
+                          'Mijoz',
+                          style: TextStyle(color: Colors.white70, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _searchController,
+                    onSubmitted: (_) => _load(),
+                    decoration: InputDecoration(
+                      hintText: 'Ism yoki telefon bo\'yicha qidirish',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      isDense: true,
+                      filled: true,
+                      fillColor: AppColors.surface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.sm),
+                      ),
+                      suffixIcon: _searchController.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () {
+                                _searchController.clear();
+                                _load();
+                              },
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilterChip(
+                  selected: _onlyWithBalance,
+                  label: const Text('Faqat qarzdorlar'),
+                  onSelected: (v) {
+                    setState(() => _onlyWithBalance = v);
+                    _load();
+                  },
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Xatolik: $_error',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: AppColors.crimson),
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: _load,
+                            child: const Text('Qayta urinish'),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onSubmitted: (_) => _load(),
-                      decoration: InputDecoration(
-                        hintText: 'Ism yoki telefon bo\'yicha qidirish',
-                        prefixIcon: const Icon(Icons.search, size: 20),
-                        isDense: true,
-                        filled: true,
-                        fillColor: AppColors.surface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                        ),
-                        suffixIcon: _searchController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  _load();
-                                },
-                              )
-                            : null,
-                      ),
+                  )
+                : customers.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Nasiya mijozlari topilmadi',
+                      style: TextStyle(color: AppColors.inkMuted),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilterChip(
-                    selected: _onlyWithBalance,
-                    label: const Text('Faqat qarzdorlar'),
-                    onSelected: (v) {
-                      setState(() => _onlyWithBalance = v);
-                      _load();
-                    },
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Xatolik: $_error',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: AppColors.crimson,
+                  )
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      itemCount: customers.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        final c = customers[index];
+                        final hasDebt = c.currentBalance > Decimal.zero;
+                        return Material(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(AppRadius.md),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(AppRadius.md),
+                            onTap: () => _openCustomerDetail(c),
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.md,
+                                ),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    backgroundColor: hasDebt
+                                        ? AppColors.amberBg
+                                        : AppColors.emeraldBg,
+                                    child: Text(
+                                      c.fullName.isNotEmpty
+                                          ? c.fullName[0].toUpperCase()
+                                          : '?',
+                                      style: TextStyle(
+                                        color: hasDebt
+                                            ? AppColors.amberInk
+                                            : AppColors.emeraldInk,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 12),
-                                FilledButton(
-                                  onPressed: _load,
-                                  child: const Text('Qayta urinish'),
-                                ),
-                              ],
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          c.fullName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 15,
+                                            color: AppColors.inkPrimary,
+                                          ),
+                                        ),
+                                        if (c.phone != null &&
+                                            c.phone!.isNotEmpty)
+                                          Text(
+                                            c.phone!,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.inkMuted,
+                                            ),
+                                          ),
+                                        if (c.note != null &&
+                                            c.note!.isNotEmpty)
+                                          Text(
+                                            c.note!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.inkSecondary,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        DecimalUtils.formatUzs(
+                                          c.currentBalance,
+                                        ),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 15,
+                                          color: hasDebt
+                                              ? AppColors.amberInk
+                                              : AppColors.emerald,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      const Text(
+                                        'Batafsil >',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.inkMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        )
-                      : customers.isEmpty
-                          ? const Center(
-                              child: Text(
-                                'Nasiya mijozlari topilmadi',
-                                style: TextStyle(color: AppColors.inkMuted),
-                              ),
-                            )
-                          : RefreshIndicator(
-                              onRefresh: _load,
-                              child: ListView.separated(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  16,
-                                  24,
-                                ),
-                                itemCount: customers.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 8),
-                                itemBuilder: (context, index) {
-                                  final c = customers[index];
-                                  final hasDebt = c.currentBalance > Decimal.zero;
-                                  return Material(
-                                    color: AppColors.surface,
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.md,
-                                    ),
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.md,
-                                      ),
-                                      onTap: () => _openCustomerDetail(c),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(14),
-                                        decoration: BoxDecoration(
-                                          borderRadius: BorderRadius.circular(
-                                            AppRadius.md,
-                                          ),
-                                          border: Border.all(
-                                            color: AppColors.border,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            CircleAvatar(
-                                              backgroundColor: hasDebt
-                                                  ? AppColors.amberBg
-                                                  : AppColors.emeraldBg,
-                                              child: Text(
-                                                c.fullName.isNotEmpty
-                                                    ? c.fullName[0]
-                                                        .toUpperCase()
-                                                    : '?',
-                                                style: TextStyle(
-                                                  color: hasDebt
-                                                      ? AppColors.amberInk
-                                                      : AppColors.emeraldInk,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    c.fullName,
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      fontSize: 15,
-                                                      color:
-                                                          AppColors.inkPrimary,
-                                                    ),
-                                                  ),
-                                                  if (c.phone != null &&
-                                                      c.phone!.isNotEmpty)
-                                                    Text(
-                                                      c.phone!,
-                                                      style: const TextStyle(
-                                                        fontSize: 12,
-                                                        color:
-                                                            AppColors.inkMuted,
-                                                      ),
-                                                    ),
-                                                  if (c.note != null &&
-                                                      c.note!.isNotEmpty)
-                                                    Text(
-                                                      c.note!,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        fontSize: 12,
-                                                        color: AppColors
-                                                            .inkSecondary,
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
-                                            Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.end,
-                                              children: [
-                                                Text(
-                                                  DecimalUtils.formatUzs(
-                                                    c.currentBalance,
-                                                  ),
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 15,
-                                                    color: hasDebt
-                                                        ? AppColors.amberInk
-                                                        : AppColors.emerald,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 2),
-                                                const Text(
-                                                  'Batafsil >',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    color: AppColors.inkMuted,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-            ),
-          ],
-        ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
 
     if (!isOwner) {
@@ -656,15 +630,10 @@ class _DebtCustomerDetailSheetState
                       ],
                     ),
                     const SizedBox(height: 10),
-                    TextField(
+                    MoneyField(
                       controller: amountCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
-                      decoration: const InputDecoration(
-                        labelText: 'To\'lov summasi',
-                        suffixText: "so'm",
-                      ),
+                      labelText: 'To\'lov summasi',
+                      suffixText: "so'm",
                     ),
                     const SizedBox(height: 10),
                     SegmentedButton<String>(
@@ -715,7 +684,9 @@ class _DebtCustomerDetailSheetState
                             localErr = null;
                           });
                           try {
-                            await ref.read(financeApiProvider).payDebt(
+                            await ref
+                                .read(financeApiProvider)
+                                .payDebt(
                                   customerId: customer.id,
                                   idempotencyKey: idempotencyKey,
                                   amount: amount,
@@ -826,113 +797,100 @@ class _DebtCustomerDetailSheetState
                 child: _loading
                     ? const Center(child: CircularProgressIndicator())
                     : _error != null
-                        ? Center(child: Text('Xatolik: $_error'))
-                        : entries.isEmpty
-                            ? const Center(
-                                child: Text(
-                                  'Harakatlar tarixi bo\'sh',
-                                  style: TextStyle(color: AppColors.inkMuted),
+                    ? Center(child: Text('Xatolik: $_error'))
+                    : entries.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Harakatlar tarixi bo\'sh',
+                          style: TextStyle(color: AppColors.inkMuted),
+                        ),
+                      )
+                    : ListView.separated(
+                        controller: scrollController,
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                        itemCount: entries.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final e = entries[index];
+                          final isPayment = e.entryType == 'payment';
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceSubtle,
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isPayment
+                                      ? Icons.arrow_downward_rounded
+                                      : Icons.arrow_upward_rounded,
+                                  color: isPayment
+                                      ? AppColors.emerald
+                                      : AppColors.amberInk,
+                                  size: 20,
                                 ),
-                              )
-                            : ListView.separated(
-                                controller: scrollController,
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  24,
-                                ),
-                                itemCount: entries.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(height: 8),
-                                itemBuilder: (context, index) {
-                                  final e = entries[index];
-                                  final isPayment = e.entryType == 'payment';
-                                  return Container(
-                                    padding: const EdgeInsets.all(12),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.surfaceSubtle,
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.sm,
-                                      ),
-                                      border: Border.all(
-                                        color: AppColors.border,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          isPayment
-                                              ? Icons.arrow_downward_rounded
-                                              : Icons.arrow_upward_rounded,
-                                          color: isPayment
-                                              ? AppColors.emerald
-                                              : AppColors.amberInk,
-                                          size: 20,
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        isPayment
+                                            ? 'To\'lov (${e.paymentMethod == 'card' ? 'Karta' : 'Naqd'})'
+                                            : 'Nasiya qo\'shildi',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
                                         ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                isPayment
-                                                    ? 'To\'lov (${e.paymentMethod == 'card' ? 'Karta' : 'Naqd'})'
-                                                    : 'Nasiya qo\'shildi',
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w700,
-                                                  fontSize: 13,
-                                                ),
-                                              ),
-                                              if (e.note != null &&
-                                                  e.note!.isNotEmpty)
-                                                Text(
-                                                  e.note!,
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color:
-                                                        AppColors.inkSecondary,
-                                                  ),
-                                                ),
-                                              Text(
-                                                '${e.occurredAt.toLocal().year}-${e.occurredAt.toLocal().month.toString().padLeft(2, '0')}-${e.occurredAt.toLocal().day.toString().padLeft(2, '0')} '
-                                                '${e.occurredAt.toLocal().hour.toString().padLeft(2, '0')}:${e.occurredAt.toLocal().minute.toString().padLeft(2, '0')}',
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  color: AppColors.inkMuted,
-                                                ),
-                                              ),
-                                            ],
+                                      ),
+                                      if (e.note != null && e.note!.isNotEmpty)
+                                        Text(
+                                          e.note!,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.inkSecondary,
                                           ),
                                         ),
-                                        Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.end,
-                                          children: [
-                                            Text(
-                                              '${isPayment ? '-' : '+'}${DecimalUtils.formatUzs(e.amountDelta.abs())}',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                                color: isPayment
-                                                    ? AppColors.emerald
-                                                    : AppColors.amberInk,
-                                              ),
-                                            ),
-                                            Text(
-                                              'Qoldiq: ${DecimalUtils.formatUzs(e.balanceAfter)}',
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                color: AppColors.inkMuted,
-                                              ),
-                                            ),
-                                          ],
+                                      Text(
+                                        '${e.occurredAt.toLocal().year}-${e.occurredAt.toLocal().month.toString().padLeft(2, '0')}-${e.occurredAt.toLocal().day.toString().padLeft(2, '0')} '
+                                        '${e.occurredAt.toLocal().hour.toString().padLeft(2, '0')}:${e.occurredAt.toLocal().minute.toString().padLeft(2, '0')}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.inkMuted,
                                         ),
-                                      ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      '${isPayment ? '-' : '+'}${DecimalUtils.formatUzs(e.amountDelta.abs())}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: isPayment
+                                            ? AppColors.emerald
+                                            : AppColors.amberInk,
+                                      ),
                                     ),
-                                  );
-                                },
-                              ),
+                                    Text(
+                                      'Qoldiq: ${DecimalUtils.formatUzs(e.balanceAfter)}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.inkMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
               ),
             ],
           );

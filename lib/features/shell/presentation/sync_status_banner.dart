@@ -17,14 +17,17 @@ class SyncStatusBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final syncState = ref.watch(syncEngineProvider);
     final user = ref.watch(authControllerProvider).user;
-    final targetRoute =
-        user?.role == UserRole.owner ? '/owner/settings' : '/sync';
+    final targetRoute = user?.role == UserRole.owner
+        ? '/owner/settings'
+        : '/sync';
 
-    final isOffline = !syncState.isOnline || syncState.phase == SyncPhase.offline;
+    final isOffline =
+        !syncState.isOnline || syncState.phase == SyncPhase.offline;
+    final isUnstable = syncState.isConnectionUnstable && !isOffline;
     final hasFailed = syncState.failedCount > 0;
     final hasPending = syncState.pendingCount > 0;
 
-    if (!isOffline && !hasFailed && !hasPending) {
+    if (!isOffline && !isUnstable && !hasFailed && !hasPending) {
       return const SizedBox.shrink();
     }
 
@@ -50,25 +53,30 @@ class SyncStatusBanner extends ConsumerWidget {
       foregroundColor = AppColors.amberInk;
       leading = Icon(Icons.wifi_off_rounded, size: 15, color: foregroundColor);
       text = AppStringsUz.offlinePendingBanner(syncState.totalUnsynced);
+    } else if (isUnstable) {
+      backgroundColor = AppColors.amberBg;
+      borderColor = AppColors.amberBorder;
+      foregroundColor = AppColors.amberInk;
+      leading = const Icon(
+        Icons.wifi_tethering_error_rounded,
+        size: 15,
+        color: AppColors.amberInk,
+      );
+      text = AppStringsUz.unstablePendingBanner(syncState.pendingCount);
     } else {
       backgroundColor = AppColors.amberBg;
       borderColor = AppColors.amberBorder;
       foregroundColor = AppColors.amberInk;
-      leading =
-          syncState.phase == SyncPhase.syncing
-              ? SizedBox(
-                width: 13,
-                height: 13,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: foregroundColor,
-                ),
-              )
-              : Icon(
-                Icons.schedule_rounded,
-                size: 15,
+      leading = syncState.phase == SyncPhase.syncing
+          ? SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
                 color: foregroundColor,
-              );
+              ),
+            )
+          : Icon(Icons.schedule_rounded, size: 15, color: foregroundColor);
       text = AppStringsUz.pendingBanner(syncState.pendingCount);
     }
 

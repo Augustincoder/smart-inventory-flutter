@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/update/app_updater_channel.dart';
 import '../../../data/remote/app_update_api.dart';
+import '../../auth/presentation/auth_controller.dart';
 
 enum UpdateDownloadStage {
   idle,
@@ -24,8 +25,12 @@ class UpdateState {
     this.installedVersionCode = 3,
     this.availableUpdate,
     this.progress = 0.0,
+    this.downloadedBytes = 0,
+    this.totalBytes = 0,
+    this.bytesPerSecond = 0.0,
     this.needsInstallPermission = false,
     this.dismissedForSession = false,
+    this.promptNonce = 0,
     this.errorMessage,
   });
 
@@ -34,8 +39,17 @@ class UpdateState {
   final int installedVersionCode;
   final AppUpdateCheckDto? availableUpdate;
   final double progress;
+  final int downloadedBytes;
+  final int totalBytes;
+
+  /// Smoothed download speed in bytes per second (0 means unknown).
+  final double bytesPerSecond;
   final bool needsInstallPermission;
   final bool dismissedForSession;
+
+  /// Incremented whenever the user should be prompted again (startup, resume,
+  /// or a manual check) even if the same update is still available.
+  final int promptNonce;
   final String? errorMessage;
 
   bool get hasUpdate =>
@@ -48,8 +62,12 @@ class UpdateState {
     AppUpdateCheckDto? availableUpdate,
     bool clearAvailableUpdate = false,
     double? progress,
+    int? downloadedBytes,
+    int? totalBytes,
+    double? bytesPerSecond,
     bool? needsInstallPermission,
     bool? dismissedForSession,
+    int? promptNonce,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -57,14 +75,17 @@ class UpdateState {
       stage: stage ?? this.stage,
       installedVersionName: installedVersionName ?? this.installedVersionName,
       installedVersionCode: installedVersionCode ?? this.installedVersionCode,
-      availableUpdate:
-          clearAvailableUpdate
-              ? null
-              : (availableUpdate ?? this.availableUpdate),
+      availableUpdate: clearAvailableUpdate
+          ? null
+          : (availableUpdate ?? this.availableUpdate),
       progress: progress ?? this.progress,
+      downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      totalBytes: totalBytes ?? this.totalBytes,
+      bytesPerSecond: bytesPerSecond ?? this.bytesPerSecond,
       needsInstallPermission:
           needsInstallPermission ?? this.needsInstallPermission,
       dismissedForSession: dismissedForSession ?? this.dismissedForSession,
+      promptNonce: promptNonce ?? this.promptNonce,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -75,7 +96,7 @@ final updateControllerProvider =
 
 class UpdateController extends Notifier<UpdateState> {
   CancelToken? _downloadCancelToken;
-  bool _checkedOnStartup = false;
+  bool _isChecking = false;
 
   @override
   UpdateState build() {
@@ -86,16 +107,28 @@ class UpdateController extends Notifier<UpdateState> {
     return const UpdateState();
   }
 
-  Future<void> checkOnStartupOnce() async {
-    if (_checkedOnStartup) return;
-    _checkedOnStartup = true;
-    await checkForUpdate(silent: true);
+  /// Called after login and every time the app returns to the foreground.
+  Future<void> checkOnEntry() async {
+    if (ref.read(authControllerProvider).status != AuthStatus.authenticated) {
+      return;
+    }
+    await checkForUpdate(silent: true, forcePrompt: true);
   }
 
-  Future<AppUpdateCheckDto?> checkForUpdate({bool silent = false}) async {
+  Future<void> checkOnStartupOnce() async {
+    await checkOnEntry();
+  }
+
+  Future<AppUpdateCheckDto?> checkForUpdate({
+    bool silent = false,
+    bool forcePrompt = false,
+  }) async {
     if (state.stage == UpdateDownloadStage.downloading) {
       return state.availableUpdate;
     }
+    if (_isChecking) return state.availableUpdate;
+    _isChecking = true;
+
     final channel = ref.read(appUpdaterChannelProvider);
     final info = await channel.getAppInfo();
 
@@ -120,11 +153,18 @@ class UpdateController extends Notifier<UpdateState> {
             currentVersionCode: info.versionCode,
             abi: info.primaryAbi,
           );
+      final available = result.updateAvailable;
+      final resetDismissal = forcePrompt || !silent;
+      final shouldPrompt =
+          available && (resetDismissal || !state.dismissedForSession);
       state = state.copyWith(
         stage: UpdateDownloadStage.idle,
-        availableUpdate: result.updateAvailable ? result : null,
-        clearAvailableUpdate: !result.updateAvailable,
-        dismissedForSession: silent ? state.dismissedForSession : false,
+        availableUpdate: available ? result : null,
+        clearAvailableUpdate: !available,
+        dismissedForSession: available
+            ? (resetDismissal ? false : state.dismissedForSession)
+            : false,
+        promptNonce: shouldPrompt ? state.promptNonce + 1 : state.promptNonce,
         clearError: true,
       );
       return result;
@@ -132,14 +172,18 @@ class UpdateController extends Notifier<UpdateState> {
       state = state.copyWith(
         stage: silent ? UpdateDownloadStage.idle : UpdateDownloadStage.error,
         errorMessage: silent ? null : e.message,
+        clearError: silent,
       );
       return null;
     } catch (_) {
       state = state.copyWith(
         stage: silent ? UpdateDownloadStage.idle : UpdateDownloadStage.error,
         errorMessage: silent ? null : 'Yangilanishni tekshirib bo\'lmadi',
+        clearError: silent,
       );
       return null;
+    } finally {
+      _isChecking = false;
     }
   }
 
@@ -171,6 +215,9 @@ class UpdateController extends Notifier<UpdateState> {
       needsInstallPermission: false,
       stage: UpdateDownloadStage.downloading,
       progress: 0.0,
+      downloadedBytes: 0,
+      totalBytes: update.fileSizeBytes ?? 0,
+      bytesPerSecond: 0.0,
       clearError: true,
     );
 
@@ -196,6 +243,12 @@ class UpdateController extends Notifier<UpdateState> {
       final savePath =
           '${updatesDir.path}/smart_ombor_v${update.latestVersionCode}.apk';
 
+      var lastSampleAt = DateTime.now();
+      var lastSampleBytes = 0;
+      var lastReceived = 0;
+      var lastUiUpdate = DateTime.now().subtract(const Duration(seconds: 1));
+      double smoothedSpeed = 0.0;
+
       await ref
           .read(appUpdateApiProvider)
           .downloadApk(
@@ -203,23 +256,56 @@ class UpdateController extends Notifier<UpdateState> {
             savePath: savePath,
             cancelToken: cancelToken,
             onProgress: (received, total) {
-              final expectedTotal =
-                  total > 0 ? total : (update.fileSizeBytes ?? 0);
-              if (expectedTotal > 0) {
-                state = state.copyWith(
-                  progress: (received / expectedTotal).clamp(0.0, 1.0),
-                );
+              if (!ref.mounted) return;
+              final expectedTotal = total > 0
+                  ? total
+                  : (update.fileSizeBytes ?? 0);
+              lastReceived = received;
+
+              final now = DateTime.now();
+              final sampleMs = now.difference(lastSampleAt).inMilliseconds;
+              if (sampleMs >= 350) {
+                final delta = received - lastSampleBytes;
+                if (delta >= 0) {
+                  final instant = delta / (sampleMs / 1000);
+                  smoothedSpeed = smoothedSpeed <= 0
+                      ? instant
+                      : (smoothedSpeed * 0.65) + (instant * 0.35);
+                }
+                lastSampleAt = now;
+                lastSampleBytes = received;
               }
+
+              final isFinal = expectedTotal > 0 && received >= expectedTotal;
+              if (!isFinal &&
+                  now.difference(lastUiUpdate) <
+                      const Duration(milliseconds: 180)) {
+                return;
+              }
+              lastUiUpdate = now;
+              state = state.copyWith(
+                progress: expectedTotal > 0
+                    ? (received / expectedTotal).clamp(0.0, 1.0)
+                    : 0.0,
+                downloadedBytes: received,
+                totalBytes: expectedTotal,
+                bytesPerSecond: smoothedSpeed,
+              );
             },
           );
 
       final expectedSha = update.sha256?.trim().toLowerCase();
       if (expectedSha != null && expectedSha.isNotEmpty) {
-        state = state.copyWith(stage: UpdateDownloadStage.verifying);
+        state = state.copyWith(
+          stage: UpdateDownloadStage.verifying,
+          progress: 1.0,
+          downloadedBytes: lastReceived,
+        );
         final actualSha = await channel.computeFileSha256(savePath);
         if (actualSha != null && actualSha.toLowerCase() != expectedSha) {
           state = state.copyWith(
             stage: UpdateDownloadStage.error,
+            bytesPerSecond: 0.0,
             errorMessage:
                 'Yuklangan fayl tekshiruvdan o\'tmadi. Qayta urinib ko\'ring.',
           );
@@ -230,17 +316,20 @@ class UpdateController extends Notifier<UpdateState> {
       state = state.copyWith(
         stage: UpdateDownloadStage.installing,
         progress: 1.0,
+        downloadedBytes: lastReceived,
       );
       await channel.installApk(savePath);
       state = state.copyWith(stage: UpdateDownloadStage.idle);
     } on ApiException catch (e) {
       state = state.copyWith(
         stage: UpdateDownloadStage.error,
+        bytesPerSecond: 0.0,
         errorMessage: e.message,
       );
     } catch (_) {
       state = state.copyWith(
         stage: UpdateDownloadStage.error,
+        bytesPerSecond: 0.0,
         errorMessage: 'Yuklab olishda xatolik yuz berdi',
       );
     }

@@ -6,6 +6,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../core/widgets/money_field.dart';
 import '../domain/receipt_models.dart';
 
 enum _CostBasis { perUnit, perPackage, totalLine }
@@ -30,23 +31,22 @@ Future<ReceiptLineDraft?> showReceiptLineSheet(
   return showModalBottomSheet<ReceiptLineDraft>(
     context: context,
     isScrollControlled: true,
-    builder:
-        (_) => _ReceiptLineSheet(
-          productId: productId,
-          productName: productName,
-          unitType: unitType,
-          packageName: packageName,
-          packageQty: packageQty,
-          defaultUnitCost: defaultUnitCost,
-          initialQty: initialQty,
-          initialCost: initialCost,
-          initialMode: initialMode,
-          initialPackageQtyOverride: initialPackageQtyOverride,
-          sellingPrice: sellingPrice,
-          currentStock: currentStock,
-          initialExpiryDate: initialExpiryDate,
-          initialNewSellingPrice: initialNewSellingPrice,
-        ),
+    builder: (_) => _ReceiptLineSheet(
+      productId: productId,
+      productName: productName,
+      unitType: unitType,
+      packageName: packageName,
+      packageQty: packageQty,
+      defaultUnitCost: defaultUnitCost,
+      initialQty: initialQty,
+      initialCost: initialCost,
+      initialMode: initialMode,
+      initialPackageQtyOverride: initialPackageQtyOverride,
+      sellingPrice: sellingPrice,
+      currentStock: currentStock,
+      initialExpiryDate: initialExpiryDate,
+      initialNewSellingPrice: initialNewSellingPrice,
+    ),
   );
 }
 
@@ -107,8 +107,8 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
 
   String get _packLabel =>
       (widget.packageName != null && widget.packageName!.trim().isNotEmpty)
-          ? widget.packageName!.trim()
-          : 'qadoq';
+      ? widget.packageName!.trim()
+      : 'qadoq';
 
   bool get _hasCatalogPack => widget.packageQty > Decimal.one;
 
@@ -118,16 +118,14 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
     _mode =
         widget.initialMode ??
         (_hasCatalogPack ? ReceiptInputMode.package : ReceiptInputMode.unit);
-    _costBasis =
-        _mode == ReceiptInputMode.package
-            ? _CostBasis.perPackage
-            : _CostBasis.perUnit;
+    _costBasis = _mode == ReceiptInputMode.package
+        ? _CostBasis.perPackage
+        : _CostBasis.perUnit;
 
     _qtyController = TextEditingController(
-      text:
-          widget.initialQty == null
-              ? '1'
-              : DecimalUtils.formatQty(widget.initialQty!),
+      text: widget.initialQty == null
+          ? '1'
+          : DecimalUtils.formatQty(widget.initialQty!),
     );
 
     final initPack =
@@ -139,7 +137,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
 
     final initCost = _resolveInitialCost();
     _costController = TextEditingController(
-      text: initCost == Decimal.zero ? '' : DecimalUtils.toInputMoneyString(initCost),
+      text: initCost == Decimal.zero
+          ? ''
+          : DecimalUtils.toInputMoneyString(initCost),
     );
     _expiryDate = widget.initialExpiryDate;
     _updateSellingPrice = widget.initialNewSellingPrice != null;
@@ -147,8 +147,8 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
       text: widget.initialNewSellingPrice != null
           ? DecimalUtils.toInputMoneyString(widget.initialNewSellingPrice!)
           : (widget.sellingPrice != null
-              ? DecimalUtils.toInputMoneyString(widget.sellingPrice!)
-              : ''),
+                ? DecimalUtils.toInputMoneyString(widget.sellingPrice!)
+                : ''),
     );
   }
 
@@ -247,17 +247,15 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         _costBasis = _CostBasis.perPackage;
       }
 
-      if (currentCosts != null &&
-          _costController.text.trim().isNotEmpty) {
+      if (currentCosts != null && _costController.text.trim().isNotEmpty) {
         final converted = switch (_costBasis) {
           _CostBasis.perUnit => currentCosts.perUnit,
           _CostBasis.perPackage => currentCosts.perPackage,
           _CostBasis.totalLine => currentCosts.lineTotal,
         };
-        _costController.text =
-            converted == Decimal.zero
-                ? ''
-                : DecimalUtils.toInputMoneyString(converted);
+        _costController.text = converted == Decimal.zero
+            ? ''
+            : DecimalUtils.toInputMoneyString(converted);
       }
     });
   }
@@ -274,10 +272,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
           _CostBasis.perPackage => currentCosts.perPackage,
           _CostBasis.totalLine => currentCosts.lineTotal,
         };
-        _costController.text =
-            nextVal == Decimal.zero
-                ? ''
-                : DecimalUtils.toInputMoneyString(nextVal);
+        _costController.text = nextVal == Decimal.zero
+            ? ''
+            : DecimalUtils.toInputMoneyString(nextVal);
       }
     });
   }
@@ -301,7 +298,8 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
       final pack = _effectivePackQty;
       if (pack == null || pack <= Decimal.zero) {
         setState(
-          () => _errorText = '1 $_packLabel da nechta $_unitLabel borligini kiriting',
+          () => _errorText =
+              '1 $_packLabel da nechta $_unitLabel borligini kiriting',
         );
         return;
       }
@@ -322,8 +320,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
       return;
     }
 
-    final submitCost =
-        _mode == ReceiptInputMode.package ? costs.perPackage : costs.perUnit;
+    final submitCost = _mode == ReceiptInputMode.package
+        ? costs.perPackage
+        : costs.perUnit;
 
     Decimal? newSell;
     if (_updateSellingPrice) {
@@ -341,8 +340,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         productName: widget.productName,
         unitType: widget.unitType,
         packageName: widget.packageName,
-        packageQty:
-            widget.packageQty > Decimal.zero ? widget.packageQty : Decimal.one,
+        packageQty: widget.packageQty > Decimal.zero
+            ? widget.packageQty
+            : Decimal.one,
         packageQtyOverride: packOverride,
         inputMode: _mode,
         inputQty: DecimalUtils.roundQty(qty),
@@ -358,10 +358,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final resolvedBaseQty = _resolvedBaseQty;
     final costs = _computeCosts();
-    final afterStock =
-        widget.currentStock != null && resolvedBaseQty != null
-            ? DecimalUtils.roundQty(widget.currentStock! + resolvedBaseQty)
-            : null;
+    final afterStock = widget.currentStock != null && resolvedBaseQty != null
+        ? DecimalUtils.roundQty(widget.currentStock! + resolvedBaseQty)
+        : null;
     final costAboveSelling =
         widget.sellingPrice != null &&
         costs != null &&
@@ -410,10 +409,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                       widget.currentStock!,
                       unitType: widget.unitType,
                     ),
-                    tone:
-                        widget.currentStock! < Decimal.zero
-                            ? StatusTone.danger
-                            : StatusTone.neutral,
+                    tone: widget.currentStock! < Decimal.zero
+                        ? StatusTone.danger
+                        : StatusTone.neutral,
                   ),
               ],
             ),
@@ -584,7 +582,8 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                   ChoiceChip(
                     label: Text('1 $_packLabel narxi'),
                     selected: _costBasis == _CostBasis.perPackage,
-                    onSelected: (_) => _onCostBasisChanged(_CostBasis.perPackage),
+                    onSelected: (_) =>
+                        _onCostBasisChanged(_CostBasis.perPackage),
                   ),
                 ChoiceChip(
                   label: Text('1 $_unitLabel narxi'),
@@ -599,25 +598,19 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
               ],
             ),
             const SizedBox(height: 10),
-            TextField(
+            MoneyField(
               controller: _costController,
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => _submit(),
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
               style: AppTypography.tabular(
                 const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
-              inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
               onChanged: (_) => setState(() => _errorText = null),
-              decoration: InputDecoration(
-                labelText: switch (_costBasis) {
-                  _CostBasis.perPackage => '1 $_packLabel kelish narxi (so\'m)',
-                  _CostBasis.perUnit => '1 $_unitLabel kelish narxi (so\'m)',
-                  _CostBasis.totalLine => 'Jami satr summasi (so\'m)',
-                },
-              ),
+              labelText: switch (_costBasis) {
+                _CostBasis.perPackage => '1 $_packLabel kelish narxi (so\'m)',
+                _CostBasis.perUnit => '1 $_unitLabel kelish narxi (so\'m)',
+                _CostBasis.totalLine => 'Jami satr summasi (so\'m)',
+              },
             ),
             if (resolvedBaseQty != null && costs != null) ...[
               const SizedBox(height: AppSpacing.md),
@@ -789,16 +782,10 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             ),
             if (_updateSellingPrice) ...[
               const SizedBox(height: 6),
-              TextField(
+              MoneyField(
                 controller: _newSellingPriceController,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
-                decoration: const InputDecoration(
-                  labelText: 'Yangi sotuv narxi (so\'m)',
-                  isDense: true,
-                ),
+                labelText: 'Yangi sotuv narxi (so\'m)',
+                isDense: true,
               ),
             ],
             const SizedBox(height: AppSpacing.sm),
@@ -810,7 +797,8 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                       final now = DateTime.now();
                       final picked = await showDatePicker(
                         context: context,
-                        initialDate: _expiryDate ?? now.add(const Duration(days: 30)),
+                        initialDate:
+                            _expiryDate ?? now.add(const Duration(days: 30)),
                         firstDate: now.subtract(const Duration(days: 365)),
                         lastDate: now.add(const Duration(days: 3650)),
                       );
@@ -836,10 +824,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             ),
             if (_errorText != null) ...[
               const SizedBox(height: 10),
-              AppAlertBanner(
-                message: _errorText!,
-                tone: AppAlertTone.danger,
-              ),
+              AppAlertBanner(message: _errorText!, tone: AppAlertTone.danger),
             ],
             const SizedBox(height: AppSpacing.lg),
             TactilePress(

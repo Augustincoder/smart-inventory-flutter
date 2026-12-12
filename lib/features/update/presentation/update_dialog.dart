@@ -23,6 +23,159 @@ class _AppUpdateDialog extends ConsumerWidget {
     return '$mb MB';
   }
 
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 B';
+    const units = <String>['B', 'KB', 'MB', 'GB'];
+    var value = bytes.toDouble();
+    var index = 0;
+    while (value >= 1024 && index < units.length - 1) {
+      value /= 1024;
+      index++;
+    }
+    final digits = index == 0 ? 0 : (value >= 100 ? 0 : 1);
+    return '${value.toStringAsFixed(digits)} ${units[index]}';
+  }
+
+  String _formatSpeed(double bytesPerSecond) {
+    if (bytesPerSecond <= 0) return '—';
+    return '${_formatBytes(bytesPerSecond.round())}/s';
+  }
+
+  String? _formatEta(UpdateState state) {
+    if (state.bytesPerSecond <= 0 || state.totalBytes <= 0) return null;
+    final remaining = state.totalBytes - state.downloadedBytes;
+    if (remaining <= 0) return '0 s';
+    final seconds = (remaining / state.bytesPerSecond).ceil();
+    if (seconds < 60) return '$seconds s';
+    final minutes = seconds ~/ 60;
+    final rest = seconds % 60;
+    return '$minutes daq ${rest.toString().padLeft(2, '0')} s';
+  }
+
+  Widget _buildProgress(UpdateState state) {
+    final isDownloading = state.stage == UpdateDownloadStage.downloading;
+    final percent = (state.progress * 100).round().clamp(0, 100);
+    final totalKnown = state.totalBytes > 0;
+    final downloadedText = totalKnown
+        ? '${_formatBytes(state.downloadedBytes)} / ${_formatBytes(state.totalBytes)}'
+        : _formatBytes(state.downloadedBytes);
+    final eta = isDownloading ? _formatEta(state) : null;
+
+    final (IconData icon, String title) = switch (state.stage) {
+      UpdateDownloadStage.downloading => (
+        Icons.cloud_download_rounded,
+        'Yuklanmoqda',
+      ),
+      UpdateDownloadStage.verifying => (
+        Icons.verified_user_outlined,
+        'Fayl tekshirilmoqda',
+      ),
+      UpdateDownloadStage.installing => (
+        Icons.install_mobile_rounded,
+        'O\'rnatish ochilmoqda',
+      ),
+      _ => (Icons.system_update_rounded, 'Tayyorlanmoqda'),
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: AppColors.emerald),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkPrimary,
+                  ),
+                ),
+              ),
+              if (isDownloading)
+                Text(
+                  '$percent%',
+                  style: AppTypography.tabular(
+                    const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.emeraldInk,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            child: LinearProgressIndicator(
+              value: isDownloading
+                  ? (state.progress > 0 ? state.progress : null)
+                  : null,
+              minHeight: 8,
+              color: AppColors.emerald,
+              backgroundColor: AppColors.border,
+            ),
+          ),
+          if (isDownloading) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _ProgressMetric(
+                    icon: Icons.data_usage_rounded,
+                    label: 'Yuklandi',
+                    value: downloadedText,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ProgressMetric(
+                    icon: Icons.speed_rounded,
+                    label: 'Tezlik',
+                    value: _formatSpeed(state.bytesPerSecond),
+                  ),
+                ),
+              ],
+            ),
+            if (eta != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Taxminan $eta qoldi',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.inkMuted,
+                ),
+              ),
+            ],
+          ] else ...[
+            const SizedBox(height: 8),
+            Text(
+              state.stage == UpdateDownloadStage.verifying
+                  ? 'Yuklangan fayl xavfsizligi tekshirilmoqda...'
+                  : 'Android o\'rnatish oynasi ochilmoqda...',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.inkMuted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(updateControllerProvider);
@@ -38,7 +191,9 @@ class _AppUpdateDialog extends ConsumerWidget {
     final sizeText = _formatSizeMb(update.fileSizeBytes);
 
     return PopScope(
-      canPop: !update.forceUpdate && !isBusy,
+      // The dialog must never disappear from a system back gesture or an
+      // accidental outside tap. Only its own buttons decide the outcome.
+      canPop: false,
       child: AlertDialog(
         title: Row(
           children: [
@@ -80,85 +235,65 @@ class _AppUpdateDialog extends ConsumerWidget {
             ),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (update.releaseNotes.trim().isNotEmpty)
-              Text(
-                update.releaseNotes.trim(),
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  color: AppColors.inkSecondary,
-                  height: 1.4,
-                ),
-              )
-            else
-              const Text(
-                'Ilovaning yangi va barqaror versiyasi tayyor.',
-                style: TextStyle(fontSize: 13.5, color: AppColors.inkSecondary),
-              ),
-            if (isBusy) ...[
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: LinearProgressIndicator(
-                  value:
-                      state.stage == UpdateDownloadStage.downloading &&
-                              state.progress > 0
-                          ? state.progress
-                          : null,
-                  minHeight: 7,
-                  color: AppColors.emerald,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                switch (state.stage) {
-                  UpdateDownloadStage.downloading =>
-                    'Yuklanmoqda... ${(state.progress * 100).round()}%',
-                  UpdateDownloadStage.verifying => 'Tekshirilmoqda...',
-                  UpdateDownloadStage.installing => 'O\'rnatish ochilmoqda...',
-                  _ => '',
-                },
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.inkMuted,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            if (state.needsInstallPermission) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.amberBg,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  border: Border.all(color: AppColors.amberBorder),
-                ),
-                child: const Text(
-                  'Android sozlamasida "Smart Ombor" uchun ruxsatni bir marta yoqing, so\'ng "Qayta urinish"ni bosing.',
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (update.releaseNotes.trim().isNotEmpty)
+                Text(
+                  update.releaseNotes.trim(),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: AppColors.inkSecondary,
+                    height: 1.4,
+                  ),
+                )
+              else
+                const Text(
+                  'Ilovaning yangi va barqaror versiyasi tayyor.',
                   style: TextStyle(
+                    fontSize: 13.5,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+              if (isBusy) ...[
+                const SizedBox(height: 16),
+                _buildProgress(state),
+              ],
+              if (state.needsInstallPermission) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.amberBg,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    border: Border.all(color: AppColors.amberBorder),
+                  ),
+                  child: const Text(
+                    'Android sozlamasida "Smart Ombor" uchun ruxsatni bir marta yoqing, so\'ng "Qayta urinish"ni bosing.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.amberInk,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+              if (state.errorMessage != null &&
+                  !state.needsInstallPermission) ...[
+                const SizedBox(height: 12),
+                Text(
+                  state.errorMessage!,
+                  style: const TextStyle(
                     fontSize: 12.5,
-                    color: AppColors.amberInk,
+                    color: AppColors.crimson,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-              ),
+              ],
             ],
-            if (state.errorMessage != null && !state.needsInstallPermission) ...[
-              const SizedBox(height: 12),
-              Text(
-                state.errorMessage!,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: AppColors.crimson,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
         actions: [
           if (!update.forceUpdate && !isBusy)
@@ -171,27 +306,82 @@ class _AppUpdateDialog extends ConsumerWidget {
             ),
           if (state.needsInstallPermission)
             OutlinedButton(
-              onPressed:
-                  () => unawaited(
-                    ref
-                        .read(updateControllerProvider.notifier)
-                        .openInstallPermissionSettings(),
-                  ),
+              onPressed: () => unawaited(
+                ref
+                    .read(updateControllerProvider.notifier)
+                    .openInstallPermissionSettings(),
+              ),
               child: const Text('Sozlamani ochish'),
             ),
           FilledButton(
-            onPressed:
-                isBusy
-                    ? null
-                    : () => unawaited(
-                      ref
-                          .read(updateControllerProvider.notifier)
-                          .downloadAndInstall(),
-                    ),
+            onPressed: isBusy
+                ? null
+                : () => unawaited(
+                    ref
+                        .read(updateControllerProvider.notifier)
+                        .downloadAndInstall(),
+                  ),
             child: Text(
               state.needsInstallPermission
                   ? 'Qayta urinish'
-                  : (isBusy ? 'Kuting...' : 'Yangilash'),
+                  : (isBusy ? 'Yuklanmoqda...' : 'Yangilash'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProgressMetric extends StatelessWidget {
+  const _ProgressMetric({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: AppColors.inkMuted),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.inkMuted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.tabular(
+                    const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkPrimary,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

@@ -62,12 +62,56 @@ void main() {
       expect(dto.forceUpdate, isFalse);
       expect(dto.latestVersionCode, 2);
       expect(dto.latestVersionName, '1.1.0');
-      expect(dto.downloadUrl, contains('/api/v1/app/update/download/arm64-v8a'));
+      expect(
+        dto.downloadUrl,
+        contains('/api/v1/app/update/download/arm64-v8a'),
+      );
       expect(dto.sha256, 'deadbeef');
       expect(dto.fileSizeBytes, 28600000);
     });
 
-    test('UpdateController sets availableUpdate and respects dismissForSession', () async {
+    test(
+      'UpdateController sets availableUpdate and respects dismissForSession',
+      () async {
+        final container = ProviderContainer(
+          overrides: [
+            appUpdaterChannelProvider.overrideWithValue(
+              _FakeAppUpdaterChannel(),
+            ),
+            appUpdateApiProvider.overrideWithValue(
+              _FakeAppUpdateApi(
+                const AppUpdateCheckDto(
+                  updateAvailable: true,
+                  forceUpdate: false,
+                  latestVersionCode: 2,
+                  latestVersionName: '1.1.0',
+                  minSupportedVersionCode: 1,
+                  releaseNotes: 'Fix',
+                  downloadUrl:
+                      '/api/v1/app/update/download/arm64-v8a?version_code=2',
+                ),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container
+            .read(updateControllerProvider.notifier)
+            .checkForUpdate();
+        final state1 = container.read(updateControllerProvider);
+        expect(state1.hasUpdate, isTrue);
+        expect(state1.dismissedForSession, isFalse);
+
+        container.read(updateControllerProvider.notifier).dismissForSession();
+        expect(
+          container.read(updateControllerProvider).dismissedForSession,
+          isTrue,
+        );
+      },
+    );
+
+    test('forcePrompt re-prompts on resume even after dismissal', () async {
       final container = ProviderContainer(
         overrides: [
           appUpdaterChannelProvider.overrideWithValue(_FakeAppUpdaterChannel()),
@@ -80,7 +124,8 @@ void main() {
                 latestVersionName: '1.1.0',
                 minSupportedVersionCode: 1,
                 releaseNotes: 'Fix',
-                downloadUrl: '/api/v1/app/update/download/arm64-v8a?version_code=2',
+                downloadUrl:
+                    '/api/v1/app/update/download/arm64-v8a?version_code=2',
               ),
             ),
           ),
@@ -88,13 +133,21 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      await container.read(updateControllerProvider.notifier).checkForUpdate();
-      final state1 = container.read(updateControllerProvider);
-      expect(state1.hasUpdate, isTrue);
-      expect(state1.dismissedForSession, isFalse);
+      final notifier = container.read(updateControllerProvider.notifier);
+      await notifier.checkForUpdate();
+      final firstNonce = container.read(updateControllerProvider).promptNonce;
+      expect(firstNonce, greaterThan(0));
 
-      container.read(updateControllerProvider.notifier).dismissForSession();
-      expect(container.read(updateControllerProvider).dismissedForSession, isTrue);
+      notifier.dismissForSession();
+      expect(
+        container.read(updateControllerProvider).dismissedForSession,
+        isTrue,
+      );
+
+      await notifier.checkForUpdate(silent: true, forcePrompt: true);
+      final state = container.read(updateControllerProvider);
+      expect(state.dismissedForSession, isFalse);
+      expect(state.promptNonce, firstNonce + 1);
     });
   });
 
@@ -143,6 +196,29 @@ void main() {
       );
 
       expect(find.textContaining('Internet yo\'q'), findsOneWidget);
+    });
+
+    testWidgets('shows amber unstable-internet banner when online', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            syncEngineProvider.overrideWith(
+              () => _FakeSyncEngine(
+                const SyncState(
+                  isOnline: true,
+                  phase: SyncPhase.idle,
+                  isConnectionUnstable: true,
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: Scaffold(body: SyncStatusBanner())),
+        ),
+      );
+
+      expect(find.textContaining('nostabil'), findsOneWidget);
     });
   });
 }

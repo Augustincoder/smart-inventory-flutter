@@ -6,11 +6,13 @@ import 'package:decimal/decimal.dart';
 /// `ROUND_HALF_UP` (half away from zero).
 abstract final class DecimalUtils {
   static final Decimal _half = Decimal.parse('0.5');
+  static final RegExp _groupingSpaces = RegExp('[\\s\\u00A0\\u202F]');
 
-  /// Parses [raw] into a [Decimal], normalizing commas to dots.
+  /// Parses [raw] into a [Decimal], normalizing commas to dots and ignoring
+  /// thousands separators typed or displayed as spaces (`"120 000"`).
   /// Throws [FormatException] if invalid.
   static Decimal parse(String raw) {
-    final normalized = raw.trim().replaceAll(',', '.');
+    final normalized = _normalizeInput(raw);
     if (normalized.isEmpty) {
       throw const FormatException('Empty decimal string');
     }
@@ -20,9 +22,13 @@ abstract final class DecimalUtils {
   /// Safely parses [raw] into a [Decimal], returning `null` if invalid or empty.
   static Decimal? tryParse(String? raw) {
     if (raw == null) return null;
-    final normalized = raw.trim().replaceAll(',', '.');
+    final normalized = _normalizeInput(raw);
     if (normalized.isEmpty) return null;
     return Decimal.tryParse(normalized);
+  }
+
+  static String _normalizeInput(String raw) {
+    return raw.replaceAll(_groupingSpaces, '').replaceAll(',', '.').trim();
   }
 
   /// Rounds [value] to [scale] decimal places using `ROUND_HALF_UP`
@@ -38,10 +44,9 @@ abstract final class DecimalUtils {
     final frac = shiftedAbs - trunc;
 
     final roundedAbs = frac >= _half ? trunc + Decimal.one : trunc;
-    final signed =
-        value < Decimal.zero && roundedAbs != Decimal.zero
-            ? -roundedAbs
-            : roundedAbs;
+    final signed = value < Decimal.zero && roundedAbs != Decimal.zero
+        ? -roundedAbs
+        : roundedAbs;
     return signed.shift(-scale);
   }
 
@@ -86,17 +91,25 @@ abstract final class DecimalUtils {
     required DateTime soldAt,
     required String paymentLabel,
     required Decimal totalAmount,
-    required List<({String name, Decimal quantity, String unitType, Decimal unitPrice, Decimal lineTotal})> items,
+    required List<
+      ({
+        String name,
+        Decimal quantity,
+        String unitType,
+        Decimal unitPrice,
+        Decimal lineTotal,
+      })
+    >
+    items,
     String? note,
   }) {
     final local = soldAt.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
     final dateStr =
         '${two(local.day)}.${two(local.month)}.${local.year} ${two(local.hour)}:${two(local.minute)}';
-    final shortId =
-        saleId.length >= 6
-            ? '#${saleId.substring(0, 6).toUpperCase()}'
-            : '#$saleId';
+    final shortId = saleId.length >= 6
+        ? '#${saleId.substring(0, 6).toUpperCase()}'
+        : '#$saleId';
 
     final buf = StringBuffer()
       ..writeln('Smart Ombor')
@@ -136,8 +149,9 @@ abstract final class DecimalUtils {
     final intGrouped = _groupThousands(parts[0]);
     final fracPart = parts[1];
     final sign = isNegative ? '-' : '';
-    final numberText =
-        fracPart == '00' ? '$sign$intGrouped' : '$sign$intGrouped.$fracPart';
+    final numberText = fracPart == '00'
+        ? '$sign$intGrouped'
+        : '$sign$intGrouped.$fracPart';
     return withSuffix ? "$numberText so'm" : numberText;
   }
 
@@ -146,7 +160,9 @@ abstract final class DecimalUtils {
     final rounded = roundQty(value);
     var text = rounded.toStringAsFixed(3);
     if (text.contains('.')) {
-      text = text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+      text = text
+          .replaceFirst(RegExp(r'0+$'), '')
+          .replaceFirst(RegExp(r'\.$'), '');
     }
     if (unitType == null || unitType.isEmpty) {
       return text;

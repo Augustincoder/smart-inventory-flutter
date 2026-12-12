@@ -122,7 +122,9 @@ class RoleShellScreen extends ConsumerWidget {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text(AppStringsUz.logoutBlockedTitle),
-          content: Text(AppStringsUz.logoutBlockedMessage(result.unsyncedCount)),
+          content: Text(
+            AppStringsUz.logoutBlockedMessage(result.unsyncedCount),
+          ),
           actions: [
             if (user.role == UserRole.owner)
               TextButton(
@@ -173,7 +175,12 @@ class RoleShellScreen extends ConsumerWidget {
     return 0;
   }
 
-  Widget _buildTabIcon(_ShellTab tab, int cartCount, int unsyncedCount, bool hasFailed) {
+  Widget _buildTabIcon(
+    _ShellTab tab,
+    int cartCount,
+    int unsyncedCount,
+    bool hasFailed,
+  ) {
     if (tab.location == '/pos' && cartCount > 0) {
       return Badge.count(
         count: cartCount,
@@ -196,16 +203,15 @@ class RoleShellScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).user;
     if (user == null) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     final isOwner = user.role == UserRole.owner;
     final tabs = isOwner ? _ownerTabs : _cashierTabs;
     final activeIndex = _resolveActiveTabIndex(currentLocation, isOwner);
-    final roleLabel =
-        isOwner ? AppStringsUz.roleOwner : AppStringsUz.roleCashier;
+    final roleLabel = isOwner
+        ? AppStringsUz.roleOwner
+        : AppStringsUz.roleCashier;
     final cartCount = ref.watch(
       posControllerProvider.select((s) => s.totalLineCount),
     );
@@ -303,7 +309,9 @@ class _CompactSyncAction extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final syncState = ref.watch(syncEngineProvider);
     final targetRoute = isOwner ? '/owner/settings' : '/sync';
-    final isOffline = !syncState.isOnline || syncState.phase == SyncPhase.offline;
+    final isOffline =
+        !syncState.isOnline || syncState.phase == SyncPhase.offline;
+    final isUnstable = syncState.isConnectionUnstable && !isOffline;
     final hasFailed = syncState.failedCount > 0;
     final unsynced = syncState.totalUnsynced;
 
@@ -331,6 +339,10 @@ class _CompactSyncAction extends ConsumerWidget {
       iconData = Icons.cloud_off_rounded;
       iconColor = AppColors.amber;
       tooltip = AppStringsUz.offlinePendingBanner(unsynced);
+    } else if (isUnstable) {
+      iconData = Icons.wifi_tethering_error_rounded;
+      iconColor = AppColors.amber;
+      tooltip = AppStringsUz.unstablePendingBanner(unsynced);
     } else if (unsynced > 0) {
       iconData = Icons.cloud_upload_outlined;
       iconColor = AppColors.amber;

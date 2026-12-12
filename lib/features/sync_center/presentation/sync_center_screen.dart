@@ -23,10 +23,7 @@ final _outboxEventsProvider = StreamProvider<List<SyncOutboxData>>((ref) {
 });
 
 class SyncCenterScreen extends ConsumerWidget {
-  const SyncCenterScreen({
-    this.isOwnerSettingsTab = false,
-    super.key,
-  });
+  const SyncCenterScreen({this.isOwnerSettingsTab = false, super.key});
 
   final bool isOwnerSettingsTab;
 
@@ -110,9 +107,7 @@ class SyncCenterScreen extends ConsumerWidget {
                   context: context,
                   builder: (confirmCtx) => AlertDialog(
                     title: const Text(AppStringsUz.deleteEventConfirmTitle),
-                    content: const Text(
-                      AppStringsUz.deleteEventConfirmMessage,
-                    ),
+                    content: const Text(AppStringsUz.deleteEventConfirmMessage),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.of(confirmCtx).pop(false),
@@ -164,6 +159,7 @@ class SyncCenterScreen extends ConsumerWidget {
     final user = ref.watch(authControllerProvider).user;
     final isOwner = user?.role == UserRole.owner;
     final updateState = ref.watch(updateControllerProvider);
+    final isUnstable = syncState.isConnectionUnstable && syncState.isOnline;
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -175,18 +171,19 @@ class SyncCenterScreen extends ConsumerWidget {
               Row(
                 children: [
                   StatusPill(
-                    label:
-                        syncState.isOnline
-                            ? AppStringsUz.onlineLabel
-                            : AppStringsUz.offlineLabel,
-                    tone:
-                        syncState.isOnline
-                            ? StatusTone.success
-                            : StatusTone.warning,
-                    icon:
-                        syncState.isOnline
-                            ? Icons.wifi_rounded
-                            : Icons.wifi_off_rounded,
+                    label: isUnstable
+                        ? AppStringsUz.unstableNetworkLabel
+                        : (syncState.isOnline
+                              ? AppStringsUz.onlineLabel
+                              : AppStringsUz.offlineLabel),
+                    tone: isUnstable || !syncState.isOnline
+                        ? StatusTone.warning
+                        : StatusTone.success,
+                    icon: isUnstable
+                        ? Icons.wifi_tethering_error_rounded
+                        : (syncState.isOnline
+                              ? Icons.wifi_rounded
+                              : Icons.wifi_off_rounded),
                   ),
                   const Spacer(),
                   Text(
@@ -240,16 +237,14 @@ class SyncCenterScreen extends ConsumerWidget {
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color:
-                            syncState.failedCount > 0
-                                ? AppColors.crimsonBg
-                                : AppColors.surfaceSubtle,
+                        color: syncState.failedCount > 0
+                            ? AppColors.crimsonBg
+                            : AppColors.surfaceSubtle,
                         borderRadius: BorderRadius.circular(AppRadius.md),
                         border: Border.all(
-                          color:
-                              syncState.failedCount > 0
-                                  ? AppColors.crimsonBorder
-                                  : AppColors.border,
+                          color: syncState.failedCount > 0
+                              ? AppColors.crimsonBorder
+                              : AppColors.border,
                         ),
                       ),
                       child: Column(
@@ -259,10 +254,9 @@ class SyncCenterScreen extends ConsumerWidget {
                             AppStringsUz.failedCountLabel,
                             style: TextStyle(
                               fontSize: 12,
-                              color:
-                                  syncState.failedCount > 0
-                                      ? AppColors.crimsonInk
-                                      : AppColors.inkMuted,
+                              color: syncState.failedCount > 0
+                                  ? AppColors.crimsonInk
+                                  : AppColors.inkMuted,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -272,10 +266,9 @@ class SyncCenterScreen extends ConsumerWidget {
                               TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
-                                color:
-                                    syncState.failedCount > 0
-                                        ? AppColors.crimsonInk
-                                        : AppColors.inkPrimary,
+                                color: syncState.failedCount > 0
+                                    ? AppColors.crimsonInk
+                                    : AppColors.inkPrimary,
                               ),
                             ),
                           ),
@@ -288,8 +281,10 @@ class SyncCenterScreen extends ConsumerWidget {
               if (syncState.lastErrorMessage != null) ...[
                 const SizedBox(height: AppSpacing.md),
                 AppAlertBanner(
-                  message: syncState.lastErrorMessage!,
-                  tone: AppAlertTone.danger,
+                  message: isUnstable
+                      ? AppStringsUz.unstableBanner
+                      : syncState.lastErrorMessage!,
+                  tone: isUnstable ? AppAlertTone.warning : AppAlertTone.danger,
                 ),
               ],
               const SizedBox(height: AppSpacing.md),
@@ -299,13 +294,11 @@ class SyncCenterScreen extends ConsumerWidget {
                     child: TactilePress(
                       enabled: syncState.phase != SyncPhase.syncing,
                       child: FilledButton.icon(
-                        onPressed:
-                            syncState.phase == SyncPhase.syncing
-                                ? null
-                                : () =>
-                                    ref
-                                        .read(syncEngineProvider.notifier)
-                                        .syncNow(),
+                        onPressed: syncState.phase == SyncPhase.syncing
+                            ? null
+                            : () => ref
+                                  .read(syncEngineProvider.notifier)
+                                  .syncNow(),
                         icon: const Icon(Icons.sync_rounded),
                         label: Text(
                           syncState.phase == SyncPhase.syncing
@@ -340,24 +333,21 @@ class SyncCenterScreen extends ConsumerWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color:
-                      updateState.hasUpdate
-                          ? AppColors.emeraldBg
-                          : AppColors.surfaceSubtle,
+                  color: updateState.hasUpdate
+                      ? AppColors.emeraldBg
+                      : AppColors.surfaceSubtle,
                   borderRadius: BorderRadius.circular(AppRadius.md),
                   border: Border.all(
-                    color:
-                        updateState.hasUpdate
-                            ? AppColors.emeraldBorder
-                            : AppColors.border,
+                    color: updateState.hasUpdate
+                        ? AppColors.emeraldBorder
+                        : AppColors.border,
                   ),
                 ),
                 child: Icon(
                   Icons.system_update_rounded,
-                  color:
-                      updateState.hasUpdate
-                          ? AppColors.emerald
-                          : AppColors.brandSlate,
+                  color: updateState.hasUpdate
+                      ? AppColors.emerald
+                      : AppColors.brandSlate,
                 ),
               ),
               const SizedBox(width: 12),
@@ -375,41 +365,40 @@ class SyncCenterScreen extends ConsumerWidget {
                     Text(
                       updateState.hasUpdate
                           ? 'Yangi v${updateState.availableUpdate!.latestVersionName} tayyor'
-                          : (updateState.errorMessage ?? 'Eng so\'nggi versiya'),
+                          : (updateState.errorMessage ??
+                                'Eng so\'nggi versiya'),
                       style: TextStyle(
                         fontSize: 12.5,
-                        color:
-                            updateState.hasUpdate
-                                ? AppColors.emeraldInk
-                                : AppColors.inkSecondary,
+                        color: updateState.hasUpdate
+                            ? AppColors.emeraldInk
+                            : AppColors.inkSecondary,
                       ),
                     ),
                   ],
                 ),
               ),
               FilledButton.tonal(
-                onPressed:
-                    updateState.stage == UpdateDownloadStage.checking
-                        ? null
-                        : () async {
-                          if (updateState.hasUpdate) {
-                            await showAppUpdateDialog(context);
-                            return;
-                          }
-                          final res = await ref
-                              .read(updateControllerProvider.notifier)
-                              .checkForUpdate(silent: false);
-                          if (!context.mounted) return;
-                          if (res != null && res.updateAvailable) {
-                            await showAppUpdateDialog(context);
-                          } else if (res != null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Ilova eng so\'nggi versiyada'),
-                              ),
-                            );
-                          }
-                        },
+                onPressed: updateState.stage == UpdateDownloadStage.checking
+                    ? null
+                    : () async {
+                        if (updateState.hasUpdate) {
+                          await showAppUpdateDialog(context);
+                          return;
+                        }
+                        final res = await ref
+                            .read(updateControllerProvider.notifier)
+                            .checkForUpdate(silent: false);
+                        if (!context.mounted) return;
+                        if (res != null && res.updateAvailable) {
+                          await showAppUpdateDialog(context);
+                        } else if (res != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Ilova eng so\'nggi versiyada'),
+                            ),
+                          );
+                        }
+                      },
                 child: Text(
                   updateState.stage == UpdateDownloadStage.checking
                       ? 'Tekshirilmoqda...'
@@ -500,17 +489,11 @@ class SyncCenterScreen extends ConsumerWidget {
                           horizontal: 14,
                           vertical: 12,
                         ),
-                        borderColor:
-                            isFailed
-                                ? AppColors.crimsonBorder
-                                : AppColors.border,
-                        onTap:
-                            () => _showEventDetails(
-                              context,
-                              ref,
-                              event,
-                              isOwner,
-                            ),
+                        borderColor: isFailed
+                            ? AppColors.crimsonBorder
+                            : AppColors.border,
+                        onTap: () =>
+                            _showEventDetails(context, ref, event, isOwner),
                         child: Row(
                           children: [
                             Expanded(
@@ -528,17 +511,16 @@ class SyncCenterScreen extends ConsumerWidget {
                                   Text(
                                     isFailed
                                         ? (event.lastErrorMessage ??
-                                            event.lastErrorCode ??
-                                            AppStringsUz.statusFailed)
+                                              event.lastErrorCode ??
+                                              AppStringsUz.statusFailed)
                                         : '${_formatLocalTime(event.occurredAt)} • Urinish: ${event.retryCount}',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 12.5,
-                                      color:
-                                          isFailed
-                                              ? AppColors.crimsonInk
-                                              : AppColors.inkSecondary,
+                                      color: isFailed
+                                          ? AppColors.crimsonInk
+                                          : AppColors.inkSecondary,
                                     ),
                                   ),
                                 ],
@@ -546,14 +528,12 @@ class SyncCenterScreen extends ConsumerWidget {
                             ),
                             const SizedBox(width: 8),
                             StatusPill(
-                              label:
-                                  isFailed
-                                      ? AppStringsUz.statusFailed
-                                      : AppStringsUz.statusPending,
-                              tone:
-                                  isFailed
-                                      ? StatusTone.danger
-                                      : StatusTone.warning,
+                              label: isFailed
+                                  ? AppStringsUz.statusFailed
+                                  : AppStringsUz.statusPending,
+                              tone: isFailed
+                                  ? StatusTone.danger
+                                  : StatusTone.warning,
                             ),
                           ],
                         ),

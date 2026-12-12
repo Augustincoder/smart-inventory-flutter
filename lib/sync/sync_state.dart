@@ -6,20 +6,21 @@ class SyncState {
     required this.isOnline,
     this.pendingCount = 0,
     this.failedCount = 0,
+    this.isConnectionUnstable = false,
     this.lastSyncSuccessAt,
     this.lastErrorMessage,
   });
 
-  const SyncState.initial()
-    : this(
-        phase: SyncPhase.idle,
-        isOnline: true,
-      );
+  const SyncState.initial() : this(phase: SyncPhase.idle, isOnline: true);
 
   final SyncPhase phase;
   final bool isOnline;
   final int pendingCount;
   final int failedCount;
+
+  /// The device reports a connection, but requests keep failing with network
+  /// errors/timeouts. Shown with the amber "unstable" treatment.
+  final bool isConnectionUnstable;
   final DateTime? lastSyncSuccessAt;
   final String? lastErrorMessage;
 
@@ -30,6 +31,7 @@ class SyncState {
     bool? isOnline,
     int? pendingCount,
     int? failedCount,
+    bool? isConnectionUnstable,
     DateTime? lastSyncSuccessAt,
     String? lastErrorMessage,
     bool clearError = false,
@@ -39,9 +41,11 @@ class SyncState {
       isOnline: isOnline ?? this.isOnline,
       pendingCount: pendingCount ?? this.pendingCount,
       failedCount: failedCount ?? this.failedCount,
+      isConnectionUnstable: isConnectionUnstable ?? this.isConnectionUnstable,
       lastSyncSuccessAt: lastSyncSuccessAt ?? this.lastSyncSuccessAt,
-      lastErrorMessage:
-          clearError ? null : (lastErrorMessage ?? this.lastErrorMessage),
+      lastErrorMessage: clearError
+          ? null
+          : (lastErrorMessage ?? this.lastErrorMessage),
     );
   }
 }

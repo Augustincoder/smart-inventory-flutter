@@ -7,6 +7,7 @@ import 'converters/decimal_converter.dart';
 import 'daos/product_dao.dart';
 import 'daos/sales_dao.dart';
 import 'daos/sync_dao.dart';
+import 'tables/form_drafts.dart';
 import 'tables/local_categories.dart';
 import 'tables/local_products.dart';
 import 'tables/local_sale_items.dart';
@@ -32,6 +33,7 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
     LocalSales,
     LocalSaleItems,
     SyncMetadata,
+    FormDrafts,
   ],
   daos: [ProductDao, SyncDao, SalesDao],
 )
@@ -39,7 +41,17 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(formDrafts);
+      }
+    },
+  );
 
   static QueryExecutor _openConnection() {
     return driftDatabase(name: 'smart_inventory_db');
@@ -55,6 +67,7 @@ class AppDatabase extends _$AppDatabase {
       await delete(localProducts).go();
       await delete(localCategories).go();
       await delete(syncMetadata).go();
+      await delete(formDrafts).go();
     });
   }
 }

@@ -53,24 +53,34 @@ abstract final class AppStringsUz {
   static const String understand = 'Tushunarli';
 
   // Errors
-  static const String networkError = 'Internet yo\'q yoki server javob bermayapti.';
-  static const String timeoutError = 'Server javobi cho\'zilib ketdi. Qayta urining.';
+  static const String networkError =
+      'Internet yo\'q yoki server javob bermayapti.';
+  static const String timeoutError =
+      'Server javobi cho\'zilib ketdi. Qayta urining.';
   static const String invalidCredentials = 'Login yoki parol xato.';
   static const String userInactive = 'Hisobingiz vaqtincha bloklangan.';
   static const String rateLimitExceeded =
       'Juda ko\'p urinish. Bir daqiqadan keyin urinib ko\'ring.';
-  static const String unknownError = 'Xatolik yuz berdi. Qayta urinib ko\'ring.';
+  static const String unknownError =
+      'Xatolik yuz berdi. Qayta urinib ko\'ring.';
 
   // Sync & Sync Center
   static const String syncingNow = 'Saqlanmoqda...';
   static const String syncedAll = 'Barchasi saqlangan';
   static const String offlineMode = 'Oflayn rejim';
-  static String offlinePendingBanner(int count) =>
-      count > 0
-          ? 'Internet yo\'q • $count ta amal kutilmoqda'
-          : 'Internet yo\'q (Oflayn rejim)';
+  static String offlinePendingBanner(int count) => count > 0
+      ? 'Internet yo\'q • $count ta amal kutilmoqda'
+      : 'Internet yo\'q (Oflayn rejim)';
   static String pendingBanner(int count) =>
       '$count ta amal serverga yuborilmoqda...';
+  static const String draftRestored =
+      'Qoralama tiklandi — oldingi kiritgan ma\'lumotlaringiz saqlandi.';
+  static const String unstableNetworkLabel = 'Nostabil';
+  static const String unstableBanner =
+      'Internet aloqasi nostabil — qayta urinilmoqda';
+  static String unstablePendingBanner(int count) => count > 0
+      ? 'Internet nostabil • $count ta amal kutilmoqda'
+      : unstableBanner;
   static String failedBanner(int count) =>
       '$count ta amal yuborilmadi — ko\'rish';
   static const String syncNowButton = 'Qayta yuborish';

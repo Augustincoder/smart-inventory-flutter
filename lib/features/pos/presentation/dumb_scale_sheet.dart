@@ -7,6 +7,7 @@ import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/dumb_scale_calc.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../core/widgets/money_field.dart';
 import '../../../data/local/daos/product_dao.dart';
 
 class DumbScaleResult {
@@ -33,13 +34,12 @@ Future<DumbScaleResult?> showDumbScaleSheet(
   return showModalBottomSheet<DumbScaleResult>(
     context: context,
     isScrollControlled: true,
-    builder:
-        (_) => _DumbScaleSheet(
-          entry: entry,
-          initialQuantity: initialQuantity,
-          initialLineTotal: initialLineTotal,
-          initialEnteredByPrice: initialEnteredByPrice,
-        ),
+    builder: (_) => _DumbScaleSheet(
+      entry: entry,
+      initialQuantity: initialQuantity,
+      initialLineTotal: initialLineTotal,
+      initialEnteredByPrice: initialEnteredByPrice,
+    ),
   );
 }
 
@@ -69,7 +69,8 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialEnteredByPrice == false && widget.initialQuantity != null) {
+    if (widget.initialEnteredByPrice == false &&
+        widget.initialQuantity != null) {
       _mode = _ScaleInputMode.weight;
       _controller.text = DecimalUtils.formatQty(widget.initialQuantity!);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -187,10 +188,9 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
                   widget.entry.effectiveStock,
                   unitType: product.unitType,
                 ),
-                tone:
-                    widget.entry.effectiveStock <= Decimal.zero
-                        ? StatusTone.warning
-                        : StatusTone.neutral,
+                tone: widget.entry.effectiveStock <= Decimal.zero
+                    ? StatusTone.warning
+                    : StatusTone.neutral,
               ),
             ],
           ),
@@ -219,88 +219,101 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
             },
           ),
           const SizedBox(height: AppSpacing.lg),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) {
-              if (_computed != null) {
-                Navigator.of(context).pop(_computed);
-              }
-            },
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            style: AppTypography.tabular(
-              const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            inputFormatters: [
-              DecimalTextInputFormatter(
-                decimalRange: _mode == _ScaleInputMode.price ? 2 : 3,
+          if (_mode == _ScaleInputMode.price)
+            MoneyField(
+              controller: _controller,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) {
+                if (_computed != null) {
+                  Navigator.of(context).pop(_computed);
+                }
+              },
+              style: AppTypography.tabular(
+                const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
-            ],
-            onChanged: (_) => _recalculate(),
-            decoration: InputDecoration(
-              labelText:
-                  _mode == _ScaleInputMode.price
-                      ? AppStringsUz.dumbScaleModePrice
-                      : AppStringsUz.dumbScaleModeWeight,
-              hintText: _mode == _ScaleInputMode.price ? '6500' : '0.5',
+              onChanged: (_) => _recalculate(),
+              labelText: AppStringsUz.dumbScaleModePrice,
+              hintText: '6 500',
               errorText: _errorText,
+            )
+          else
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) {
+                if (_computed != null) {
+                  Navigator.of(context).pop(_computed);
+                }
+              },
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: AppTypography.tabular(
+                const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
+              onChanged: (_) => _recalculate(),
+              decoration: InputDecoration(
+                labelText: AppStringsUz.dumbScaleModeWeight,
+                hintText: '0.5',
+                errorText: _errorText,
+              ),
             ),
-          ),
           const SizedBox(height: AppSpacing.md),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children:
-                _mode == _ScaleInputMode.price
-                    ? [
-                      ActionChip(
-                        label: const Text("2 000 so'm"),
-                        onPressed: () => _applyQuickValue('2000'),
-                      ),
-                      ActionChip(
-                        label: const Text("5 000 so'm"),
-                        onPressed: () => _applyQuickValue('5000'),
-                      ),
-                      ActionChip(
-                        label: const Text("10 000 so'm"),
-                        onPressed: () => _applyQuickValue('10000'),
-                      ),
-                      ActionChip(
-                        label: const Text("15 000 so'm"),
-                        onPressed: () => _applyQuickValue('15000'),
-                      ),
-                      ActionChip(
-                        label: const Text("20 000 so'm"),
-                        onPressed: () => _applyQuickValue('20000'),
-                      ),
-                    ]
-                    : [
-                      ActionChip(
-                        label: const Text('0.1 kg'),
-                        onPressed: () => _applyQuickValue('0.1'),
-                      ),
-                      ActionChip(
-                        label: const Text('0.2 kg'),
-                        onPressed: () => _applyQuickValue('0.2'),
-                      ),
-                      ActionChip(
-                        label: const Text('0.25 kg'),
-                        onPressed: () => _applyQuickValue('0.25'),
-                      ),
-                      ActionChip(
-                        label: const Text('0.5 kg'),
-                        onPressed: () => _applyQuickValue('0.5'),
-                      ),
-                      ActionChip(
-                        label: const Text('1 kg'),
-                        onPressed: () => _applyQuickValue('1'),
-                      ),
-                      ActionChip(
-                        label: const Text('2 kg'),
-                        onPressed: () => _applyQuickValue('2'),
-                      ),
-                    ],
+            children: _mode == _ScaleInputMode.price
+                ? [
+                    ActionChip(
+                      label: const Text("2 000 so'm"),
+                      onPressed: () => _applyQuickValue('2000'),
+                    ),
+                    ActionChip(
+                      label: const Text("5 000 so'm"),
+                      onPressed: () => _applyQuickValue('5000'),
+                    ),
+                    ActionChip(
+                      label: const Text("10 000 so'm"),
+                      onPressed: () => _applyQuickValue('10000'),
+                    ),
+                    ActionChip(
+                      label: const Text("15 000 so'm"),
+                      onPressed: () => _applyQuickValue('15000'),
+                    ),
+                    ActionChip(
+                      label: const Text("20 000 so'm"),
+                      onPressed: () => _applyQuickValue('20000'),
+                    ),
+                  ]
+                : [
+                    ActionChip(
+                      label: const Text('0.1 kg'),
+                      onPressed: () => _applyQuickValue('0.1'),
+                    ),
+                    ActionChip(
+                      label: const Text('0.2 kg'),
+                      onPressed: () => _applyQuickValue('0.2'),
+                    ),
+                    ActionChip(
+                      label: const Text('0.25 kg'),
+                      onPressed: () => _applyQuickValue('0.25'),
+                    ),
+                    ActionChip(
+                      label: const Text('0.5 kg'),
+                      onPressed: () => _applyQuickValue('0.5'),
+                    ),
+                    ActionChip(
+                      label: const Text('1 kg'),
+                      onPressed: () => _applyQuickValue('1'),
+                    ),
+                    ActionChip(
+                      label: const Text('2 kg'),
+                      onPressed: () => _applyQuickValue('2'),
+                    ),
+                  ],
           ),
           if (_computed != null) ...[
             const SizedBox(height: AppSpacing.lg),
@@ -330,10 +343,9 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
           TactilePress(
             enabled: _computed != null,
             child: FilledButton(
-              onPressed:
-                  _computed == null
-                      ? null
-                      : () => Navigator.of(context).pop(_computed),
+              onPressed: _computed == null
+                  ? null
+                  : () => Navigator.of(context).pop(_computed),
               child: const Text(AppStringsUz.addToCart),
             ),
           ),

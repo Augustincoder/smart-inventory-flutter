@@ -22,17 +22,13 @@ class _SmartInventoryAppState extends ConsumerState<SmartInventoryApp>
     with WidgetsBindingObserver {
   Timer? _syncTimer;
   bool _updateDialogOpen = false;
+  int _lastPromptNonce = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startSyncTimer();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        unawaited(ref.read(updateControllerProvider.notifier).checkOnStartupOnce());
-      }
-    });
   }
 
   @override
@@ -49,11 +45,24 @@ class _SmartInventoryAppState extends ConsumerState<SmartInventoryApp>
     });
   }
 
+  void _checkUpdateOnEntry() {
+    if (ref.read(authControllerProvider).status != AuthStatus.authenticated) {
+      return;
+    }
+    unawaited(
+      ref
+          .read(updateControllerProvider.notifier)
+          .checkForUpdate(silent: true, forcePrompt: true),
+    );
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _startSyncTimer();
       unawaited(ref.read(syncEngineProvider.notifier).syncNow());
+      // Ask again on every return to the app, even if "Keyinroq" was pressed.
+      _checkUpdateOnEntry();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
@@ -68,27 +77,23 @@ class _SmartInventoryAppState extends ConsumerState<SmartInventoryApp>
       if (previous?.status != AuthStatus.authenticated &&
           next.status == AuthStatus.authenticated) {
         unawaited(ref.read(syncEngineProvider.notifier).syncNow());
+        _checkUpdateOnEntry();
       }
     });
 
     ref.listen<UpdateState>(updateControllerProvider, (previous, next) {
-      final shouldShow =
-          next.hasUpdate &&
-          !next.dismissedForSession &&
-          !_updateDialogOpen &&
-          previous?.availableUpdate?.latestVersionCode !=
-              next.availableUpdate?.latestVersionCode;
-      if (shouldShow) {
-        final navContext = rootNavigatorKey.currentContext;
-        if (navContext != null) {
-          _updateDialogOpen = true;
-          unawaited(
-            showAppUpdateDialog(navContext).whenComplete(() {
-              _updateDialogOpen = false;
-            }),
-          );
-        }
-      }
+      if (!next.hasUpdate) return;
+      if (next.promptNonce == _lastPromptNonce) return;
+      if (_updateDialogOpen) return;
+      final navContext = rootNavigatorKey.currentContext;
+      if (navContext == null) return;
+      _lastPromptNonce = next.promptNonce;
+      _updateDialogOpen = true;
+      unawaited(
+        showAppUpdateDialog(navContext).whenComplete(() {
+          _updateDialogOpen = false;
+        }),
+      );
     });
 
     final router = ref.watch(appRouterProvider);

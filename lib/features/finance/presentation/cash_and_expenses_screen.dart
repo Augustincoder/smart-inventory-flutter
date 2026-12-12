@@ -4,9 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_tokens.dart';
-import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../core/widgets/money_field.dart';
 import '../../../data/remote/finance_api.dart';
 
 class CashAndExpensesScreen extends ConsumerStatefulWidget {
@@ -69,10 +69,7 @@ class _CashAndExpensesScreenState extends ConsumerState<CashAndExpensesScreen>
             Expanded(
               child: TabBarView(
                 controller: _tabController,
-                children: const [
-                  _CashClosureTab(),
-                  _ExpensesTab(),
-                ],
+                children: const [_CashClosureTab(), _ExpensesTab()],
               ),
             ),
           ],
@@ -169,7 +166,9 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
 
     setState(() => _submitting = true);
     try {
-      await ref.read(financeApiProvider).createCashClosure(
+      await ref
+          .read(financeApiProvider)
+          .createCashClosure(
             openingCash: opening,
             actualCash: actual,
             note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
@@ -299,26 +298,16 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
                   bold: true,
                 ),
                 const SizedBox(height: 14),
-                TextField(
+                MoneyField(
                   controller: _openingCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
-                  decoration: const InputDecoration(
-                    labelText: 'Kassa boshidagi naqd (opening)',
-                    suffixText: "so'm",
-                  ),
+                  labelText: 'Kassa boshidagi naqd (opening)',
+                  suffixText: "so'm",
                 ),
                 const SizedBox(height: 10),
-                TextField(
+                MoneyField(
                   controller: _actualCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
-                  decoration: const InputDecoration(
-                    labelText: 'Sanalgan haqiqiy naqd *',
-                    suffixText: "so'm",
-                  ),
+                  labelText: 'Sanalgan haqiqiy naqd *',
+                  suffixText: "so'm",
                 ),
                 if (discrepancy != null) ...[
                   const SizedBox(height: 10),
@@ -329,23 +318,23 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
                       color: discrepancy == Decimal.zero
                           ? AppColors.emeraldBg
                           : discrepancy < Decimal.zero
-                              ? AppColors.crimsonBg
-                              : AppColors.amberBg,
+                          ? AppColors.crimsonBg
+                          : AppColors.amberBg,
                       borderRadius: BorderRadius.circular(AppRadius.sm),
                     ),
                     child: Text(
                       discrepancy == Decimal.zero
                           ? 'Kassa to\'g\'ri chiqdi (farq: 0 so\'m)'
                           : discrepancy < Decimal.zero
-                              ? 'Kamomad: ${DecimalUtils.formatUzs(discrepancy)}'
-                              : 'Ortiqcha: +${DecimalUtils.formatUzs(discrepancy)}',
+                          ? 'Kamomad: ${DecimalUtils.formatUzs(discrepancy)}'
+                          : 'Ortiqcha: +${DecimalUtils.formatUzs(discrepancy)}',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         color: discrepancy == Decimal.zero
                             ? AppColors.emeraldInk
                             : discrepancy < Decimal.zero
-                                ? AppColors.crimsonInk
-                                : AppColors.amberInk,
+                            ? AppColors.crimsonInk
+                            : AppColors.amberInk,
                       ),
                     ),
                   ),
@@ -428,15 +417,15 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
                       disc == Decimal.zero
                           ? '0'
                           : (disc > Decimal.zero
-                              ? '+${DecimalUtils.formatUzs(disc)}'
-                              : DecimalUtils.formatUzs(disc)),
+                                ? '+${DecimalUtils.formatUzs(disc)}'
+                                : DecimalUtils.formatUzs(disc)),
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         color: disc == Decimal.zero
                             ? AppColors.emerald
                             : disc < Decimal.zero
-                                ? AppColors.crimson
-                                : AppColors.amberInk,
+                            ? AppColors.crimson
+                            : AppColors.amberInk,
                       ),
                     ),
                   ],
@@ -535,15 +524,10 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                       },
                     ),
                     const SizedBox(height: 10),
-                    TextField(
+                    MoneyField(
                       controller: amountCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
-                      decoration: const InputDecoration(
-                        labelText: 'Summa *',
-                        suffixText: "so'm",
-                      ),
+                      labelText: 'Summa *',
+                      suffixText: "so'm",
                     ),
                     const SizedBox(height: 10),
                     SegmentedButton<String>(
@@ -594,7 +578,9 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                             localErr = null;
                           });
                           try {
-                            await ref.read(financeApiProvider).createExpense(
+                            await ref
+                                .read(financeApiProvider)
+                                .createExpense(
                                   category: category,
                                   amount: amount,
                                   paymentType: paymentType,
@@ -696,86 +682,80 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
-                  ? Center(child: Text('Xatolik: $_error'))
-                  : items.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'Hali xarajatlar kiritilmagan',
-                            style: TextStyle(color: AppColors.inkMuted),
-                          ),
-                        )
-                      : RefreshIndicator(
-                          onRefresh: _load,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                            itemCount: items.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (context, index) {
-                              final e = items[index];
-                              return Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surface,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.sm,
-                                  ),
-                                  border: Border.all(color: AppColors.border),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            _categoryLabels[e.category] ??
-                                                e.category,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          if (e.note != null &&
-                                              e.note!.isNotEmpty)
-                                            Text(
-                                              e.note!,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                color: AppColors.inkSecondary,
-                                              ),
-                                            ),
-                                          Text(
-                                            '${e.incurredAt.toLocal().year.toString().padLeft(4, '0')}-${e.incurredAt.toLocal().month.toString().padLeft(2, '0')}-${e.incurredAt.toLocal().day.toString().padLeft(2, '0')} • ${e.paymentType == 'card' ? 'Karta' : 'Naqd'}',
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              color: AppColors.inkMuted,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Text(
-                                      DecimalUtils.formatUzs(e.amount),
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.crimson,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.delete_outline,
-                                        size: 20,
-                                        color: AppColors.inkMuted,
-                                      ),
-                                      onPressed: () => _deleteExpense(e),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
+              ? Center(child: Text('Xatolik: $_error'))
+              : items.isEmpty
+              ? const Center(
+                  child: Text(
+                    'Hali xarajatlar kiritilmagan',
+                    style: TextStyle(color: AppColors.inkMuted),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                    itemCount: items.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final e = items[index];
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                          border: Border.all(color: AppColors.border),
                         ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _categoryLabels[e.category] ?? e.category,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (e.note != null && e.note!.isNotEmpty)
+                                    Text(
+                                      e.note!,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.inkSecondary,
+                                      ),
+                                    ),
+                                  Text(
+                                    '${e.incurredAt.toLocal().year.toString().padLeft(4, '0')}-${e.incurredAt.toLocal().month.toString().padLeft(2, '0')}-${e.incurredAt.toLocal().day.toString().padLeft(2, '0')} • ${e.paymentType == 'card' ? 'Karta' : 'Naqd'}',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.inkMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              DecimalUtils.formatUzs(e.amount),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.crimson,
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                size: 20,
+                                color: AppColors.inkMuted,
+                              ),
+                              onPressed: () => _deleteExpense(e),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
         ),
       ],
     );

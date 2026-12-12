@@ -8,9 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
-import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../core/widgets/money_field.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
@@ -47,7 +47,10 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
   Future<void> _scanProduct() async {
     final code = await showSingleBarcodeScannerSheet(context);
     if (code == null || !mounted) return;
-    final found = await ref.read(appDatabaseProvider).productDao.findByCode(code);
+    final found = await ref
+        .read(appDatabaseProvider)
+        .productDao
+        .findByCode(code);
     if (!mounted) return;
     if (found != null) {
       context.go('/owner/products/${found.product.id}/edit');
@@ -86,10 +89,9 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
     final remainder = DecimalUtils.roundQty(
       effectiveStock - (Decimal.fromBigInt(packs) * p.packageQty),
     );
-    final packName =
-        (p.packageName != null && p.packageName!.trim().isNotEmpty)
-            ? p.packageName!.trim()
-            : 'qadoq';
+    final packName = (p.packageName != null && p.packageName!.trim().isNotEmpty)
+        ? p.packageName!.trim()
+        : 'qadoq';
     if (remainder == Decimal.zero) {
       return '$packs $packName';
     }
@@ -109,9 +111,9 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
             children: [
               Text(
                 p.name,
-                style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+                style: Theme.of(
+                  sheetCtx,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 10),
               ListTile(
@@ -172,9 +174,9 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
       builder: (_) => _QuickPriceUpdateSheet(product: p),
     );
     if (saved == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sotuv narxi yangilandi!')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Sotuv narxi yangilandi!')));
     }
   }
 
@@ -183,10 +185,12 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
     final categoriesAsync = ref.watch(activeCategoriesProvider);
     final productsAsync = ref.watch(_catalogProductsProvider);
     final allList = productsAsync.value ?? const <ProductWithEffectiveStock>[];
-    final lowCount =
-        allList.where((e) => e.effectiveStock <= e.product.minStock).length;
-    final negCount =
-        allList.where((e) => e.effectiveStock < Decimal.zero).length;
+    final lowCount = allList
+        .where((e) => e.effectiveStock <= e.product.minStock)
+        .length;
+    final negCount = allList
+        .where((e) => e.effectiveStock < Decimal.zero)
+        .length;
 
     return Column(
       children: [
@@ -228,16 +232,15 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                       decoration: InputDecoration(
                         hintText: AppStringsUz.searchProductHint,
                         prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon:
-                            _query.isEmpty
-                                ? null
-                                : IconButton(
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    setState(() => _query = '');
-                                  },
-                                  icon: const Icon(Icons.clear_rounded),
-                                ),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _query = '');
+                                },
+                                icon: const Icon(Icons.clear_rounded),
+                              ),
                       ),
                     ),
                   ),
@@ -272,31 +275,28 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                             : AppStringsUz.filterNegativeStock,
                       ),
                       selected: _onlyNegativeStock,
-                      onSelected:
-                          (val) => setState(() => _onlyNegativeStock = val),
+                      onSelected: (val) =>
+                          setState(() => _onlyNegativeStock = val),
                     ),
                     const SizedBox(width: 8),
                     ChoiceChip(
                       label: const Text('Barchasi'),
                       selected: _selectedCategoryId == null,
-                      onSelected:
-                          (_) => setState(() => _selectedCategoryId = null),
+                      onSelected: (_) =>
+                          setState(() => _selectedCategoryId = null),
                     ),
                     ...categoriesAsync.when(
-                      data:
-                          (cats) => cats.map(
-                            (c) => Padding(
-                              padding: const EdgeInsets.only(left: 8),
-                              child: ChoiceChip(
-                                label: Text(c.name),
-                                selected: _selectedCategoryId == c.id,
-                                onSelected:
-                                    (_) => setState(
-                                      () => _selectedCategoryId = c.id,
-                                    ),
-                              ),
-                            ),
+                      data: (cats) => cats.map(
+                        (c) => Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: ChoiceChip(
+                            label: Text(c.name),
+                            selected: _selectedCategoryId == c.id,
+                            onSelected: (_) =>
+                                setState(() => _selectedCategoryId = c.id),
                           ),
+                        ),
+                      ),
                       loading: () => const <Widget>[],
                       error: (_, _) => const <Widget>[],
                     ),
@@ -350,10 +350,9 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   icon: Icons.inventory_2_outlined,
                   title: 'Mos mahsulotlar topilmadi',
                   subtitle: 'Filtrlarni tozalang yoki yangi tovar qo\'shing',
-                  actionLabel:
-                      hasActiveFilter
-                          ? 'Filtrlarni tozalash'
-                          : AppStringsUz.newProductButton,
+                  actionLabel: hasActiveFilter
+                      ? 'Filtrlarni tozalash'
+                      : AppStringsUz.newProductButton,
                   onAction: () {
                     if (hasActiveFilter) {
                       _searchController.clear();
@@ -388,97 +387,100 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   ),
                   Expanded(
                     child: RefreshIndicator(
-                      onRefresh:
-                          () =>
-                              ref
-                                  .read(syncEngineProvider.notifier)
-                                  .forceFullSync(),
+                      onRefresh: () =>
+                          ref.read(syncEngineProvider.notifier).forceFullSync(),
                       child: ListView.separated(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         itemCount: filtered.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
-                  final entry = filtered[index];
-                  final p = entry.product;
-                  final isNegative = entry.effectiveStock < Decimal.zero;
-                  final isLow = entry.effectiveStock <= p.minStock;
-                  final tone =
-                      isNegative
-                          ? StatusTone.danger
-                          : (isLow ? StatusTone.warning : StatusTone.success);
-                  final packBreakdown = _packBreakdownLabel(
-                    p,
-                    entry.effectiveStock,
-                  );
+                          final entry = filtered[index];
+                          final p = entry.product;
+                          final isNegative =
+                              entry.effectiveStock < Decimal.zero;
+                          final isLow = entry.effectiveStock <= p.minStock;
+                          final tone = isNegative
+                              ? StatusTone.danger
+                              : (isLow
+                                    ? StatusTone.warning
+                                    : StatusTone.success);
+                          final packBreakdown = _packBreakdownLabel(
+                            p,
+                            entry.effectiveStock,
+                          );
 
-                  return AppSurfaceCard(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
-                    onTap: () => context.go('/owner/products/${p.id}/edit'),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                p.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.inkPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Sotuv: ${DecimalUtils.formatUzs(p.sellingPrice)}'
-                                '${p.costPrice != null ? ' • Tannarx: ${DecimalUtils.formatUzs(p.costPrice!)}' : ''}',
-                                style: AppTypography.tabular(
-                                  const TextStyle(
-                                    fontSize: 12.5,
-                                    color: AppColors.inkSecondary,
+                          return AppSurfaceCard(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+                            onTap: () =>
+                                context.go('/owner/products/${p.id}/edit'),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        p.name,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.inkPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Sotuv: ${DecimalUtils.formatUzs(p.sellingPrice)}'
+                                        '${p.costPrice != null ? ' • Tannarx: ${DecimalUtils.formatUzs(p.costPrice!)}' : ''}',
+                                        style: AppTypography.tabular(
+                                          const TextStyle(
+                                            fontSize: 12.5,
+                                            color: AppColors.inkSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                      if (p.packageQty > Decimal.one ||
+                                          packBreakdown != null) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          [
+                                            if (p.packageQty > Decimal.one)
+                                              '1 ${p.packageName?.trim().isNotEmpty == true ? p.packageName!.trim() : 'qadoq'} = ${DecimalUtils.formatQty(p.packageQty, unitType: p.unitType)}',
+                                            ?packBreakdown,
+                                          ].join(' • '),
+                                          style: AppTypography.tabular(
+                                            const TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.inkMuted,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
-                              ),
-                              if (p.packageQty > Decimal.one ||
-                                  packBreakdown != null) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  [
-                                    if (p.packageQty > Decimal.one)
-                                      '1 ${p.packageName?.trim().isNotEmpty == true ? p.packageName!.trim() : 'qadoq'} = ${DecimalUtils.formatQty(p.packageQty, unitType: p.unitType)}',
-                                    ?packBreakdown,
-                                  ].join(' • '),
-                                  style: AppTypography.tabular(
-                                    const TextStyle(
-                                      fontSize: 11.5,
-                                      color: AppColors.inkMuted,
-                                    ),
+                                const SizedBox(width: 8),
+                                StatusPill(
+                                  label: DecimalUtils.formatQty(
+                                    entry.effectiveStock,
+                                    unitType: p.unitType,
+                                  ),
+                                  tone: tone,
+                                ),
+                                IconButton(
+                                  tooltip: 'Tezkor amallar',
+                                  onPressed: () => unawaited(
+                                    _openProductQuickActions(entry),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.more_vert_rounded,
+                                    size: 20,
+                                    color: AppColors.inkMuted,
                                   ),
                                 ),
                               ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        StatusPill(
-                          label: DecimalUtils.formatQty(
-                            entry.effectiveStock,
-                            unitType: p.unitType,
-                          ),
-                          tone: tone,
-                        ),
-                        IconButton(
-                          tooltip: 'Tezkor amallar',
-                          onPressed: () => unawaited(_openProductQuickActions(entry)),
-                          icon: const Icon(
-                            Icons.more_vert_rounded,
-                            size: 20,
-                            color: AppColors.inkMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -605,8 +607,9 @@ class _QuickPriceUpdateSheetState
     final cost = p.costPrice;
     final hasCost = cost != null && cost > Decimal.zero;
     final parsed = DecimalUtils.tryParse(_sellingController.text);
-    final profit =
-        hasCost && parsed != null ? DecimalUtils.roundMoney(parsed - cost) : null;
+    final profit = hasCost && parsed != null
+        ? DecimalUtils.roundMoney(parsed - cost)
+        : null;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Padding(
@@ -617,9 +620,9 @@ class _QuickPriceUpdateSheetState
         children: [
           Text(
             p.name,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
           ),
           if (hasCost) ...[
             const SizedBox(height: 4),
@@ -634,22 +637,18 @@ class _QuickPriceUpdateSheetState
             ),
           ],
           const SizedBox(height: AppSpacing.md),
-          TextField(
+          MoneyField(
             controller: _sellingController,
             autofocus: true,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) {
               if (!_saving) unawaited(_save());
             },
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
             style: AppTypography.tabular(
               const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
             onChanged: (_) => setState(() => _errorText = null),
-            decoration: const InputDecoration(
-              labelText: 'Yangi sotuv narxi (so\'m)',
-            ),
+            labelText: 'Yangi sotuv narxi (so\'m)',
           ),
           if (hasCost) ...[
             const SizedBox(height: 10),
@@ -669,14 +668,12 @@ class _QuickPriceUpdateSheetState
           if (profit != null) ...[
             const SizedBox(height: 10),
             AppAlertBanner(
-              message:
-                  profit < Decimal.zero
-                      ? 'Zarar: ${DecimalUtils.formatUzs(profit)}'
-                      : 'Foyda: +${DecimalUtils.formatUzs(profit)}',
-              tone:
-                  profit < Decimal.zero
-                      ? AppAlertTone.danger
-                      : AppAlertTone.success,
+              message: profit < Decimal.zero
+                  ? 'Zarar: ${DecimalUtils.formatUzs(profit)}'
+                  : 'Foyda: +${DecimalUtils.formatUzs(profit)}',
+              tone: profit < Decimal.zero
+                  ? AppAlertTone.danger
+                  : AppAlertTone.success,
             ),
           ],
           if (_errorText != null) ...[

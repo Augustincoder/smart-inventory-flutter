@@ -7,9 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/theme/app_tokens.dart';
-import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../core/widgets/money_field.dart';
 import '../../../data/remote/reports_api.dart';
 import '../../inventory/domain/receipt_models.dart';
 import '../../inventory/presentation/inventory_controller.dart';
@@ -63,10 +63,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
       defaultUnitCost: item.costPrice,
       sellingPrice: item.sellingPrice > Decimal.zero ? item.sellingPrice : null,
       initialMode: hasPkg ? ReceiptInputMode.package : ReceiptInputMode.unit,
-      initialQty:
-          hasPkg
-              ? Decimal.fromInt(item.recommendedPackages!)
-              : item.recommendedQty,
+      initialQty: hasPkg
+          ? Decimal.fromInt(item.recommendedPackages!)
+          : item.recommendedQty,
       currentStock: item.currentStock,
     );
     if (draft != null && mounted) {
@@ -79,10 +78,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
       return '${item.recommendedPackages} ${item.packageName ?? 'qadoq'} '
           '(${DecimalUtils.formatQty(item.recommendedQty, unitType: item.unitType)})';
     }
-    return DecimalUtils.formatQty(
-      item.recommendedQty,
-      unitType: item.unitType,
-    );
+    return DecimalUtils.formatQty(item.recommendedQty, unitType: item.unitType);
   }
 
   Future<void> _copyShoppingList(
@@ -102,9 +98,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         .where((i) => i.urgency != 'critical' && i.urgency != 'high')
         .toList(growable: false);
 
-    final buf =
-        StringBuffer()
-          ..writeln('Bozorlik ro\'yxati (${resp.coverageDays} kunlik):');
+    final buf = StringBuffer()
+      ..writeln('Bozorlik ro\'yxati (${resp.coverageDays} kunlik):');
 
     if (urgent.isNotEmpty) {
       buf.writeln('');
@@ -155,11 +150,12 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
           .convertPickedToReceipt(supplierNote: supplierNote);
 
       if (mounted) {
-        final msg =
-            result.status == ReceiptSubmitStatus.synced
-                ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
-                : AppStringsUz.receiptSavedSuccess;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        final msg = result.status == ReceiptSubmitStatus.synced
+            ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
+            : AppStringsUz.receiptSavedSuccess;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(msg)));
       }
     } catch (_) {
       if (mounted) {
@@ -223,10 +219,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                 const SizedBox(width: 8),
                 IconButton.outlined(
                   tooltip: 'Telegram uchun nusxalash',
-                  onPressed:
-                      () => unawaited(
-                        _copyShoppingList(resp, state.pickedItems),
-                      ),
+                  onPressed: () =>
+                      unawaited(_copyShoppingList(resp, state.pickedItems)),
                   icon: const Icon(Icons.copy_rounded, size: 19),
                 ),
               ],
@@ -336,19 +330,15 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: TextField(
+                        child: MoneyField(
                           controller: _budgetController,
+                          decimalRange: 0,
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: false,
                           ),
-                          inputFormatters: [
-                            DecimalTextInputFormatter(decimalRange: 0),
-                          ],
-                          decoration: const InputDecoration(
-                            labelText: "Cho'ntak byudjeti (so'm)",
-                            hintText: 'Masalan: 2000000',
-                            isDense: true,
-                          ),
+                          labelText: "Cho'ntak byudjeti (so'm)",
+                          hintText: 'Masalan: 2 000 000',
+                          isDense: true,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -431,16 +421,15 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                   decoration: InputDecoration(
                     hintText: 'Bozorlikdan qidirish...',
                     prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon:
-                        _query.isEmpty
-                            ? null
-                            : IconButton(
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _query = '');
-                              },
-                              icon: const Icon(Icons.clear_rounded),
-                            ),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(Icons.clear_rounded),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -452,19 +441,16 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                       ChoiceChip(
                         label: Text('Barchasi (${resp.items.length})'),
                         selected: _filter == _ShoppingFilter.all,
-                        onSelected:
-                            (_) =>
-                                setState(() => _filter = _ShoppingFilter.all),
+                        onSelected: (_) =>
+                            setState(() => _filter = _ShoppingFilter.all),
                       ),
                       if (urgentItemsCount > 0) ...[
                         const SizedBox(width: 8),
                         ChoiceChip(
                           label: Text('Shoshilinch ($urgentItemsCount)'),
                           selected: _filter == _ShoppingFilter.urgent,
-                          onSelected:
-                              (_) => setState(
-                                () => _filter = _ShoppingFilter.urgent,
-                              ),
+                          onSelected: (_) =>
+                              setState(() => _filter = _ShoppingFilter.urgent),
                         ),
                       ],
                       const SizedBox(width: 8),
@@ -473,19 +459,15 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                           'Qolgan (${resp.items.length - state.pickedCount})',
                         ),
                         selected: _filter == _ShoppingFilter.remaining,
-                        onSelected:
-                            (_) => setState(
-                              () => _filter = _ShoppingFilter.remaining,
-                            ),
+                        onSelected: (_) =>
+                            setState(() => _filter = _ShoppingFilter.remaining),
                       ),
                       const SizedBox(width: 8),
                       ChoiceChip(
                         label: Text('Olindi (${state.pickedCount})'),
                         selected: _filter == _ShoppingFilter.picked,
-                        onSelected:
-                            (_) => setState(
-                              () => _filter = _ShoppingFilter.picked,
-                            ),
+                        onSelected: (_) =>
+                            setState(() => _filter = _ShoppingFilter.picked),
                       ),
                       if (categories.length > 1)
                         ...categories.map(
@@ -494,10 +476,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                             child: FilterChip(
                               label: Text(cat),
                               selected: _selectedCategory == cat,
-                              onSelected:
-                                  (sel) => setState(
-                                    () => _selectedCategory = sel ? cat : null,
-                                  ),
+                              onSelected: (sel) => setState(
+                                () => _selectedCategory = sel ? cat : null,
+                              ),
                             ),
                           ),
                         ),
@@ -510,141 +491,143 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         ],
         Expanded(
           child: RefreshIndicator(
-            onRefresh:
-                () => ref
-                    .read(shoppingListControllerProvider.notifier)
-                    .load(coverageDays: state.coverageDays),
-            child:
-                state.isLoading && resp == null
-                    ? ListView(
-                      padding: const EdgeInsets.all(12),
-                      children: const [
-                        AppSkeletonBox(height: 74, radius: AppRadius.lg),
-                        SizedBox(height: 8),
-                        AppSkeletonBox(height: 74, radius: AppRadius.lg),
-                        SizedBox(height: 8),
-                        AppSkeletonBox(height: 74, radius: AppRadius.lg),
-                      ],
-                    )
-                    : resp == null
-                    ? ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        AppErrorState(
-                          message:
-                              state.errorMessage ?? AppStringsUz.bozorlikEmpty,
-                          onRetry:
-                              () => ref
-                                  .read(shoppingListControllerProvider.notifier)
-                                  .load(coverageDays: state.coverageDays),
-                        ),
-                      ],
-                    )
-                    : resp.items.isEmpty
-                    ? ListView(
-                      padding: const EdgeInsets.all(24),
-                      children: const [
-                        AppEmptyState(
-                          icon: Icons.check_circle_outline_rounded,
-                          title: AppStringsUz.bozorlikEmpty,
-                          subtitle: 'Barcha tovarlar zaxirasi yetarli',
-                        ),
-                      ],
-                    )
-                    : Builder(
-                      builder: (context) {
-                        final q = _query.trim().toLowerCase();
-                        final visible = resp.items.where((item) {
-                          final isPicked =
-                              state.pickedItems.containsKey(item.productId);
-                          if (_filter == _ShoppingFilter.urgent &&
-                              item.urgency != 'critical' &&
-                              item.urgency != 'high') {
-                            return false;
-                          }
-                          if (_filter == _ShoppingFilter.remaining && isPicked) {
-                            return false;
-                          }
-                          if (_filter == _ShoppingFilter.picked && !isPicked) {
-                            return false;
-                          }
-                          if (_selectedCategory != null &&
-                              item.categoryName != _selectedCategory) {
-                            return false;
-                          }
-                          if (q.isNotEmpty &&
-                              !item.name.toLowerCase().contains(q)) {
-                            return false;
-                          }
-                          return true;
-                        }).toList(growable: false);
+            onRefresh: () => ref
+                .read(shoppingListControllerProvider.notifier)
+                .load(coverageDays: state.coverageDays),
+            child: state.isLoading && resp == null
+                ? ListView(
+                    padding: const EdgeInsets.all(12),
+                    children: const [
+                      AppSkeletonBox(height: 74, radius: AppRadius.lg),
+                      SizedBox(height: 8),
+                      AppSkeletonBox(height: 74, radius: AppRadius.lg),
+                      SizedBox(height: 8),
+                      AppSkeletonBox(height: 74, radius: AppRadius.lg),
+                    ],
+                  )
+                : resp == null
+                ? ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      AppErrorState(
+                        message:
+                            state.errorMessage ?? AppStringsUz.bozorlikEmpty,
+                        onRetry: () => ref
+                            .read(shoppingListControllerProvider.notifier)
+                            .load(coverageDays: state.coverageDays),
+                      ),
+                    ],
+                  )
+                : resp.items.isEmpty
+                ? ListView(
+                    padding: const EdgeInsets.all(24),
+                    children: const [
+                      AppEmptyState(
+                        icon: Icons.check_circle_outline_rounded,
+                        title: AppStringsUz.bozorlikEmpty,
+                        subtitle: 'Barcha tovarlar zaxirasi yetarli',
+                      ),
+                    ],
+                  )
+                : Builder(
+                    builder: (context) {
+                      final q = _query.trim().toLowerCase();
+                      final visible = resp.items
+                          .where((item) {
+                            final isPicked = state.pickedItems.containsKey(
+                              item.productId,
+                            );
+                            if (_filter == _ShoppingFilter.urgent &&
+                                item.urgency != 'critical' &&
+                                item.urgency != 'high') {
+                              return false;
+                            }
+                            if (_filter == _ShoppingFilter.remaining &&
+                                isPicked) {
+                              return false;
+                            }
+                            if (_filter == _ShoppingFilter.picked &&
+                                !isPicked) {
+                              return false;
+                            }
+                            if (_selectedCategory != null &&
+                                item.categoryName != _selectedCategory) {
+                              return false;
+                            }
+                            if (q.isNotEmpty &&
+                                !item.name.toLowerCase().contains(q)) {
+                              return false;
+                            }
+                            return true;
+                          })
+                          .toList(growable: false);
 
-                        if (_filter == _ShoppingFilter.all) {
-                          visible.sort((a, b) {
-                            final aPicked =
-                                state.pickedItems.containsKey(a.productId);
-                            final bPicked =
-                                state.pickedItems.containsKey(b.productId);
-                            if (aPicked == bPicked) return 0;
-                            return aPicked ? 1 : -1;
-                          });
-                        }
-
-                        if (visible.isEmpty) {
-                          return ListView(
-                            padding: const EdgeInsets.all(24),
-                            children: [
-                              AppEmptyState(
-                                icon: Icons.filter_list_off_rounded,
-                                title: 'Mos tovarlar topilmadi',
-                                subtitle:
-                                    'Filtrni yoki qidiruvni tozalab ko\'ring',
-                                actionLabel: 'Filtrlarni tozalash',
-                                onAction: () {
-                                  _searchController.clear();
-                                  setState(() {
-                                    _query = '';
-                                    _filter = _ShoppingFilter.all;
-                                    _selectedCategory = null;
-                                  });
-                                },
-                              ),
-                            ],
+                      if (_filter == _ShoppingFilter.all) {
+                        visible.sort((a, b) {
+                          final aPicked = state.pickedItems.containsKey(
+                            a.productId,
                           );
-                        }
+                          final bPicked = state.pickedItems.containsKey(
+                            b.productId,
+                          );
+                          if (aPicked == bPicked) return 0;
+                          return aPicked ? 1 : -1;
+                        });
+                      }
 
-                        return ListView.separated(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          itemCount: visible.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (context, index) {
-                            final item = visible[index];
-                            final picked = state.pickedItems[item.productId];
-                            final isPicked = picked != null;
-                            final recText = _itemRecommendationText(item);
-                            final isCritical = item.urgency == 'critical';
-                            final isHigh = item.urgency == 'high';
-                            final displayCost =
-                                isPicked
-                                    ? picked.lineCost
-                                    : (item.packageEstimatedCost ??
-                                        item.estimatedCost);
-                            final outOfBudget =
-                                state.maxBudget != null && !item.withinBudget;
+                      if (visible.isEmpty) {
+                        return ListView(
+                          padding: const EdgeInsets.all(24),
+                          children: [
+                            AppEmptyState(
+                              icon: Icons.filter_list_off_rounded,
+                              title: 'Mos tovarlar topilmadi',
+                              subtitle:
+                                  'Filtrni yoki qidiruvni tozalab ko\'ring',
+                              actionLabel: 'Filtrlarni tozalash',
+                              onAction: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _query = '';
+                                  _filter = _ShoppingFilter.all;
+                                  _selectedCategory = null;
+                                });
+                              },
+                            ),
+                          ],
+                        );
+                      }
 
-                            return Opacity(
-                              opacity: outOfBudget ? 0.48 : 1.0,
-                              child: AppSurfaceCard(
+                      return ListView.separated(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        itemCount: visible.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
+                          final item = visible[index];
+                          final picked = state.pickedItems[item.productId];
+                          final isPicked = picked != null;
+                          final recText = _itemRecommendationText(item);
+                          final isCritical = item.urgency == 'critical';
+                          final isHigh = item.urgency == 'high';
+                          final displayCost = isPicked
+                              ? picked.lineCost
+                              : (item.packageEstimatedCost ??
+                                    item.estimatedCost);
+                          final outOfBudget =
+                              state.maxBudget != null && !item.withinBudget;
+
+                          return Opacity(
+                            opacity: outOfBudget ? 0.48 : 1.0,
+                            child: AppSurfaceCard(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 10,
                               ),
-                              borderColor:
-                                  isPicked
-                                      ? AppColors.emeraldBorder
-                                      : (isCritical
-                                          ? AppColors.crimsonBorder
-                                          : AppColors.border),
+                              borderColor: isPicked
+                                  ? AppColors.emeraldBorder
+                                  : (isCritical
+                                        ? AppColors.crimsonBorder
+                                        : AppColors.border),
                               onTap: () => _pickItem(item),
                               child: Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -686,10 +669,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                               const SizedBox(width: 6),
                                               StatusPill(
                                                 label: item.abcClass,
-                                                tone:
-                                                    item.abcClass == 'A'
-                                                        ? StatusTone.brand
-                                                        : StatusTone.neutral,
+                                                tone: item.abcClass == 'A'
+                                                    ? StatusTone.brand
+                                                    : StatusTone.neutral,
                                               ),
                                             ],
                                             if (outOfBudget) ...[
@@ -733,12 +715,10 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                                       fontSize: 11.5,
                                                       fontWeight:
                                                           FontWeight.w600,
-                                                      color:
-                                                          isCritical
-                                                              ? AppColors
-                                                                  .crimsonInk
-                                                              : AppColors
-                                                                  .inkSecondary,
+                                                      color: isCritical
+                                                          ? AppColors.crimsonInk
+                                                          : AppColors
+                                                                .inkSecondary,
                                                     ),
                                                   ),
                                               ],
@@ -751,14 +731,12 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                           style: AppTypography.tabular(
                                             TextStyle(
                                               fontSize: 12.5,
-                                              color:
-                                                  isPicked
-                                                      ? AppColors.emeraldInk
-                                                      : AppColors.inkSecondary,
-                                              fontWeight:
-                                                  isPicked
-                                                      ? FontWeight.w600
-                                                      : FontWeight.w400,
+                                              color: isPicked
+                                                  ? AppColors.emeraldInk
+                                                  : AppColors.inkSecondary,
+                                              fontWeight: isPicked
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
                                             ),
                                           ),
                                         ),
@@ -792,10 +770,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                       style: AppTypography.tabular(
                                         TextStyle(
                                           fontWeight: FontWeight.w700,
-                                          color:
-                                              isPicked
-                                                  ? AppColors.emeraldInk
-                                                  : AppColors.inkPrimary,
+                                          color: isPicked
+                                              ? AppColors.emeraldInk
+                                              : AppColors.inkPrimary,
                                         ),
                                       ),
                                     ),
@@ -803,11 +780,11 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                 ],
                               ),
                             ),
-                            );
-                          },
-                        );
-                      },
-                    ),
+                          );
+                        },
+                      );
+                    },
+                  ),
           ),
         ),
         if (resp != null)
@@ -849,8 +826,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                 TactilePress(
                   enabled: state.pickedCount > 0,
                   child: FilledButton.icon(
-                    onPressed:
-                        state.pickedCount == 0 ? null : _convertToReceipt,
+                    onPressed: state.pickedCount == 0
+                        ? null
+                        : _convertToReceipt,
                     icon: const Icon(Icons.inventory_rounded),
                     label: Text(
                       AppStringsUz.convertToReceiptButton(state.pickedCount),

@@ -41,12 +41,10 @@ class SyncEngine extends Notifier<SyncState> {
     _connectivitySub = connectivity.onOnlineChanged.listen((online) {
       state = state.copyWith(
         isOnline: online,
-        phase:
-            online
-                ? (state.phase == SyncPhase.offline
-                    ? SyncPhase.idle
-                    : state.phase)
-                : SyncPhase.offline,
+        isConnectionUnstable: online ? state.isConnectionUnstable : false,
+        phase: online
+            ? (state.phase == SyncPhase.offline ? SyncPhase.idle : state.phase)
+            : SyncPhase.offline,
       );
       if (online) {
         unawaited(syncNow());
@@ -94,6 +92,7 @@ class SyncEngine extends Notifier<SyncState> {
         state = state.copyWith(
           phase: SyncPhase.offline,
           isOnline: false,
+          isConnectionUnstable: false,
         );
         return;
       }
@@ -176,10 +175,9 @@ class SyncEngine extends Notifier<SyncState> {
       try {
         final sinceRaw = await db.syncDao.getMeta('last_pull_at');
         if (!ref.mounted) return;
-        final since =
-            sinceRaw == null || sinceRaw.isEmpty
-                ? null
-                : DateTime.tryParse(sinceRaw)?.toUtc();
+        final since = sinceRaw == null || sinceRaw.isEmpty
+            ? null
+            : DateTime.tryParse(sinceRaw)?.toUtc();
 
         final pullResp = await syncApi.pull(since: since);
         final nowUtc = DateTime.now().toUtc();
@@ -199,26 +197,32 @@ class SyncEngine extends Notifier<SyncState> {
         state = state.copyWith(
           phase: SyncPhase.idle,
           isOnline: true,
+          isConnectionUnstable: false,
           lastSyncSuccessAt: nowUtc,
           clearError: true,
         );
       } on ApiException catch (e) {
         if (!ref.mounted) return;
+        final online = await _isDeviceOnline();
+        if (!ref.mounted) return;
+        final isNetworkish = e.code == 'NETWORK_ERROR' || e.code == 'TIMEOUT';
         state = state.copyWith(
-          phase:
-              e.code == 'NETWORK_ERROR' ? SyncPhase.offline : SyncPhase.error,
-          isOnline: e.code != 'NETWORK_ERROR',
+          phase: online ? SyncPhase.error : SyncPhase.offline,
+          isOnline: online,
+          isConnectionUnstable: online && isNetworkish,
           lastErrorMessage: e.message,
         );
       } on DioException catch (e) {
         if (!ref.mounted) return;
         final apiErr = ApiException.fromDioException(e);
+        final online = await _isDeviceOnline();
+        if (!ref.mounted) return;
+        final isNetworkish =
+            apiErr.code == 'NETWORK_ERROR' || apiErr.code == 'TIMEOUT';
         state = state.copyWith(
-          phase:
-              apiErr.code == 'NETWORK_ERROR'
-                  ? SyncPhase.offline
-                  : SyncPhase.error,
-          isOnline: apiErr.code != 'NETWORK_ERROR',
+          phase: online ? SyncPhase.error : SyncPhase.offline,
+          isOnline: online,
+          isConnectionUnstable: online && isNetworkish,
           lastErrorMessage: apiErr.message,
         );
       }
@@ -253,12 +257,24 @@ class SyncEngine extends Notifier<SyncState> {
     if (error.isRetryableNetworkError) {
       await db.syncDao.incrementRetryCounts(batchIds);
     }
-    final isOffline = error.code == 'NETWORK_ERROR';
+    final online = await _isDeviceOnline();
+    if (!ref.mounted) return;
+    final isNetworkish =
+        error.code == 'NETWORK_ERROR' || error.code == 'TIMEOUT';
     state = state.copyWith(
-      phase: isOffline ? SyncPhase.offline : SyncPhase.error,
-      isOnline: !isOffline,
+      phase: online ? SyncPhase.error : SyncPhase.offline,
+      isOnline: online,
+      isConnectionUnstable: online && isNetworkish,
       lastErrorMessage: error.message,
     );
+  }
+
+  Future<bool> _isDeviceOnline() async {
+    try {
+      return await ref.read(connectivityWatcherProvider).isOnline();
+    } catch (_) {
+      return true;
+    }
   }
 
   Future<void> retryFailedEvent(String eventId) async {

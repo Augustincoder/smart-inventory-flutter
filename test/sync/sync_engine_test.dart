@@ -122,16 +122,21 @@ void main() {
     return container;
   }
 
-  Future<void> seedSaleEvent(String eventId, {required String productId}) async {
+  Future<void> seedSaleEvent(
+    String eventId, {
+    required String productId,
+  }) async {
     final now = DateTime.now().toUtc();
-    await db.into(db.localSales).insert(
-      LocalSalesCompanion.insert(
-        id: eventId,
-        totalAmount: Decimal.parse('14000.00'),
-        paymentType: 'cash',
-        soldAt: now,
-      ),
-    );
+    await db
+        .into(db.localSales)
+        .insert(
+          LocalSalesCompanion.insert(
+            id: eventId,
+            totalAmount: Decimal.parse('14000.00'),
+            paymentType: 'cash',
+            soldAt: now,
+          ),
+        );
     await db.syncDao.enqueueEventWithDeltas(
       event: SyncOutboxCompanion.insert(
         eventId: eventId,
@@ -329,134 +334,145 @@ void main() {
       verify(() => mockSyncApi.pull(since: any(named: 'since'))).called(1);
     });
 
-    test('preserves outbox and pending_deltas on network failure and skips pull', () async {
-      await seedSaleEvent('evt-net', productId: 'prod-1');
+    test(
+      'preserves outbox and pending_deltas on network failure and skips pull',
+      () async {
+        await seedSaleEvent('evt-net', productId: 'prod-1');
 
-      when(
-        () => mockSyncApi.push(
-          deviceId: any(named: 'deviceId'),
-          events: any(named: 'events'),
-        ),
-      ).thenThrow(
-        const ApiException(
-          code: 'NETWORK_ERROR',
-          message: 'Internet aloqasi yoq',
-        ),
-      );
+        when(
+          () => mockSyncApi.push(
+            deviceId: any(named: 'deviceId'),
+            events: any(named: 'events'),
+          ),
+        ).thenThrow(
+          const ApiException(
+            code: 'NETWORK_ERROR',
+            message: 'Internet aloqasi yoq',
+          ),
+        );
 
-      final container = await createAuthenticatedContainer();
-      addTearDown(container.dispose);
+        final container = await createAuthenticatedContainer();
+        addTearDown(container.dispose);
 
-      await container.read(syncEngineProvider.notifier).syncNow();
+        await container.read(syncEngineProvider.notifier).syncNow();
 
-      verifyNever(() => mockSyncApi.pull(since: any(named: 'since')));
+        verifyNever(() => mockSyncApi.pull(since: any(named: 'since')));
 
-      final outbox = await db.syncDao.getPendingBatch();
-      expect(outbox, hasLength(1));
-      expect(outbox.first.status, 'pending');
-      expect(outbox.first.retryCount, 1);
+        final outbox = await db.syncDao.getPendingBatch();
+        expect(outbox, hasLength(1));
+        expect(outbox.first.status, 'pending');
+        expect(outbox.first.retryCount, 1);
 
-      final deltas = await db.select(db.pendingStockDeltas).get();
-      expect(deltas, hasLength(1));
-      expect(container.read(syncEngineProvider).phase, SyncPhase.offline);
-    });
+        final deltas = await db.select(db.pendingStockDeltas).get();
+        expect(deltas, hasLength(1));
+        expect(container.read(syncEngineProvider).phase, SyncPhase.error);
+        expect(container.read(syncEngineProvider).isOnline, isTrue);
+        expect(container.read(syncEngineProvider).isConnectionUnstable, isTrue);
+      },
+    );
 
-    test('retryFailedEvent resets status and deleteFailedEvent is owner-only', () async {
-      await seedSaleEvent('evt-fail', productId: 'prod-1');
-      await db.syncDao.markEventFailed(
-        'evt-fail',
-        errorCode: 'VALIDATION_ERROR',
-        errorMessage: 'Xato',
-      );
+    test(
+      'retryFailedEvent resets status and deleteFailedEvent is owner-only',
+      () async {
+        await seedSaleEvent('evt-fail', productId: 'prod-1');
+        await db.syncDao.markEventFailed(
+          'evt-fail',
+          errorCode: 'VALIDATION_ERROR',
+          errorMessage: 'Xato',
+        );
 
-      // Cashier cannot delete failed event
-      final cashierContainer = await createAuthenticatedContainer(
-        role: UserRole.cashier,
-      );
-      await cashierContainer
-          .read(syncEngineProvider.notifier)
-          .deleteFailedEvent('evt-fail');
-      expect(await db.syncDao.getUnsyncedCount(), 1);
-      cashierContainer.dispose();
+        // Cashier cannot delete failed event
+        final cashierContainer = await createAuthenticatedContainer(
+          role: UserRole.cashier,
+        );
+        await cashierContainer
+            .read(syncEngineProvider.notifier)
+            .deleteFailedEvent('evt-fail');
+        expect(await db.syncDao.getUnsyncedCount(), 1);
+        cashierContainer.dispose();
 
-      // Owner can retry and delete failed event
-      when(
-        () => mockSyncApi.push(
-          deviceId: any(named: 'deviceId'),
-          events: any(named: 'events'),
-        ),
-      ).thenThrow(
-        const ApiException(code: 'NETWORK_ERROR', message: 'Offline'),
-      );
+        // Owner can retry and delete failed event
+        when(
+          () => mockSyncApi.push(
+            deviceId: any(named: 'deviceId'),
+            events: any(named: 'events'),
+          ),
+        ).thenThrow(
+          const ApiException(code: 'NETWORK_ERROR', message: 'Offline'),
+        );
 
-      final ownerContainer = await createAuthenticatedContainer(
-        role: UserRole.owner,
-      );
-      addTearDown(ownerContainer.dispose);
+        final ownerContainer = await createAuthenticatedContainer(
+          role: UserRole.owner,
+        );
+        addTearDown(ownerContainer.dispose);
 
-      await ownerContainer
-          .read(syncEngineProvider.notifier)
-          .retryFailedEvent('evt-fail');
-      final pending = await db.syncDao.getPendingBatch();
-      expect(pending, hasLength(1));
-      expect(pending.first.lastErrorCode, isNull);
+        await ownerContainer
+            .read(syncEngineProvider.notifier)
+            .retryFailedEvent('evt-fail');
+        final pending = await db.syncDao.getPendingBatch();
+        expect(pending, hasLength(1));
+        expect(pending.first.lastErrorCode, isNull);
 
-      await ownerContainer
-          .read(syncEngineProvider.notifier)
-          .deleteFailedEvent('evt-fail');
-      expect(await db.syncDao.getUnsyncedCount(), 0);
-    });
+        await ownerContainer
+            .read(syncEngineProvider.notifier)
+            .deleteFailedEvent('evt-fail');
+        expect(await db.syncDao.getUnsyncedCount(), 0);
+      },
+    );
 
-    test('isolates corrupt payloadJson as failed without blocking valid pending events', () async {
-      final now = DateTime.now().toUtc();
-      await db.syncDao.enqueueEventWithDeltas(
-        event: SyncOutboxCompanion.insert(
-          eventId: 'evt-corrupt',
-          eventType: 'sale',
-          payloadJson: '{not-valid-json',
-          occurredAt: now,
-          createdAt: now,
-        ),
-        deltas: const [],
-      );
-      await seedSaleEvent('evt-valid', productId: 'prod-1');
+    test(
+      'isolates corrupt payloadJson as failed without blocking valid pending events',
+      () async {
+        final now = DateTime.now().toUtc();
+        await db.syncDao.enqueueEventWithDeltas(
+          event: SyncOutboxCompanion.insert(
+            eventId: 'evt-corrupt',
+            eventType: 'sale',
+            payloadJson: '{not-valid-json',
+            occurredAt: now,
+            createdAt: now,
+          ),
+          deltas: const [],
+        );
+        await seedSaleEvent('evt-valid', productId: 'prod-1');
 
-      final serverTime = DateTime.utc(2026, 12, 11, 19, 0);
-      when(
-        () => mockSyncApi.push(
-          deviceId: any(named: 'deviceId'),
-          events: any(named: 'events'),
-        ),
-      ).thenAnswer(
-        (_) async => SyncPushResponseDto(
-          serverTime: serverTime,
-          results: const [
-            SyncEventResultDto(
-              eventId: 'evt-valid',
-              status: 'applied',
-              warnings: [],
-            ),
-          ],
-        ),
-      );
-      when(() => mockSyncApi.pull(since: any(named: 'since'))).thenAnswer(
-        (_) async => SyncPullResponseDto(
-          serverTime: serverTime,
-          categories: const [],
-          products: const [],
-        ),
-      );
+        final serverTime = DateTime.utc(2026, 12, 11, 19, 0);
+        when(
+          () => mockSyncApi.push(
+            deviceId: any(named: 'deviceId'),
+            events: any(named: 'events'),
+          ),
+        ).thenAnswer(
+          (_) async => SyncPushResponseDto(
+            serverTime: serverTime,
+            results: const [
+              SyncEventResultDto(
+                eventId: 'evt-valid',
+                status: 'applied',
+                warnings: [],
+              ),
+            ],
+          ),
+        );
+        when(() => mockSyncApi.pull(since: any(named: 'since'))).thenAnswer(
+          (_) async => SyncPullResponseDto(
+            serverTime: serverTime,
+            categories: const [],
+            products: const [],
+          ),
+        );
 
-      final container = await createAuthenticatedContainer();
-      addTearDown(container.dispose);
+        final container = await createAuthenticatedContainer();
+        addTearDown(container.dispose);
 
-      await container.read(syncEngineProvider.notifier).syncNow();
+        await container.read(syncEngineProvider.notifier).syncNow();
 
-      final outbox = await db.syncDao.watchOutboxEvents().first;
-      expect(outbox, hasLength(1));
-      expect(outbox.first.eventId, 'evt-corrupt');
-      expect(outbox.first.status, 'failed');
-      expect(outbox.first.lastErrorCode, 'LOCAL_PAYLOAD_ERROR');
-    });
+        final outbox = await db.syncDao.watchOutboxEvents().first;
+        expect(outbox, hasLength(1));
+        expect(outbox.first.eventId, 'evt-corrupt');
+        expect(outbox.first.status, 'failed');
+        expect(outbox.first.lastErrorCode, 'LOCAL_PAYLOAD_ERROR');
+      },
+    );
   });
 }
