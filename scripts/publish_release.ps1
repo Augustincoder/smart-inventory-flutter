@@ -63,8 +63,25 @@ if ($DryRun) {
 }
 
 if (-not $SkipBuild) {
-    flutter build apk --release --split-per-abi "--dart-define=API_BASE_URL=$ApiBaseUrl"
+    # `--split-per-abi` normally adds an ABI offset to each APK's versionCode
+    # (armeabi-v7a +1000, arm64-v8a +2000, x86_64 +4000). The OTA updater
+    # compares the installed APK's code with the single version_code published
+    # in the release notes, so the offsets must be disabled. This app is not
+    # distributed through Google Play, so a shared code is safe.
+    flutter build apk --release --split-per-abi --android-project-arg "force-version-code-ignoring-abi=true" "--dart-define=API_BASE_URL=$ApiBaseUrl"
     if ($LASTEXITCODE -ne 0) { throw "flutter build failed" }
+}
+
+# Never publish a release whose APK codes differ from the advertised code:
+# devices carrying an ABI-offset code would never see later updates.
+$metadataPath = "build\app\outputs\apk\release\output-metadata.json"
+if (-not (Test-Path $metadataPath)) { throw "Missing $metadataPath" }
+$metadata = Get-Content $metadataPath -Raw | ConvertFrom-Json
+foreach ($element in $metadata.elements) {
+    $apkCode = [long]$element.versionCode
+    if ($apkCode -ne $versionCode) {
+        throw "APK $($element.outputFile) has versionCode $apkCode, expected $versionCode. Keep force-version-code-ignoring-abi=true so OTA version codes match."
+    }
 }
 
 $apkDir = "build\app\outputs\flutter-apk"
