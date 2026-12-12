@@ -10,6 +10,9 @@ import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
+import '../../../data/remote/finance_api.dart';
+import '../../auth/domain/user_model.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../domain/pos_models.dart';
 import 'pos_controller.dart';
 
@@ -30,21 +33,27 @@ class _CheckoutSheet extends ConsumerStatefulWidget {
 
 class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
   final _cashController = TextEditingController();
+  final _discountController = TextEditingController();
   final _mixedCardController = TextEditingController();
   final _mixedCashController = TextEditingController();
   final _noteController = TextEditingController();
+
   PaymentType _paymentType = PaymentType.cash;
   String? _noteError;
   String? _mixedError;
+  String? _discountError;
+  bool _showDiscountInput = false;
   List<String> _recentDebtNotes = const <String>[];
+  List<DebtCustomerDto> _debtCustomers = const <DebtCustomerDto>[];
+  DebtCustomerDto? _selectedDebtCustomer;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadRecentDebtNotes());
+    unawaited(_loadDebtOptions());
   }
 
-  Future<void> _loadRecentDebtNotes() async {
+  Future<void> _loadDebtOptions() async {
     try {
       final notes = await ref
           .read(appDatabaseProvider)
@@ -54,15 +63,82 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
         setState(() => _recentDebtNotes = notes);
       }
     } catch (_) {}
+
+    try {
+      final res = await ref.read(financeApiProvider).listDebtCustomers();
+      if (mounted && res.customers.isNotEmpty) {
+        setState(() => _debtCustomers = res.customers);
+      }
+    } catch (_) {}
   }
 
   @override
   void dispose() {
     _cashController.dispose();
+    _discountController.dispose();
     _mixedCardController.dispose();
     _mixedCashController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  IconData _paymentIcon(PaymentType type) {
+    return switch (type) {
+      PaymentType.cash => Icons.payments_outlined,
+      PaymentType.card => Icons.credit_card_rounded,
+      PaymentType.debt => Icons.handshake_outlined,
+      PaymentType.mixed => Icons.account_balance_wallet_outlined,
+    };
+  }
+
+  Decimal _parsedDiscount(Decimal subtotal) {
+    final parsed = DecimalUtils.tryParse(_discountController.text);
+    if (parsed == null || parsed <= Decimal.zero) return Decimal.zero;
+    return DecimalUtils.roundMoney(parsed);
+  }
+
+  String? _validateDiscount(Decimal subtotal, Decimal discount) {
+    if (discount <= Decimal.zero) return null;
+    if (discount > subtotal) {
+      return 'Chegirma jami summadan oshishi mumkin emas';
+    }
+    final isCashier =
+        ref.read(authControllerProvider).user?.role == UserRole.cashier;
+    if (isCashier) {
+      final maxUzs = Decimal.fromInt(10000);
+      final pct =
+          subtotal > Decimal.zero
+              ? DecimalUtils.divideAndRound(
+                discount * Decimal.fromInt(100),
+                subtotal,
+                2,
+              )
+              : Decimal.fromInt(100);
+      if (discount > maxUzs || pct > Decimal.fromInt(10)) {
+        return 'Sotuvchi uchun maks. chegirma: 10% va 10 000 so\'m';
+      }
+    }
+    return null;
+  }
+
+  List<Decimal> _suggestRoundingDiscounts(Decimal subtotal) {
+    if (subtotal <= Decimal.zero) return const <Decimal>[];
+    final suggestions = <Decimal>[];
+    final seen = <String>{};
+    for (final stepInt in [500, 1000, 5000]) {
+      final step = Decimal.fromInt(stepInt);
+      final remainder = subtotal.remainder(step);
+      if (remainder > Decimal.zero && remainder < subtotal) {
+        final disc = DecimalUtils.roundMoney(remainder);
+        if (_validateDiscount(subtotal, disc) == null) {
+          final key = DecimalUtils.toApiMoneyString(disc);
+          if (seen.add(key)) {
+            suggestions.add(disc);
+          }
+        }
+      }
+    }
+    return suggestions;
   }
 
   void _onMixedCardChanged(String raw, Decimal total) {
@@ -93,35 +169,57 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
     });
   }
 
-  IconData _paymentIcon(PaymentType type) {
-    return switch (type) {
-      PaymentType.cash => Icons.payments_outlined,
-      PaymentType.card => Icons.credit_card_rounded,
-      PaymentType.debt => Icons.handshake_outlined,
-      PaymentType.mixed => Icons.account_balance_wallet_outlined,
-    };
+  Future<void> _createDebtCustomerInline() async {
+    final created = await showDialog<DebtCustomerDto>(
+      context: context,
+      builder: (_) => const _QuickDebtCustomerDialog(),
+    );
+    if (created != null && mounted) {
+      setState(() {
+        _debtCustomers = [created, ..._debtCustomers];
+        _selectedDebtCustomer = created;
+        _noteController.text = created.fullName;
+        _noteError = null;
+      });
+    }
   }
 
   Future<void> _submit() async {
+    final subtotal = ref.read(posControllerProvider).totalAmount;
+    final discount = _parsedDiscount(subtotal);
+    final discErr = _validateDiscount(subtotal, discount);
+    if (discErr != null) {
+      setState(() => _discountError = discErr);
+      return;
+    }
+
+    final finalTotal = DecimalUtils.roundMoney(subtotal - discount);
+
     if (_paymentType == PaymentType.debt &&
-        _noteController.text.trim().isEmpty) {
+        _noteController.text.trim().isEmpty &&
+        _selectedDebtCustomer == null) {
       setState(() => _noteError = 'Nasiya uchun mijoz ismini kiriting');
       return;
     }
 
     var finalNote = _noteController.text.trim();
+    if (_paymentType == PaymentType.debt &&
+        finalNote.isEmpty &&
+        _selectedDebtCustomer != null) {
+      finalNote = _selectedDebtCustomer!.fullName;
+    }
+
     if (_paymentType == PaymentType.mixed) {
       final hasCard = _mixedCardController.text.trim().isNotEmpty;
       final hasCash = _mixedCashController.text.trim().isNotEmpty;
       if (hasCard || hasCash) {
-        final total = ref.read(posControllerProvider).totalAmount;
         final cardAmt =
             DecimalUtils.tryParse(_mixedCardController.text) ?? Decimal.zero;
         final cashAmt =
             DecimalUtils.tryParse(_mixedCashController.text) ?? Decimal.zero;
         if (cardAmt <= Decimal.zero ||
             cashAmt <= Decimal.zero ||
-            DecimalUtils.roundMoney(cardAmt + cashAmt) != total) {
+            DecimalUtils.roundMoney(cardAmt + cashAmt) != finalTotal) {
           setState(
             () => _mixedError =
                 'Karta va naqd summasi jami summaga teng bo\'lishi kerak',
@@ -147,6 +245,11 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
             paymentType: _paymentType,
             note: finalNote,
             cashReceived: cashReceived,
+            discountAmount: discount > Decimal.zero ? discount : null,
+            debtCustomerId:
+                _paymentType == PaymentType.debt
+                    ? _selectedDebtCustomer?.id
+                    : null,
           );
       if (mounted) {
         Navigator.of(context).pop(result);
@@ -163,7 +266,14 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
   @override
   Widget build(BuildContext context) {
     final posState = ref.watch(posControllerProvider);
-    final total = posState.totalAmount;
+    final subtotal = posState.totalAmount;
+    final discount = _parsedDiscount(subtotal);
+    final discErr = _validateDiscount(subtotal, discount);
+    final total =
+        subtotal > discount
+            ? DecimalUtils.roundMoney(subtotal - discount)
+            : Decimal.zero;
+    final roundingChips = _suggestRoundingDiscounts(subtotal);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     final cashReceived = DecimalUtils.tryParse(_cashController.text);
@@ -194,11 +304,21 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    AppStringsUz.totalSumLabel,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AppColors.inkSecondary,
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        AppStringsUz.totalSumLabel,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.inkSecondary,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (discount > Decimal.zero && discErr == null)
+                        StatusPill(
+                          label: '-${DecimalUtils.formatUzs(discount)}',
+                          tone: StatusTone.success,
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -210,9 +330,112 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                       ),
                     ),
                   ),
+                  if (discount > Decimal.zero && discErr == null)
+                    Text(
+                      'Asl summa: ${DecimalUtils.formatUzs(subtotal)}',
+                      style: AppTypography.tabular(
+                        const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.inkMuted,
+                          decoration: TextDecoration.lineThrough,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Text(
+                  'Yaxlitlash / Chegirma',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _showDiscountInput = !_showDiscountInput;
+                      if (!_showDiscountInput) {
+                        _discountController.clear();
+                        _discountError = null;
+                      }
+                    });
+                  },
+                  icon: Icon(
+                    _showDiscountInput
+                        ? Icons.close_rounded
+                        : Icons.discount_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    _showDiscountInput ? 'Bekor' : 'Qo\'lda kiritish',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            if (roundingChips.isNotEmpty || discount > Decimal.zero) ...[
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ...roundingChips.map((disc) {
+                    final target = DecimalUtils.roundMoney(subtotal - disc);
+                    final isSelected = discount == disc;
+                    return ChoiceChip(
+                      label: Text(
+                        '${DecimalUtils.formatUzs(target, withSuffix: false)} (-${DecimalUtils.formatUzs(disc, withSuffix: false)})',
+                        style: AppTypography.tabular(
+                          const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      selected: isSelected,
+                      onSelected: (sel) {
+                        setState(() {
+                          _discountController.text =
+                              sel ? DecimalUtils.toInputMoneyString(disc) : '';
+                          _discountError = null;
+                        });
+                      },
+                    );
+                  }),
+                ],
+              ),
+            ],
+            if (_showDiscountInput) ...[
+              const SizedBox(height: 8),
+              TextField(
+                controller: _discountController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
+                onChanged: (_) => setState(() => _discountError = null),
+                decoration: InputDecoration(
+                  labelText: 'Chegirma summasi (so\'m)',
+                  errorText: _discountError ?? discErr,
+                ),
+              ),
+            ] else if (_discountError != null || discErr != null) ...[
+              const SizedBox(height: 6),
+              AppAlertBanner(
+                message: _discountError ?? discErr!,
+                tone: AppAlertTone.danger,
+              ),
+            ],
             if (posState.hasNegativeStock) ...[
               const SizedBox(height: AppSpacing.md),
               const AppAlertBanner(
@@ -220,7 +443,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                 tone: AppAlertTone.warning,
               ),
             ],
-            const SizedBox(height: AppSpacing.lg),
+            const SizedBox(height: AppSpacing.md),
             Text(
               AppStringsUz.paymentTypeLabel,
               style: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -418,6 +641,67 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
             if (_paymentType == PaymentType.debt ||
                 _paymentType == PaymentType.mixed) ...[
               const SizedBox(height: AppSpacing.lg),
+              if (_paymentType == PaymentType.debt) ...[
+                Row(
+                  children: [
+                    const Text(
+                      'Nasiya daftari mijozlari',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                      ),
+                      onPressed: _createDebtCustomerInline,
+                      icon: const Icon(Icons.person_add_outlined, size: 15),
+                      label: const Text(
+                        'Yangi mijoz',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_debtCustomers.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _debtCustomers
+                        .take(8)
+                        .map(
+                          (c) => ChoiceChip(
+                            label: Text(
+                              c.currentBalance > Decimal.zero
+                                  ? '${c.fullName} (${DecimalUtils.formatUzs(c.currentBalance, withSuffix: false)})'
+                                  : c.fullName,
+                            ),
+                            selected: _selectedDebtCustomer?.id == c.id,
+                            onSelected: (sel) {
+                              setState(() {
+                                _selectedDebtCustomer = sel ? c : null;
+                                if (sel) {
+                                  _noteController.text = c.fullName;
+                                  _noteError = null;
+                                }
+                              });
+                            },
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
               TextField(
                 controller: _noteController,
                 textInputAction: TextInputAction.done,
@@ -439,6 +723,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                 ),
               ),
               if (_paymentType == PaymentType.debt &&
+                  _debtCustomers.isEmpty &&
                   _recentDebtNotes.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Wrap(
@@ -461,16 +746,106 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
             ],
             const SizedBox(height: AppSpacing.xl),
             TactilePress(
-              enabled: !posState.isCheckingOut && !cashInsufficient,
+              enabled:
+                  !posState.isCheckingOut &&
+                  !cashInsufficient &&
+                  discErr == null,
               child: FilledButton(
                 onPressed:
-                    posState.isCheckingOut || cashInsufficient ? null : _submit,
+                    posState.isCheckingOut || cashInsufficient || discErr != null
+                        ? null
+                        : _submit,
                 child: const Text(AppStringsUz.finishSaleButton),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _QuickDebtCustomerDialog extends ConsumerStatefulWidget {
+  const _QuickDebtCustomerDialog();
+
+  @override
+  ConsumerState<_QuickDebtCustomerDialog> createState() =>
+      _QuickDebtCustomerDialogState();
+}
+
+class _QuickDebtCustomerDialogState
+    extends ConsumerState<_QuickDebtCustomerDialog> {
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Mijoz ismini kiriting');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final created = await ref
+          .read(financeApiProvider)
+          .createDebtCustomer(fullName: name, phone: _phoneCtrl.text);
+      if (mounted) Navigator.of(context).pop(created);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _saving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Yangi nasiya mijozi'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Ism-familiya *'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _phoneCtrl,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(labelText: 'Telefon (ixtiyoriy)'),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: const TextStyle(color: AppColors.crimson)),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text(AppStringsUz.cancel),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: const Text(AppStringsUz.save),
+        ),
+      ],
     );
   }
 }

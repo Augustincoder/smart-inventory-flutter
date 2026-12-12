@@ -2,8 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../finance/presentation/cash_and_expenses_screen.dart';
+import '../../finance/presentation/debt_ledger_screen.dart';
 import '../../inventory/presentation/standalone_stock_receipt_screen.dart';
 import '../../inventory/presentation/stocktaking_screen.dart';
+import '../../inventory/presentation/supplier_debts_and_expiry_screen.dart';
 import '../../pos/presentation/pos_screen.dart';
 import '../../products/presentation/product_catalog_screen.dart';
 import '../../products/presentation/product_form_screen.dart';
@@ -86,6 +89,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 ),
           ),
           GoRoute(
+            path: '/debts',
+            builder: (context, state) => const DebtLedgerScreen(),
+          ),
+          GoRoute(
             path: '/sales/write-off',
             builder: (context, state) => const WriteOffScreen(),
           ),
@@ -124,6 +131,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder:
                 (context, state) => StocktakingScreen(
                   initialProductId: state.uri.queryParameters['productId'],
+                ),
+          ),
+          GoRoute(
+            path: '/owner/inventory/alerts',
+            builder:
+                (context, state) => SupplierDebtsAndExpiryScreen(
+                  initialTab:
+                      int.tryParse(state.uri.queryParameters['tab'] ?? '0') ??
+                      0,
+                ),
+          ),
+          GoRoute(
+            path: '/owner/finance',
+            builder:
+                (context, state) => CashAndExpensesScreen(
+                  initialTab:
+                      int.tryParse(state.uri.queryParameters['tab'] ?? '0') ??
+                      0,
                 ),
           ),
           GoRoute(

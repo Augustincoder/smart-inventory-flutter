@@ -316,6 +316,15 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                   ),
                   const Spacer(),
                   OutlinedButton.icon(
+                    onPressed: () => context.go('/debts'),
+                    icon: const Icon(
+                      Icons.menu_book_outlined,
+                      size: 18,
+                    ),
+                    label: const Text('Nasiya'),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
                     onPressed: () => context.go('/sales/write-off'),
                     icon: const Icon(
                       Icons.remove_shopping_cart_outlined,

@@ -23,6 +23,8 @@ class ReceiptLineDraft {
     required this.inputMode,
     required this.inputQty,
     required this.inputCost,
+    this.expiryDate,
+    this.newSellingPrice,
   });
 
   final String productId;
@@ -34,6 +36,8 @@ class ReceiptLineDraft {
   final ReceiptInputMode inputMode;
   final Decimal inputQty;
   final Decimal inputCost;
+  final DateTime? expiryDate;
+  final Decimal? newSellingPrice;
 
   Decimal get effectivePackageQty {
     final override = packageQtyOverride;
@@ -62,6 +66,12 @@ class ReceiptLineDraft {
   }
 
   Map<String, dynamic> toSyncPayloadJson() {
+    String? formattedExpiry;
+    if (expiryDate != null) {
+      final d = expiryDate!;
+      formattedExpiry =
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    }
     return <String, dynamic>{
       'product_id': productId,
       'input_mode': inputMode.value,
@@ -69,6 +79,9 @@ class ReceiptLineDraft {
       'input_cost': DecimalUtils.toApiMoneyString(inputCost),
       if (inputMode == ReceiptInputMode.package && packageQtyOverride != null)
         'package_qty_override': DecimalUtils.toApiQtyString(packageQtyOverride!),
+      'expiry_date': ?formattedExpiry,
+      if (newSellingPrice != null && newSellingPrice! > Decimal.zero)
+        'new_selling_price': DecimalUtils.toApiMoneyString(newSellingPrice!),
     };
   }
 }

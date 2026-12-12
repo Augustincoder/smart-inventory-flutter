@@ -324,6 +324,8 @@ class PosController extends Notifier<PosState> {
     required PaymentType paymentType,
     String? note,
     Decimal? cashReceived,
+    Decimal? discountAmount,
+    String? debtCustomerId,
   }) async {
     if (state.items.isEmpty) {
       throw StateError('Cannot complete sale with an empty cart');
@@ -339,7 +341,15 @@ class PosController extends Notifier<PosState> {
           cleanedNote == null || cleanedNote.isEmpty ? null : cleanedNote;
 
       final currentItems = List<CartItem>.from(state.items);
-      final totalAmount = state.totalAmount;
+      final subtotal = state.totalAmount;
+      final cleanDiscount =
+          discountAmount == null || discountAmount <= Decimal.zero
+              ? Decimal.zero
+              : DecimalUtils.roundMoney(discountAmount);
+      final totalAmount =
+          subtotal > cleanDiscount
+              ? DecimalUtils.roundMoney(subtotal - cleanDiscount)
+              : Decimal.zero;
       final negativeWarnings = state.negativeStockProductNames;
       final roundedCash =
           cashReceived == null ? null : DecimalUtils.roundMoney(cashReceived);
@@ -350,6 +360,10 @@ class PosController extends Notifier<PosState> {
 
       final payload = <String, dynamic>{
         'payment_type': paymentType.value,
+        if (cleanDiscount > Decimal.zero)
+          'discount_amount': DecimalUtils.toApiMoneyString(cleanDiscount),
+        if (paymentType == PaymentType.debt && debtCustomerId != null)
+          'debt_customer_id': debtCustomerId,
         'note': finalNote,
         'items': currentItems
             .map((i) => i.toSyncPayloadJson())

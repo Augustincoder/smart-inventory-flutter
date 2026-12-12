@@ -24,6 +24,8 @@ Future<ReceiptLineDraft?> showReceiptLineSheet(
   Decimal? initialPackageQtyOverride,
   Decimal? sellingPrice,
   Decimal? currentStock,
+  DateTime? initialExpiryDate,
+  Decimal? initialNewSellingPrice,
 }) {
   return showModalBottomSheet<ReceiptLineDraft>(
     context: context,
@@ -42,6 +44,8 @@ Future<ReceiptLineDraft?> showReceiptLineSheet(
           initialPackageQtyOverride: initialPackageQtyOverride,
           sellingPrice: sellingPrice,
           currentStock: currentStock,
+          initialExpiryDate: initialExpiryDate,
+          initialNewSellingPrice: initialNewSellingPrice,
         ),
   );
 }
@@ -60,6 +64,8 @@ class _ReceiptLineSheet extends StatefulWidget {
     this.initialPackageQtyOverride,
     this.sellingPrice,
     this.currentStock,
+    this.initialExpiryDate,
+    this.initialNewSellingPrice,
   });
 
   final String productId;
@@ -74,6 +80,8 @@ class _ReceiptLineSheet extends StatefulWidget {
   final Decimal? initialPackageQtyOverride;
   final Decimal? sellingPrice;
   final Decimal? currentStock;
+  final DateTime? initialExpiryDate;
+  final Decimal? initialNewSellingPrice;
 
   @override
   State<_ReceiptLineSheet> createState() => _ReceiptLineSheetState();
@@ -85,6 +93,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
   late final TextEditingController _qtyController;
   late final TextEditingController _packQtyController;
   late final TextEditingController _costController;
+  late final TextEditingController _newSellingPriceController;
+  DateTime? _expiryDate;
+  bool _updateSellingPrice = false;
   String? _errorText;
 
   String get _unitLabel => switch (widget.unitType) {
@@ -130,6 +141,15 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
     _costController = TextEditingController(
       text: initCost == Decimal.zero ? '' : DecimalUtils.toInputMoneyString(initCost),
     );
+    _expiryDate = widget.initialExpiryDate;
+    _updateSellingPrice = widget.initialNewSellingPrice != null;
+    _newSellingPriceController = TextEditingController(
+      text: widget.initialNewSellingPrice != null
+          ? DecimalUtils.toInputMoneyString(widget.initialNewSellingPrice!)
+          : (widget.sellingPrice != null
+              ? DecimalUtils.toInputMoneyString(widget.sellingPrice!)
+              : ''),
+    );
   }
 
   Decimal _resolveInitialCost() {
@@ -148,6 +168,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
     _qtyController.dispose();
     _packQtyController.dispose();
     _costController.dispose();
+    _newSellingPriceController.dispose();
     super.dispose();
   }
 
@@ -304,6 +325,16 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
     final submitCost =
         _mode == ReceiptInputMode.package ? costs.perPackage : costs.perUnit;
 
+    Decimal? newSell;
+    if (_updateSellingPrice) {
+      newSell = DecimalUtils.tryParse(_newSellingPriceController.text);
+      if (newSell == null || newSell <= Decimal.zero) {
+        setState(() => _errorText = 'Yangi sotuv narxini kiriting');
+        return;
+      }
+      newSell = DecimalUtils.roundMoney(newSell);
+    }
+
     Navigator.of(context).pop(
       ReceiptLineDraft(
         productId: widget.productId,
@@ -316,6 +347,8 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         inputMode: _mode,
         inputQty: DecimalUtils.roundQty(qty),
         inputCost: DecimalUtils.roundMoney(submitCost),
+        expiryDate: _expiryDate,
+        newSellingPrice: newSell,
       ),
     );
   }
@@ -705,6 +738,102 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                 tone: AppAlertTone.warning,
               ),
             ],
+            if (costs != null &&
+                widget.defaultUnitCost > Decimal.zero &&
+                costs.perUnit > widget.defaultUnitCost) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Builder(
+                builder: (context) {
+                  final diff = costs.perUnit - widget.defaultUnitCost;
+                  final pct = DecimalUtils.divideAndRound(
+                    diff * Decimal.fromInt(100),
+                    widget.defaultUnitCost,
+                    0,
+                  );
+                  return AppAlertBanner(
+                    message:
+                        'Tannarx oshdi (+${pct.toStringAsFixed(0)}%): '
+                        '${DecimalUtils.formatUzs(widget.defaultUnitCost)} → '
+                        '${DecimalUtils.formatUzs(costs.perUnit)}',
+                    tone: AppAlertTone.warning,
+                  );
+                },
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text(
+                'Sotuv narxini ham yangilash',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              value: _updateSellingPrice,
+              onChanged: (v) {
+                setState(() {
+                  _updateSellingPrice = v;
+                  if (v &&
+                      costs != null &&
+                      widget.sellingPrice != null &&
+                      costs.perUnit > widget.defaultUnitCost &&
+                      widget.defaultUnitCost > Decimal.zero) {
+                    final delta = costs.perUnit - widget.defaultUnitCost;
+                    final suggested = DecimalUtils.roundMoney(
+                      widget.sellingPrice! + delta,
+                    );
+                    _newSellingPriceController.text =
+                        DecimalUtils.toInputMoneyString(suggested);
+                  }
+                });
+              },
+            ),
+            if (_updateSellingPrice) ...[
+              const SizedBox(height: 6),
+              TextField(
+                controller: _newSellingPriceController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
+                decoration: const InputDecoration(
+                  labelText: 'Yangi sotuv narxi (so\'m)',
+                  isDense: true,
+                ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final now = DateTime.now();
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _expiryDate ?? now.add(const Duration(days: 30)),
+                        firstDate: now.subtract(const Duration(days: 365)),
+                        lastDate: now.add(const Duration(days: 3650)),
+                      );
+                      if (picked != null && mounted) {
+                        setState(() => _expiryDate = picked);
+                      }
+                    },
+                    icon: const Icon(Icons.event_outlined, size: 18),
+                    label: Text(
+                      _expiryDate == null
+                          ? 'Yaroqlilik muddati (srok)'
+                          : 'Srok: ${_expiryDate!.year}-${_expiryDate!.month.toString().padLeft(2, '0')}-${_expiryDate!.day.toString().padLeft(2, '0')}',
+                    ),
+                  ),
+                ),
+                if (_expiryDate != null)
+                  IconButton(
+                    icon: const Icon(Icons.clear, size: 18),
+                    tooltip: 'Srokni tozalash',
+                    onPressed: () => setState(() => _expiryDate = null),
+                  ),
+              ],
+            ),
             if (_errorText != null) ...[
               const SizedBox(height: 10),
               AppAlertBanner(

@@ -62,6 +62,8 @@ class InventoryController {
   Future<ReceiptSubmitResult> submitOfflineReceipt({
     required List<ReceiptLineDraft> lines,
     String? supplierNote,
+    String paymentStatus = 'paid',
+    Decimal? paidAmount,
   }) async {
     _requireOwner();
 
@@ -97,6 +99,9 @@ class InventoryController {
 
     final payload = <String, dynamic>{
       'supplier_note': finalNote,
+      'payment_status': paymentStatus,
+      if (paymentStatus == 'partial' && paidAmount != null)
+        'paid_amount': DecimalUtils.toApiMoneyString(paidAmount),
       'items': lines.map((l) => l.toSyncPayloadJson()).toList(growable: false),
     };
 

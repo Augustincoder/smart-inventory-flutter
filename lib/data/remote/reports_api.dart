@@ -40,6 +40,7 @@ class ShoppingListItemDto {
     this.packageEstimatedCost,
     Decimal? expectedProfit,
     this.stockoutDays = 0,
+    this.withinBudget = true,
   }) : sellingPrice = sellingPrice ?? Decimal.zero,
        expectedProfit = expectedProfit ?? Decimal.zero;
 
@@ -66,6 +67,7 @@ class ShoppingListItemDto {
   final Decimal? packageEstimatedCost;
   final Decimal expectedProfit;
   final int stockoutDays;
+  final bool withinBudget;
 
   factory ShoppingListItemDto.fromJson(Map<String, dynamic> json) {
     return ShoppingListItemDto(
@@ -98,6 +100,7 @@ class ShoppingListItemDto {
               : _parseDec(json['package_estimated_cost']),
       expectedProfit: _parseDec(json['expected_profit']),
       stockoutDays: (json['stockout_days'] as num?)?.toInt() ?? 0,
+      withinBudget: json['within_budget'] as bool? ?? true,
     );
   }
 
@@ -132,6 +135,7 @@ class ShoppingListItemDto {
               : DecimalUtils.toApiMoneyString(packageEstimatedCost!),
       'expected_profit': DecimalUtils.toApiMoneyString(expectedProfit),
       'stockout_days': stockoutDays,
+      'within_budget': withinBudget,
     };
   }
 }
@@ -443,6 +447,11 @@ class SummaryReportResponseDto {
     this.deadStockProducts = const <DeadStockItemDto>[],
     this.deadStockCount = 0,
     Decimal? deadStockTotalValue,
+    Decimal? totalExpenses,
+    Decimal? trueNetProfit,
+    Decimal? totalReceivableDebt,
+    Decimal? totalSupplierDebt,
+    this.expiringSoonCount = 0,
     this.insights = const <BusinessInsightDto>[],
   }) : averageBasket = averageBasket ?? Decimal.zero,
        grossMarginPct = grossMarginPct ?? Decimal.zero,
@@ -451,7 +460,11 @@ class SummaryReportResponseDto {
        netProfit = netProfit ?? grossProfit,
        previousRevenue = previousRevenue ?? Decimal.zero,
        previousProfit = previousProfit ?? Decimal.zero,
-       deadStockTotalValue = deadStockTotalValue ?? Decimal.zero;
+       deadStockTotalValue = deadStockTotalValue ?? Decimal.zero,
+       totalExpenses = totalExpenses ?? Decimal.zero,
+       trueNetProfit = trueNetProfit ?? (netProfit ?? grossProfit),
+       totalReceivableDebt = totalReceivableDebt ?? Decimal.zero,
+       totalSupplierDebt = totalSupplierDebt ?? Decimal.zero;
 
   final DateTime dateFrom;
   final DateTime dateTo;
@@ -479,6 +492,11 @@ class SummaryReportResponseDto {
   final List<DeadStockItemDto> deadStockProducts;
   final int deadStockCount;
   final Decimal deadStockTotalValue;
+  final Decimal totalExpenses;
+  final Decimal trueNetProfit;
+  final Decimal totalReceivableDebt;
+  final Decimal totalSupplierDebt;
+  final int expiringSoonCount;
   final List<BusinessInsightDto> insights;
 
   factory SummaryReportResponseDto.fromJson(Map<String, dynamic> json) {
@@ -556,6 +574,16 @@ class SummaryReportResponseDto {
           .toList(growable: false),
       deadStockCount: (json['dead_stock_count'] as num?)?.toInt() ?? 0,
       deadStockTotalValue: _parseDec(json['dead_stock_total_value']),
+      totalExpenses: _parseDec(json['total_expenses']),
+      trueNetProfit:
+          json['true_net_profit'] == null
+              ? (json['net_profit'] == null
+                  ? grossProfit
+                  : _parseDec(json['net_profit']))
+              : _parseDec(json['true_net_profit']),
+      totalReceivableDebt: _parseDec(json['total_receivable_debt']),
+      totalSupplierDebt: _parseDec(json['total_supplier_debt']),
+      expiringSoonCount: (json['expiring_soon_count'] as num?)?.toInt() ?? 0,
       insights: rawInsights
           .map((e) => BusinessInsightDto.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
@@ -571,6 +599,7 @@ class ReportsApi {
   Future<ShoppingListResponseDto> getShoppingList({
     int coverageDays = 7,
     int lookbackDays = 14,
+    Decimal? maxBudget,
   }) async {
     try {
       final response = await _dio.get<Map<String, dynamic>>(
@@ -578,6 +607,8 @@ class ReportsApi {
         queryParameters: <String, dynamic>{
           'coverage_days': coverageDays,
           'lookback_days': lookbackDays,
+          if (maxBudget != null && maxBudget > Decimal.zero)
+            'max_budget': DecimalUtils.toApiMoneyString(maxBudget),
         },
       );
       return ShoppingListResponseDto.fromJson(response.data!);

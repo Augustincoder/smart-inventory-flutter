@@ -15,6 +15,7 @@ class ShoppingListState {
     this.isLoading = false,
     this.fromCache = false,
     this.coverageDays = 7,
+    this.maxBudget,
     this.errorMessage,
     this.response,
     this.pickedItems = const <String, ReceiptLineDraft>{},
@@ -23,6 +24,7 @@ class ShoppingListState {
   final bool isLoading;
   final bool fromCache;
   final int coverageDays;
+  final Decimal? maxBudget;
   final String? errorMessage;
   final ShoppingListResponseDto? response;
   final Map<String, ReceiptLineDraft> pickedItems;
@@ -41,6 +43,8 @@ class ShoppingListState {
     bool? isLoading,
     bool? fromCache,
     int? coverageDays,
+    Decimal? maxBudget,
+    bool clearMaxBudget = false,
     String? errorMessage,
     bool clearError = false,
     ShoppingListResponseDto? response,
@@ -50,6 +54,7 @@ class ShoppingListState {
       isLoading: isLoading ?? this.isLoading,
       fromCache: fromCache ?? this.fromCache,
       coverageDays: coverageDays ?? this.coverageDays,
+      maxBudget: clearMaxBudget ? null : (maxBudget ?? this.maxBudget),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       response: response ?? this.response,
       pickedItems: pickedItems ?? this.pickedItems,
@@ -68,11 +73,20 @@ class ShoppingListController extends Notifier<ShoppingListState> {
   @override
   ShoppingListState build() => const ShoppingListState();
 
-  Future<void> load({int? coverageDays, int lookbackDays = 14}) async {
+  Future<void> load({
+    int? coverageDays,
+    int lookbackDays = 14,
+    Decimal? maxBudget,
+    bool clearMaxBudget = false,
+  }) async {
     final targetDays = coverageDays ?? state.coverageDays;
+    final targetBudget =
+        clearMaxBudget ? null : (maxBudget ?? state.maxBudget);
     state = state.copyWith(
       isLoading: true,
       coverageDays: targetDays,
+      maxBudget: targetBudget,
+      clearMaxBudget: clearMaxBudget,
       clearError: true,
     );
 
@@ -84,6 +98,7 @@ class ShoppingListController extends Notifier<ShoppingListState> {
       final resp = await reportsApi.getShoppingList(
         coverageDays: targetDays,
         lookbackDays: lookbackDays,
+        maxBudget: targetBudget,
       );
       await db.syncDao.setMeta(cacheKey, jsonEncode(resp.toJson()));
       if (targetDays == 7) {
@@ -93,6 +108,8 @@ class ShoppingListController extends Notifier<ShoppingListState> {
         isLoading: false,
         fromCache: false,
         coverageDays: targetDays,
+        maxBudget: targetBudget,
+        clearMaxBudget: clearMaxBudget,
         response: resp,
         clearError: true,
       );

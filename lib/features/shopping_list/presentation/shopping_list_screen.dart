@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/remote/reports_api.dart';
@@ -26,6 +27,7 @@ class ShoppingListScreen extends ConsumerStatefulWidget {
 
 class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
   final _searchController = TextEditingController();
+  final _budgetController = TextEditingController();
   String _query = '';
   _ShoppingFilter _filter = _ShoppingFilter.all;
   String? _selectedCategory;
@@ -44,6 +46,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _budgetController.dispose();
     super.dispose();
   }
 
@@ -319,6 +322,106 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
             ),
           ),
           Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _budgetController,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: false,
+                          ),
+                          inputFormatters: [
+                            DecimalTextInputFormatter(decimalRange: 0),
+                          ],
+                          decoration: const InputDecoration(
+                            labelText: "Cho'ntak byudjeti (so'm)",
+                            hintText: 'Masalan: 2000000',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: () {
+                          final parsed = DecimalUtils.tryParse(
+                            _budgetController.text,
+                          );
+                          if (parsed != null && parsed > Decimal.zero) {
+                            unawaited(
+                              ref
+                                  .read(shoppingListControllerProvider.notifier)
+                                  .load(
+                                    coverageDays: state.coverageDays,
+                                    maxBudget: parsed,
+                                  ),
+                            );
+                          }
+                        },
+                        child: const Text("Qo'llash"),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final mln in [1, 2, 3, 5])
+                        ActionChip(
+                          label: Text('$mln mln'),
+                          onPressed: () {
+                            final amount = Decimal.fromInt(mln * 1000000);
+                            _budgetController.text = amount.toString();
+                            unawaited(
+                              ref
+                                  .read(shoppingListControllerProvider.notifier)
+                                  .load(
+                                    coverageDays: state.coverageDays,
+                                    maxBudget: amount,
+                                  ),
+                            );
+                          },
+                        ),
+                      if (state.maxBudget != null)
+                        ActionChip(
+                          label: const Text('Tozalash'),
+                          onPressed: () {
+                            _budgetController.clear();
+                            unawaited(
+                              ref
+                                  .read(shoppingListControllerProvider.notifier)
+                                  .load(
+                                    coverageDays: state.coverageDays,
+                                    clearMaxBudget: true,
+                                  ),
+                            );
+                          },
+                        ),
+                      if (state.maxBudget != null)
+                        StatusPill(
+                          label:
+                              "Byudjetga sig'di: ${resp.items.where((e) => e.withinBudget).length} / ${resp.items.length} ta tovar",
+                          tone: StatusTone.brand,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
             child: Column(
               children: [
@@ -526,8 +629,12 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                     ? picked.lineCost
                                     : (item.packageEstimatedCost ??
                                         item.estimatedCost);
+                            final outOfBudget =
+                                state.maxBudget != null && !item.withinBudget;
 
-                            return AppSurfaceCard(
+                            return Opacity(
+                              opacity: outOfBudget ? 0.48 : 1.0,
+                              child: AppSurfaceCard(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 10,
@@ -583,6 +690,13 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                                     item.abcClass == 'A'
                                                         ? StatusTone.brand
                                                         : StatusTone.neutral,
+                                              ),
+                                            ],
+                                            if (outOfBudget) ...[
+                                              const SizedBox(width: 6),
+                                              const StatusPill(
+                                                label: 'Byudjetdan tashqari',
+                                                tone: StatusTone.warning,
                                               ),
                                             ],
                                           ],
@@ -688,6 +802,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                   ),
                                 ],
                               ),
+                            ),
                             );
                           },
                         );

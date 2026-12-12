@@ -51,9 +51,11 @@ class _StandaloneStockReceiptScreenState
     extends ConsumerState<StandaloneStockReceiptScreen> {
   final _supplierController = TextEditingController();
   final _searchController = TextEditingController();
+  final _paidAmountController = TextEditingController();
   final _picker = ImagePicker();
   final List<ReceiptLineDraft> _lines = <ReceiptLineDraft>[];
   String _query = '';
+  String _paymentStatus = 'paid';
   bool _submitting = false;
 
   @override
@@ -82,6 +84,7 @@ class _StandaloneStockReceiptScreenState
   void dispose() {
     _supplierController.dispose();
     _searchController.dispose();
+    _paidAmountController.dispose();
     super.dispose();
   }
 
@@ -139,6 +142,8 @@ class _StandaloneStockReceiptScreenState
       initialPackageQtyOverride: existing.packageQtyOverride,
       sellingPrice: productEntry?.product.sellingPrice,
       currentStock: productEntry?.effectiveStock,
+      initialExpiryDate: existing.expiryDate,
+      initialNewSellingPrice: existing.newSellingPrice,
     );
     if (draft != null && mounted) {
       setState(() => _lines[index] = draft);
@@ -309,6 +314,11 @@ class _StandaloneStockReceiptScreenState
           .submitOfflineReceipt(
             lines: _lines,
             supplierNote: _supplierController.text,
+            paymentStatus: _paymentStatus,
+            paidAmount:
+                _paymentStatus == 'partial'
+                    ? DecimalUtils.tryParse(_paidAmountController.text)
+                    : null,
           );
       if (!mounted) return;
       if (result.status == ReceiptSubmitStatus.syncError) {
@@ -642,48 +652,80 @@ class _StandaloneStockReceiptScreenState
             color: AppColors.surface,
             border: Border(top: BorderSide(color: AppColors.border)),
           ),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${_lines.length} ta satr',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.inkMuted,
-                      ),
-                    ),
-                    Text(
-                      DecimalUtils.formatUzs(_totalCost),
-                      style: AppTypography.tabular(
-                        Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'paid', label: Text('To\'landi')),
+                  ButtonSegment(value: 'unpaid', label: Text('Qarzga')),
+                  ButtonSegment(value: 'partial', label: Text('Qisman')),
+                ],
+                selected: {_paymentStatus},
+                onSelectionChanged: (s) {
+                  setState(() => _paymentStatus = s.first);
+                },
               ),
-              TactilePress(
-                enabled: _lines.isNotEmpty && !_submitting,
-                child: FilledButton(
-                  onPressed:
-                      _lines.isEmpty || _submitting ? null : _saveReceipt,
-                  child:
-                      _submitting
-                          ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                          : const Text(AppStringsUz.save),
+              if (_paymentStatus == 'partial') ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _paidAmountController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
+                  decoration: const InputDecoration(
+                    labelText: 'To\'langan summa (so\'m)',
+                    isDense: true,
+                  ),
                 ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${_lines.length} ta satr',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.inkMuted,
+                          ),
+                        ),
+                        Text(
+                          DecimalUtils.formatUzs(_totalCost),
+                          style: AppTypography.tabular(
+                            Theme.of(context).textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TactilePress(
+                    enabled: _lines.isNotEmpty && !_submitting,
+                    child: FilledButton(
+                      onPressed:
+                          _lines.isEmpty || _submitting ? null : _saveReceipt,
+                      child:
+                          _submitting
+                              ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                              : const Text(AppStringsUz.save),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

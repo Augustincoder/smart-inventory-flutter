@@ -359,9 +359,45 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _QuickActionTile(
+                    icon: Icons.shopping_cart_outlined,
+                    label: 'Xarid rejasi',
+                    onTap: () => context.go('/owner/shopping-list'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _QuickActionTile(
                     icon: Icons.receipt_long_rounded,
                     label: 'Cheklar',
                     onTap: () => context.go('/sales'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _QuickActionTile(
+                    icon: Icons.menu_book_outlined,
+                    label: 'Nasiya',
+                    onTap: () => context.go('/debts'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _QuickActionTile(
+                    icon: Icons.point_of_sale_outlined,
+                    label: 'Kassa',
+                    onTap: () => context.go('/owner/finance'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _QuickActionTile(
+                    icon: Icons.event_busy_outlined,
+                    label: 'Srok/Qarz',
+                    onTap: () => context.go('/owner/inventory/alerts'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -374,6 +410,66 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 ),
               ],
             ),
+            if (_report!.totalReceivableDebt > Decimal.zero ||
+                _report!.totalSupplierDebt > Decimal.zero ||
+                _report!.totalExpenses > Decimal.zero ||
+                _report!.expiringSoonCount > 0) ...[
+              const SizedBox(height: AppSpacing.md),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (_report!.totalReceivableDebt > Decimal.zero)
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.menu_book_outlined,
+                        size: 16,
+                        color: AppColors.amberInk,
+                      ),
+                      label: Text(
+                        'Nasiya: ${DecimalUtils.formatUzs(_report!.totalReceivableDebt)}',
+                      ),
+                      onPressed: () => context.go('/debts'),
+                    ),
+                  if (_report!.totalSupplierDebt > Decimal.zero)
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.local_shipping_outlined,
+                        size: 16,
+                        color: AppColors.crimson,
+                      ),
+                      label: Text(
+                        'Postavshik qarzi: ${DecimalUtils.formatUzs(_report!.totalSupplierDebt)}',
+                      ),
+                      onPressed: () => context.go('/owner/inventory/alerts?tab=1'),
+                    ),
+                  if (_report!.totalExpenses > Decimal.zero)
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.payments_outlined,
+                        size: 16,
+                        color: AppColors.crimson,
+                      ),
+                      label: Text(
+                        'Xarajat: ${DecimalUtils.formatUzs(_report!.totalExpenses)}',
+                      ),
+                      onPressed: () => context.go('/owner/finance?tab=1'),
+                    ),
+                  if (_report!.expiringSoonCount > 0)
+                    ActionChip(
+                      avatar: const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: AppColors.amberInk,
+                      ),
+                      label: Text(
+                        'Muddati yaqin: ${_report!.expiringSoonCount} ta',
+                      ),
+                      onPressed: () => context.go('/owner/inventory/alerts?tab=0'),
+                    ),
+                ],
+              ),
+            ],
             productsAsync.when(
               data: (allProducts) {
                 if (allProducts.isEmpty) return const SizedBox.shrink();
@@ -927,7 +1023,9 @@ class _ExecutiveFinancialCard extends StatelessWidget {
               ),
             ],
           ),
-          if (report.averageBasket > Decimal.zero || hasDeductions) ...[
+          if (report.averageBasket > Decimal.zero ||
+              hasDeductions ||
+              report.totalExpenses > Decimal.zero) ...[
             const SizedBox(height: 10),
             Text(
               [
@@ -937,8 +1035,11 @@ class _ExecutiveFinancialCard extends StatelessWidget {
                   'Vozvrat: ${DecimalUtils.formatUzs(report.returnsTotal)}',
                 if (report.writeOffsCost > Decimal.zero)
                   'Spisaniya: -${DecimalUtils.formatUzs(report.writeOffsCost)}',
-                if (report.writeOffsCost > Decimal.zero)
-                  'Sof qoldiq: ${DecimalUtils.formatUzs(report.netProfit)}',
+                if (report.totalExpenses > Decimal.zero)
+                  'Xarajatlar: -${DecimalUtils.formatUzs(report.totalExpenses)}',
+                if (report.totalExpenses > Decimal.zero ||
+                    report.writeOffsCost > Decimal.zero)
+                  'Haqiqiy sof foyda: ${DecimalUtils.formatUzs(report.trueNetProfit)}',
               ].join(' • '),
               style: AppTypography.tabular(
                 const TextStyle(
