@@ -438,10 +438,15 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                   ),
                                 ),
                               ),
-                              if (packBreakdown != null) ...[
+                              if (p.packageQty > Decimal.one ||
+                                  packBreakdown != null) ...[
                                 const SizedBox(height: 2),
                                 Text(
-                                  packBreakdown,
+                                  [
+                                    if (p.packageQty > Decimal.one)
+                                      '1 ${p.packageName?.trim().isNotEmpty == true ? p.packageName!.trim() : 'qadoq'} = ${DecimalUtils.formatQty(p.packageQty, unitType: p.unitType)}',
+                                    ?packBreakdown,
+                                  ].join(' • '),
                                   style: AppTypography.tabular(
                                     const TextStyle(
                                       fontSize: 11.5,

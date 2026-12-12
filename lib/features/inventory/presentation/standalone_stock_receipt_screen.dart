@@ -17,6 +17,7 @@ import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../../data/remote/catalog_api.dart';
 import '../../../sync/sync_engine.dart';
+import '../../products/domain/unit_presets.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import '../domain/receipt_models.dart';
 import 'inventory_controller.dart';
@@ -712,6 +713,7 @@ class _QuickCreateProductSheetState
   final _packQtyController = TextEditingController(text: '1');
   final _sellingPriceController = TextEditingController();
   String _unitType = 'pcs';
+  String? _selectedPackName;
   bool _saving = false;
   String? _errorText;
 
@@ -749,6 +751,7 @@ class _QuickCreateProductSheetState
     });
 
     try {
+      final spec = UnitSpec.forType(_unitType);
       final created = await ref
           .read(catalogApiProvider)
           .createProduct(
@@ -757,7 +760,10 @@ class _QuickCreateProductSheetState
               shortCode: '',
               name: _nameController.text,
               unitType: _unitType,
-              packageName: packQty > Decimal.one ? 'qadoq' : '',
+              packageName:
+                  packQty > Decimal.one
+                      ? (_selectedPackName ?? spec.defaultPackageName)
+                      : '',
               packageQty: packQty > Decimal.zero ? packQty : Decimal.one,
               costPrice: Decimal.zero,
               sellingPrice: sellingPrice,
@@ -800,6 +806,7 @@ class _QuickCreateProductSheetState
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final spec = UnitSpec.forType(_unitType);
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
       child: SingleChildScrollView(
@@ -841,8 +848,39 @@ class _QuickCreateProductSheetState
                   ButtonSegment<String>(value: 'l', label: Text('Litr')),
                 ],
                 selected: <String>{_unitType},
-                onSelectionChanged:
-                    (sel) => setState(() => _unitType = sel.first),
+                onSelectionChanged: (sel) {
+                  setState(() {
+                    _unitType = sel.first;
+                    _selectedPackName = null;
+                    _packQtyController.text = '1';
+                  });
+                },
+              ),
+              const SizedBox(height: 6),
+              Text(
+                spec.descriptionUz,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.inkSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: spec.presets.take(4).map((preset) {
+                  return ActionChip(
+                    label: Text(preset.chipLabel(spec.shortLabel)),
+                    onPressed: () {
+                      setState(() {
+                        _selectedPackName = preset.name;
+                        _packQtyController.text = DecimalUtils.formatQty(
+                          preset.qty,
+                        );
+                      });
+                    },
+                  );
+                }).toList(growable: false),
               ),
               const SizedBox(height: 10),
               Row(
@@ -856,8 +894,8 @@ class _QuickCreateProductSheetState
                       inputFormatters: [
                         DecimalTextInputFormatter(decimalRange: 3),
                       ],
-                      decoration: const InputDecoration(
-                        labelText: '1 qadoq soni',
+                      decoration: InputDecoration(
+                        labelText: spec.qtyInsideLabel(_selectedPackName),
                       ),
                     ),
                   ),
@@ -871,8 +909,8 @@ class _QuickCreateProductSheetState
                       inputFormatters: [
                         DecimalTextInputFormatter(decimalRange: 2),
                       ],
-                      decoration: const InputDecoration(
-                        labelText: 'Sotuv narxi *',
+                      decoration: InputDecoration(
+                        labelText: '1 ${spec.shortLabel} sotuv narxi *',
                       ),
                       validator:
                           (v) =>
