@@ -15,7 +15,7 @@ import '../../inventory/presentation/inventory_controller.dart';
 import '../../inventory/presentation/receipt_line_sheet.dart';
 import 'shopping_list_controller.dart';
 
-enum _ShoppingFilter { all, remaining, picked }
+enum _ShoppingFilter { all, urgent, remaining, picked }
 
 class ShoppingListScreen extends ConsumerStatefulWidget {
   const ShoppingListScreen({super.key});
@@ -28,6 +28,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
   final _searchController = TextEditingController();
   String _query = '';
   _ShoppingFilter _filter = _ShoppingFilter.all;
+  String? _selectedCategory;
 
   @override
   void initState() {
@@ -57,6 +58,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
       packageName: item.packageName,
       packageQty: item.packageQty,
       defaultUnitCost: item.costPrice,
+      sellingPrice: item.sellingPrice > Decimal.zero ? item.sellingPrice : null,
       initialMode: hasPkg ? ReceiptInputMode.package : ReceiptInputMode.unit,
       initialQty:
           hasPkg
@@ -69,6 +71,17 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     }
   }
 
+  String _itemRecommendationText(ShoppingListItemDto item) {
+    if (item.recommendedPackages != null && item.packageQty > Decimal.one) {
+      return '${item.recommendedPackages} ${item.packageName ?? 'qadoq'} '
+          '(${DecimalUtils.formatQty(item.recommendedQty, unitType: item.unitType)})';
+    }
+    return DecimalUtils.formatQty(
+      item.recommendedQty,
+      unitType: item.unitType,
+    );
+  }
+
   Future<void> _copyShoppingList(
     ShoppingListResponseDto resp,
     Map<String, ReceiptLineDraft> pickedItems,
@@ -79,20 +92,42 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     final targets = remaining.isNotEmpty ? remaining : resp.items;
     if (targets.isEmpty) return;
 
-    final buf = StringBuffer()..writeln('Bozorlik ro\'yxati:');
-    for (var i = 0; i < targets.length; i++) {
-      final item = targets[i];
-      final recText =
-          item.recommendedPackages != null && item.packageQty > Decimal.one
-              ? '${item.recommendedPackages} ${item.packageName ?? 'qadoq'} (${DecimalUtils.formatQty(item.recommendedQty, unitType: item.unitType)})'
-              : DecimalUtils.formatQty(
-                item.recommendedQty,
-                unitType: item.unitType,
-              );
-      buf.writeln('${i + 1}. ${item.name} — $recText');
+    final urgent = targets
+        .where((i) => i.urgency == 'critical' || i.urgency == 'high')
+        .toList(growable: false);
+    final normal = targets
+        .where((i) => i.urgency != 'critical' && i.urgency != 'high')
+        .toList(growable: false);
+
+    final buf =
+        StringBuffer()
+          ..writeln('Bozorlik ro\'yxati (${resp.coverageDays} kunlik):');
+
+    if (urgent.isNotEmpty) {
+      buf.writeln('');
+      buf.writeln('SHOSHILINCH:');
+      for (var i = 0; i < urgent.length; i++) {
+        final item = urgent[i];
+        buf.writeln(
+          '${i + 1}. ${item.name} — ${_itemRecommendationText(item)}',
+        );
+      }
     }
+
+    if (normal.isNotEmpty) {
+      buf.writeln('');
+      if (urgent.isNotEmpty) buf.writeln('QOLGANLAR:');
+      for (var i = 0; i < normal.length; i++) {
+        final item = normal[i];
+        buf.writeln(
+          '${i + 1}. ${item.name} — ${_itemRecommendationText(item)}',
+        );
+      }
+    }
+
+    buf.writeln('');
     buf.writeln(
-      'Taxminiy summa: ${DecimalUtils.formatUzs(resp.totalEstimatedBudget)}',
+      'Taxminiy byudjet: ${DecimalUtils.formatUzs(resp.totalPackageBudget)}',
     );
 
     await Clipboard.setData(ClipboardData(text: buf.toString().trimRight()));
@@ -137,6 +172,18 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     final state = ref.watch(shoppingListControllerProvider);
     final resp = state.response;
 
+    final categories = <String>{
+      for (final item in resp?.items ?? const <ShoppingListItemDto>[])
+        if (item.categoryName != null && item.categoryName!.trim().isNotEmpty)
+          item.categoryName!.trim(),
+    }.toList(growable: false)..sort();
+
+    final urgentItemsCount =
+        resp?.items
+            .where((i) => i.urgency == 'critical' || i.urgency == 'high')
+            .length ??
+        0;
+
     return Column(
       children: [
         if (state.fromCache)
@@ -148,37 +195,31 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               icon: Icons.offline_pin_outlined,
             ),
           ),
-        if (resp != null && resp.items.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            child: Row(
-              children: [
-                Text(
-                  '${state.pickedCount} / ${resp.items.length} ta olindi',
-                  style: AppTypography.tabular(
-                    const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.inkSecondary,
-                    ),
-                  ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment<int>(value: 3, label: Text('3 kun')),
+                    ButtonSegment<int>(value: 7, label: Text('7 kun')),
+                    ButtonSegment<int>(value: 14, label: Text('14 kun')),
+                  ],
+                  selected: <int>{state.coverageDays},
+                  onSelectionChanged: (sel) {
+                    unawaited(
+                      ref
+                          .read(shoppingListControllerProvider.notifier)
+                          .load(coverageDays: sel.first),
+                    );
+                  },
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    child: LinearProgressIndicator(
-                      value: state.pickedCount / resp.items.length,
-                      minHeight: 6,
-                      backgroundColor: AppColors.border,
-                      color: AppColors.emerald,
-                    ),
-                  ),
-                ),
+              ),
+              if (resp != null && resp.items.isNotEmpty) ...[
                 const SizedBox(width: 8),
-                IconButton(
+                IconButton.outlined(
                   tooltip: 'Telegram uchun nusxalash',
-                  visualDensity: VisualDensity.compact,
                   onPressed:
                       () => unawaited(
                         _copyShoppingList(resp, state.pickedItems),
@@ -186,10 +227,99 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                   icon: const Icon(Icons.copy_rounded, size: 19),
                 ),
               ],
+            ],
+          ),
+        ),
+        if (resp != null && resp.items.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.inkPrimary,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Qadoqlab olish byudjeti',
+                              style: TextStyle(
+                                color: Color(0xFF94A3B8),
+                                fontSize: 11.5,
+                              ),
+                            ),
+                            Text(
+                              DecimalUtils.formatUzs(resp.totalPackageBudget),
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (resp.totalExpectedProfit > Decimal.zero)
+                        StatusPill(
+                          label:
+                              '+${DecimalUtils.formatUzs(resp.totalExpectedProfit)} foyda',
+                          tone: StatusTone.success,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Text(
+                        '${state.pickedCount} / ${resp.items.length} ta olindi',
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFCBD5E1),
+                          ),
+                        ),
+                      ),
+                      if (urgentItemsCount > 0) ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          '• $urgentItemsCount shoshilinch (${DecimalUtils.formatUzs(resp.urgentEstimatedBudget)})',
+                          style: AppTypography.tabular(
+                            const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFFCA5A5),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    child: LinearProgressIndicator(
+                      value: state.pickedCount / resp.items.length,
+                      minHeight: 5,
+                      backgroundColor: const Color(0xFF334155),
+                      color: AppColors.emerald,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
             child: Column(
               children: [
                 TextField(
@@ -223,6 +353,17 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                             (_) =>
                                 setState(() => _filter = _ShoppingFilter.all),
                       ),
+                      if (urgentItemsCount > 0) ...[
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text('Shoshilinch ($urgentItemsCount)'),
+                          selected: _filter == _ShoppingFilter.urgent,
+                          onSelected:
+                              (_) => setState(
+                                () => _filter = _ShoppingFilter.urgent,
+                              ),
+                        ),
+                      ],
                       const SizedBox(width: 8),
                       ChoiceChip(
                         label: Text(
@@ -243,6 +384,20 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                               () => _filter = _ShoppingFilter.picked,
                             ),
                       ),
+                      if (categories.length > 1)
+                        ...categories.map(
+                          (cat) => Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: FilterChip(
+                              label: Text(cat),
+                              selected: _selectedCategory == cat,
+                              onSelected:
+                                  (sel) => setState(
+                                    () => _selectedCategory = sel ? cat : null,
+                                  ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -253,7 +408,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         Expanded(
           child: RefreshIndicator(
             onRefresh:
-                () => ref.read(shoppingListControllerProvider.notifier).load(),
+                () => ref
+                    .read(shoppingListControllerProvider.notifier)
+                    .load(coverageDays: state.coverageDays),
             child:
                 state.isLoading && resp == null
                     ? ListView(
@@ -274,12 +431,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                           message:
                               state.errorMessage ?? AppStringsUz.bozorlikEmpty,
                           onRetry:
-                              () =>
-                                  ref
-                                      .read(
-                                        shoppingListControllerProvider.notifier,
-                                      )
-                                      .load(),
+                              () => ref
+                                  .read(shoppingListControllerProvider.notifier)
+                                  .load(coverageDays: state.coverageDays),
                         ),
                       ],
                     )
@@ -300,10 +454,19 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                         final visible = resp.items.where((item) {
                           final isPicked =
                               state.pickedItems.containsKey(item.productId);
+                          if (_filter == _ShoppingFilter.urgent &&
+                              item.urgency != 'critical' &&
+                              item.urgency != 'high') {
+                            return false;
+                          }
                           if (_filter == _ShoppingFilter.remaining && isPicked) {
                             return false;
                           }
                           if (_filter == _ShoppingFilter.picked && !isPicked) {
+                            return false;
+                          }
+                          if (_selectedCategory != null &&
+                              item.categoryName != _selectedCategory) {
                             return false;
                           }
                           if (q.isNotEmpty &&
@@ -339,6 +502,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                                   setState(() {
                                     _query = '';
                                     _filter = _ShoppingFilter.all;
+                                    _selectedCategory = null;
                                   });
                                 },
                               ),
@@ -352,102 +516,181 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                           separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final item = visible[index];
-                        final picked = state.pickedItems[item.productId];
-                        final isPicked = picked != null;
+                            final picked = state.pickedItems[item.productId];
+                            final isPicked = picked != null;
+                            final recText = _itemRecommendationText(item);
+                            final isCritical = item.urgency == 'critical';
+                            final isHigh = item.urgency == 'high';
+                            final displayCost =
+                                isPicked
+                                    ? picked.lineCost
+                                    : (item.packageEstimatedCost ??
+                                        item.estimatedCost);
 
-                        final recText =
-                            item.recommendedPackages != null &&
-                                    item.packageQty > Decimal.one
-                                ? '${item.recommendedPackages} ${item.packageName ?? 'qadoq'} '
-                                    '(${DecimalUtils.formatQty(item.recommendedQty, unitType: item.unitType)})'
-                                : DecimalUtils.formatQty(
-                                  item.recommendedQty,
-                                  unitType: item.unitType,
-                                );
-
-                        return AppSurfaceCard(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 10,
-                          ),
-                          borderColor:
-                              isPicked
-                                  ? AppColors.emeraldBorder
-                                  : AppColors.border,
-                          onTap: () => _pickItem(item),
-                          child: Row(
-                            children: [
-                              Checkbox(
-                                activeColor: AppColors.emerald,
-                                value: isPicked,
-                                onChanged: (checked) {
-                                  if (checked == true) {
-                                    unawaited(_pickItem(item));
-                                  } else {
-                                    ref
-                                        .read(
-                                          shoppingListControllerProvider
-                                              .notifier,
-                                        )
-                                        .unmarkItem(item.productId);
-                                  }
-                                },
+                            return AppSurfaceCard(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 10,
                               ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      item.name,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.inkPrimary,
-                                      ),
+                              borderColor:
+                                  isPicked
+                                      ? AppColors.emeraldBorder
+                                      : (isCritical
+                                          ? AppColors.crimsonBorder
+                                          : AppColors.border),
+                              onTap: () => _pickItem(item),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Checkbox(
+                                    activeColor: AppColors.emerald,
+                                    value: isPicked,
+                                    onChanged: (checked) {
+                                      if (checked == true) {
+                                        unawaited(_pickItem(item));
+                                      } else {
+                                        ref
+                                            .read(
+                                              shoppingListControllerProvider
+                                                  .notifier,
+                                            )
+                                            .unmarkItem(item.productId);
+                                      }
+                                    },
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                item.name,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppColors.inkPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            if (item.abcClass == 'A' ||
+                                                item.abcClass == 'B') ...[
+                                              const SizedBox(width: 6),
+                                              StatusPill(
+                                                label: item.abcClass,
+                                                tone:
+                                                    item.abcClass == 'A'
+                                                        ? StatusTone.brand
+                                                        : StatusTone.neutral,
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        if (!isPicked &&
+                                            (isCritical ||
+                                                isHigh ||
+                                                item.reason.isNotEmpty))
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 4,
+                                            ),
+                                            child: Wrap(
+                                              spacing: 6,
+                                              runSpacing: 4,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: [
+                                                if (isCritical)
+                                                  const StatusPill(
+                                                    label: 'Shoshilinch',
+                                                    tone: StatusTone.danger,
+                                                  )
+                                                else if (isHigh)
+                                                  const StatusPill(
+                                                    label: 'Yaqin',
+                                                    tone: StatusTone.warning,
+                                                  ),
+                                                if (item.reason.isNotEmpty)
+                                                  Text(
+                                                    item.reason,
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color:
+                                                          isCritical
+                                                              ? AppColors
+                                                                  .crimsonInk
+                                                              : AppColors
+                                                                  .inkSecondary,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        Text(
+                                          isPicked
+                                              ? 'Olindi: +${DecimalUtils.formatQty(picked.resolvedBaseQty, unitType: item.unitType)}'
+                                              : 'Qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • Tavsiya: $recText',
+                                          style: AppTypography.tabular(
+                                            TextStyle(
+                                              fontSize: 12.5,
+                                              color:
+                                                  isPicked
+                                                      ? AppColors.emeraldInk
+                                                      : AppColors.inkSecondary,
+                                              fontWeight:
+                                                  isPicked
+                                                      ? FontWeight.w600
+                                                      : FontWeight.w400,
+                                            ),
+                                          ),
+                                        ),
+                                        if (!isPicked &&
+                                            item.expectedProfit >
+                                                Decimal.zero) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            [
+                                              if (item.categoryName != null)
+                                                item.categoryName!,
+                                              'Kutilayotgan foyda: +${DecimalUtils.formatUzs(item.expectedProfit)}',
+                                            ].join(' • '),
+                                            style: AppTypography.tabular(
+                                              const TextStyle(
+                                                fontSize: 11.5,
+                                                color: AppColors.emeraldInk,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
                                     ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      isPicked
-                                          ? 'Olindi: +${DecimalUtils.formatQty(picked.resolvedBaseQty, unitType: item.unitType)}'
-                                          : 'Qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • Tavsiya: $recText',
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(
+                                      DecimalUtils.formatUzs(displayCost),
                                       style: AppTypography.tabular(
                                         TextStyle(
-                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
                                           color:
                                               isPicked
                                                   ? AppColors.emeraldInk
-                                                  : AppColors.inkSecondary,
-                                          fontWeight:
-                                              isPicked
-                                                  ? FontWeight.w600
-                                                  : FontWeight.w400,
+                                                  : AppColors.inkPrimary,
                                         ),
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                DecimalUtils.formatUzs(
-                                  isPicked
-                                      ? picked.lineCost
-                                      : item.estimatedCost,
-                                ),
-                                style: AppTypography.tabular(
-                                  TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color:
-                                        isPicked
-                                            ? AppColors.emeraldInk
-                                            : AppColors.inkPrimary,
                                   ),
-                                ),
+                                ],
                               ),
-                            ],
-                          ),
+                            );
+                          },
                         );
-                      },
-                    );
                       },
                     ),
           ),

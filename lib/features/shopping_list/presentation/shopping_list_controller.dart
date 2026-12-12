@@ -14,6 +14,7 @@ class ShoppingListState {
   const ShoppingListState({
     this.isLoading = false,
     this.fromCache = false,
+    this.coverageDays = 7,
     this.errorMessage,
     this.response,
     this.pickedItems = const <String, ReceiptLineDraft>{},
@@ -21,6 +22,7 @@ class ShoppingListState {
 
   final bool isLoading;
   final bool fromCache;
+  final int coverageDays;
   final String? errorMessage;
   final ShoppingListResponseDto? response;
   final Map<String, ReceiptLineDraft> pickedItems;
@@ -38,6 +40,7 @@ class ShoppingListState {
   ShoppingListState copyWith({
     bool? isLoading,
     bool? fromCache,
+    int? coverageDays,
     String? errorMessage,
     bool clearError = false,
     ShoppingListResponseDto? response,
@@ -46,6 +49,7 @@ class ShoppingListState {
     return ShoppingListState(
       isLoading: isLoading ?? this.isLoading,
       fromCache: fromCache ?? this.fromCache,
+      coverageDays: coverageDays ?? this.coverageDays,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       response: response ?? this.response,
       pickedItems: pickedItems ?? this.pickedItems,
@@ -64,26 +68,38 @@ class ShoppingListController extends Notifier<ShoppingListState> {
   @override
   ShoppingListState build() => const ShoppingListState();
 
-  Future<void> load({int coverageDays = 7, int lookbackDays = 14}) async {
-    state = state.copyWith(isLoading: true, clearError: true);
+  Future<void> load({int? coverageDays, int lookbackDays = 14}) async {
+    final targetDays = coverageDays ?? state.coverageDays;
+    state = state.copyWith(
+      isLoading: true,
+      coverageDays: targetDays,
+      clearError: true,
+    );
 
     final db = ref.read(appDatabaseProvider);
     final reportsApi = ref.read(reportsApiProvider);
+    final cacheKey = '${_cacheKey}_$targetDays';
 
     try {
       final resp = await reportsApi.getShoppingList(
-        coverageDays: coverageDays,
+        coverageDays: targetDays,
         lookbackDays: lookbackDays,
       );
-      await db.syncDao.setMeta(_cacheKey, jsonEncode(resp.toJson()));
+      await db.syncDao.setMeta(cacheKey, jsonEncode(resp.toJson()));
+      if (targetDays == 7) {
+        await db.syncDao.setMeta(_cacheKey, jsonEncode(resp.toJson()));
+      }
       state = state.copyWith(
         isLoading: false,
         fromCache: false,
+        coverageDays: targetDays,
         response: resp,
         clearError: true,
       );
     } on ApiException catch (e) {
-      final cachedRaw = await db.syncDao.getMeta(_cacheKey);
+      final cachedRaw =
+          await db.syncDao.getMeta(cacheKey) ??
+          (targetDays == 7 ? await db.syncDao.getMeta(_cacheKey) : null);
       if (cachedRaw != null && cachedRaw.isNotEmpty) {
         try {
           final cached = ShoppingListResponseDto.fromJson(
@@ -92,6 +108,7 @@ class ShoppingListController extends Notifier<ShoppingListState> {
           state = state.copyWith(
             isLoading: false,
             fromCache: true,
+            coverageDays: targetDays,
             response: cached,
             errorMessage: e.message,
           );

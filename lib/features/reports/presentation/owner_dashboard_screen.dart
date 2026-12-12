@@ -15,6 +15,7 @@ import '../../../data/local/app_database.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../../data/remote/reports_api.dart';
 import '../../pos/domain/pos_models.dart';
+import 'analytics_charts.dart';
 
 final _dashboardProductsProvider =
     StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
@@ -41,10 +42,20 @@ class OwnerDashboardScreen extends ConsumerStatefulWidget {
       _OwnerDashboardScreenState();
 }
 
+enum _TopSortMode {
+  revenue('Tushum'),
+  profit('Foyda'),
+  qty('Soni');
+
+  const _TopSortMode(this.label);
+  final String label;
+}
+
 class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
   _DashboardPeriod _period = _DashboardPeriod.today;
   DateTimeRange? _customRange;
   SummaryReportResponseDto? _report;
+  _TopSortMode _topSort = _TopSortMode.revenue;
   bool _loading = true;
   String? _errorText;
 
@@ -139,12 +150,37 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
 
   String? _marginPercentLabel(SummaryReportResponseDto report) {
     if (report.totalRevenue <= Decimal.zero) return null;
+    if (report.grossMarginPct > Decimal.zero) {
+      return '${report.grossMarginPct}% marja';
+    }
     final pct = DecimalUtils.divideAndRound(
       report.grossProfit * Decimal.fromInt(100),
       report.totalRevenue,
       1,
     );
     return '$pct% marja';
+  }
+
+  AppAlertTone _insightTone(String raw) {
+    return switch (raw) {
+      'success' => AppAlertTone.success,
+      'warning' => AppAlertTone.warning,
+      'danger' => AppAlertTone.danger,
+      _ => AppAlertTone.info,
+    };
+  }
+
+  List<TopProductItemDto> _sortedTopProducts(List<TopProductItemDto> items) {
+    final copy = List<TopProductItemDto>.from(items);
+    switch (_topSort) {
+      case _TopSortMode.revenue:
+        copy.sort((a, b) => b.totalRevenue.compareTo(a.totalRevenue));
+      case _TopSortMode.profit:
+        copy.sort((a, b) => b.grossProfit.compareTo(a.grossProfit));
+      case _TopSortMode.qty:
+        copy.sort((a, b) => b.totalQtySold.compareTo(a.totalQtySold));
+    }
+    return copy;
   }
 
   Future<void> _openNegativeProductActions(NegativeStockItemDto item) async {
@@ -283,6 +319,25 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               report: _report!,
               marginLabel: _marginPercentLabel(_report!),
             ),
+            if (_report!.insights.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              ..._report!.insights.map(
+                (insight) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    onTap:
+                        insight.actionRoute == null
+                            ? null
+                            : () => context.go(insight.actionRoute!),
+                    child: AppAlertBanner(
+                      message: '${insight.title}: ${insight.detail}',
+                      tone: _insightTone(insight.tone),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
@@ -401,6 +456,18 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               loading: () => const SizedBox.shrink(),
               error: (_, _) => const SizedBox.shrink(),
             ),
+            if (_report!.dailySeries.isNotEmpty ||
+                _report!.hourlySeries.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              SalesTrendChartCard(
+                dailySeries: _report!.dailySeries,
+                hourlySeries: _report!.hourlySeries,
+              ),
+            ],
+            if (_report!.categoryBreakdown.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              CategoryBreakdownCard(categories: _report!.categoryBreakdown),
+            ],
             if (_report!.paymentBreakdown.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
               AppSectionCard(
@@ -521,76 +588,239 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 ),
               ),
             ],
+            if (_report!.cashierBreakdown.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              AppSectionCard(
+                title: 'Sotuvchilar faolligi',
+                child: Column(
+                  children: _report!.cashierBreakdown
+                      .map(
+                        (c) => Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      c.cashierName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      [
+                                        '${c.salesCount} ta chek',
+                                        if (c.debtAmount > Decimal.zero)
+                                          'Nasiya: ${DecimalUtils.formatUzs(c.debtAmount)}',
+                                      ].join(' • '),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.inkMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                DecimalUtils.formatUzs(c.revenue),
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.inkPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                      .toList(growable: false),
+                ),
+              ),
+            ],
             if (_report!.top10Products.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
               AppSectionCard(
                 title: AppStringsUz.top10ProductsTitle,
-                child: Column(
-                  children: List.generate(_report!.top10Products.length, (i) {
-                    final item = _report!.top10Products[i];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 24,
-                            height: 24,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceSubtle,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: Text(
-                              '${i + 1}',
-                              style: AppTypography.tabular(
-                                const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.inkSecondary,
-                                ),
-                              ),
+                trailing: SizedBox(
+                  height: 30,
+                  child: SegmentedButton<_TopSortMode>(
+                    showSelectedIcon: false,
+                    style: ButtonStyle(
+                      padding: WidgetStateProperty.all(
+                        const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    segments: _TopSortMode.values
+                        .map(
+                          (m) => ButtonSegment<_TopSortMode>(
+                            value: m,
+                            label: Text(
+                              m.label,
+                              style: const TextStyle(fontSize: 11.5),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
+                        )
+                        .toList(growable: false),
+                    selected: <_TopSortMode>{_topSort},
+                    onSelectionChanged:
+                        (sel) => setState(() => _topSort = sel.first),
+                  ),
+                ),
+                child: Builder(
+                  builder: (context) {
+                    final sortedTop = _sortedTopProducts(
+                      _report!.top10Products,
+                    );
+                    return Column(
+                      children: List.generate(sortedTop.length, (i) {
+                        final item = sortedTop[i];
+                        final marginPct =
+                            item.totalRevenue > Decimal.zero
+                                ? DecimalUtils.divideAndRound(
+                                  item.grossProfit * Decimal.fromInt(100),
+                                  item.totalRevenue,
+                                  1,
+                                )
+                                : null;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 24,
+                                height: 24,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceSubtle,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: Text(
+                                  '${i + 1}',
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.inkSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      [
+                                        DecimalUtils.formatQty(
+                                          item.totalQtySold,
+                                          unitType: item.unitType,
+                                        ),
+                                        DecimalUtils.formatUzs(item.totalRevenue),
+                                        if (marginPct != null) '$marginPct% marja',
+                                      ].join(' • '),
+                                      style: AppTypography.tabular(
+                                        const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.inkMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                '+${DecimalUtils.formatUzs(item.grossProfit)}',
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    color: AppColors.emeraldInk,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    );
+                  },
+                ),
+              ),
+            ],
+            if (_report!.deadStockProducts.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              AppSectionCard(
+                title: 'Muzlagan tovarlar (${_report!.deadStockCount})',
+                trailing: StatusPill(
+                  label: DecimalUtils.formatUzs(_report!.deadStockTotalValue),
+                  tone: StatusTone.warning,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Oxirgi 30 kunda birorta ham sotilmagan tovarlar:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ..._report!.deadStockProducts.map(
+                      (item) => InkWell(
+                        onTap:
+                            () => context.go(
+                              '/owner/products/${item.productId}/edit',
+                            ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
                                   item.name,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.inkPrimary,
                                   ),
                                 ),
-                                Text(
-                                  '${DecimalUtils.formatQty(item.totalQtySold, unitType: item.unitType)} • '
-                                  '${DecimalUtils.formatUzs(item.totalRevenue)}',
-                                  style: AppTypography.tabular(
-                                    const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.inkMuted,
-                                    ),
+                              ),
+                              Text(
+                                '${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • ${DecimalUtils.formatUzs(item.tiedUpValue)}',
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.inkSecondary,
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            '+${DecimalUtils.formatUzs(item.grossProfit)}',
-                            style: AppTypography.tabular(
-                              const TextStyle(
-                                color: AppColors.emeraldInk,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13.5,
                               ),
-                            ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: AppColors.inkMuted,
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
-                    );
-                  }),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -612,6 +842,11 @@ class _ExecutiveFinancialCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final profDelta = report.profitChangePct;
+    final revDelta = report.revenueChangePct;
+    final hasDeductions =
+        report.writeOffsCost > Decimal.zero || report.returnsTotal > Decimal.zero;
+
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
@@ -632,6 +867,16 @@ class _ExecutiveFinancialCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
+              if (profDelta != null) ...[
+                StatusPill(
+                  label: '${profDelta >= Decimal.zero ? '↑ +' : '↓ '}$profDelta%',
+                  tone:
+                      profDelta >= Decimal.zero
+                          ? StatusTone.success
+                          : StatusTone.danger,
+                ),
+                const SizedBox(width: 6),
+              ],
               if (marginLabel != null)
                 StatusPill(
                   label: marginLabel!,
@@ -662,7 +907,10 @@ class _ExecutiveFinancialCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _DarkStatColumn(
-                  label: AppStringsUz.totalRevenueLabel,
+                  label:
+                      revDelta != null
+                          ? '${AppStringsUz.totalRevenueLabel} (${revDelta >= Decimal.zero ? '+' : ''}$revDelta%)'
+                          : AppStringsUz.totalRevenueLabel,
                   value: DecimalUtils.formatUzs(report.totalRevenue),
                 ),
               ),
@@ -679,6 +927,28 @@ class _ExecutiveFinancialCard extends StatelessWidget {
               ),
             ],
           ),
+          if (report.averageBasket > Decimal.zero || hasDeductions) ...[
+            const SizedBox(height: 10),
+            Text(
+              [
+                if (report.averageBasket > Decimal.zero)
+                  "O'rtacha chek: ${DecimalUtils.formatUzs(report.averageBasket)}",
+                if (report.returnsTotal > Decimal.zero)
+                  'Vozvrat: ${DecimalUtils.formatUzs(report.returnsTotal)}',
+                if (report.writeOffsCost > Decimal.zero)
+                  'Spisaniya: -${DecimalUtils.formatUzs(report.writeOffsCost)}',
+                if (report.writeOffsCost > Decimal.zero)
+                  'Sof qoldiq: ${DecimalUtils.formatUzs(report.netProfit)}',
+              ].join(' • '),
+              style: AppTypography.tabular(
+                const TextStyle(
+                  color: Color(0xFFCBD5E1),
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
