@@ -148,7 +148,8 @@ class RoleShellScreen extends ConsumerWidget {
   int _resolveActiveTabIndex(String location, bool isOwner) {
     if (isOwner) {
       if (location.startsWith('/owner/products') ||
-          location.startsWith('/owner/inventory')) {
+          location.startsWith('/owner/inventory') ||
+          location.startsWith('/inventory')) {
         return 3;
       }
       if (location.startsWith('/owner/users') ||
@@ -164,7 +165,9 @@ class RoleShellScreen extends ConsumerWidget {
       return 0;
     }
 
-    if (location.startsWith('/stock')) return 1;
+    if (location.startsWith('/stock') || location.startsWith('/inventory')) {
+      return 1;
+    }
     if (location.startsWith('/sales')) return 2;
     if (location.startsWith('/debts')) return 3;
     return 0;

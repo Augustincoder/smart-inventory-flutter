@@ -65,8 +65,6 @@ class InventoryController {
     String paymentStatus = 'paid',
     Decimal? paidAmount,
   }) async {
-    _requireOwner();
-
     if (lines.isEmpty) {
       throw const InventoryOperationException(
         'Kirim uchun kamida bitta tovar tanlang',

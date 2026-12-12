@@ -275,28 +275,26 @@ void main() {
       expect(apple.effectiveStock, Decimal.parse('6.500'));
     });
 
-    test('blocks cashier from receipt and stocktaking operations', () async {
+    test('allows cashier receipt but blocks stocktaking operations', () async {
       final container = await createContainer(role: UserRole.cashier);
       addTearDown(container.dispose);
 
       final ctrl = container.read(inventoryControllerProvider);
 
-      await expectLater(
-        ctrl.submitOfflineReceipt(
-          lines: [
-            ReceiptLineDraft(
-              productId: 'prod-cola',
-              productName: 'Coca-Cola 1.5L',
-              unitType: 'pcs',
-              packageQty: Decimal.parse('6.000'),
-              inputMode: ReceiptInputMode.unit,
-              inputQty: Decimal.one,
-              inputCost: Decimal.parse('11500.00'),
-            ),
-          ],
-        ),
-        throwsA(isA<InventoryOperationException>()),
+      final receiptRes = await ctrl.submitOfflineReceipt(
+        lines: [
+          ReceiptLineDraft(
+            productId: 'prod-cola',
+            productName: 'Coca-Cola 1.5L',
+            unitType: 'pcs',
+            packageQty: Decimal.parse('6.000'),
+            inputMode: ReceiptInputMode.unit,
+            inputQty: Decimal.one,
+            inputCost: Decimal.parse('11500.00'),
+          ),
+        ],
       );
+      expect(receiptRes.status, ReceiptSubmitStatus.queuedOffline);
 
       await expectLater(
         ctrl.submitStocktakingAdjustment(
@@ -307,7 +305,7 @@ void main() {
         throwsA(isA<InventoryOperationException>()),
       );
 
-      expect(await db.syncDao.getUnsyncedCount(), 0);
+      expect(await db.syncDao.getUnsyncedCount(), 1);
     });
 
     test('submits online stocktaking adjustment and rejects empty note', () async {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
@@ -139,6 +140,12 @@ class _StockLookupScreenState extends ConsumerState<StockLookupScreen> {
                     tooltip: AppStringsUz.scannerOpen,
                     onPressed: _scanProduct,
                     icon: const Icon(Icons.qr_code_scanner_rounded),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: () => context.go('/inventory/receipt'),
+                    icon: const Icon(Icons.add_box_outlined, size: 18),
+                    label: const Text('Kirim'),
                   ),
                 ],
               ),
@@ -336,6 +343,10 @@ class _StockLookupScreenState extends ConsumerState<StockLookupScreen> {
                                   );
 
                                   return AppSurfaceCard(
+                                    onTap:
+                                        () => context.go(
+                                          '/inventory/receipt?productId=${p.id}',
+                                        ),
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 14,
                                       vertical: 12,

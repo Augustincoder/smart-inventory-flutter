@@ -17,6 +17,8 @@ import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../../data/remote/catalog_api.dart';
 import '../../../sync/sync_engine.dart';
+import '../../auth/domain/user_model.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../products/domain/unit_presets.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import '../domain/receipt_models.dart';
@@ -57,6 +59,11 @@ class _StandaloneStockReceiptScreenState
   String _query = '';
   String _paymentStatus = 'paid';
   bool _submitting = false;
+
+  String get _backRoute =>
+      ref.read(authControllerProvider).user?.role == UserRole.owner
+          ? '/owner/inventory'
+          : '/stock';
 
   @override
   void initState() {
@@ -152,7 +159,7 @@ class _StandaloneStockReceiptScreenState
 
   Future<void> _handleBack() async {
     if (_lines.isEmpty) {
-      context.go('/owner/inventory');
+      context.go(_backRoute);
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -176,7 +183,7 @@ class _StandaloneStockReceiptScreenState
       ),
     );
     if (confirmed == true && mounted) {
-      context.go('/owner/inventory');
+      context.go(_backRoute);
     }
   }
 
@@ -338,7 +345,7 @@ class _StandaloneStockReceiptScreenState
               ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
               : AppStringsUz.receiptSavedSuccess;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-      context.go('/owner/inventory');
+      context.go(_backRoute);
     } on InventoryOperationException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -84,6 +84,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const StockLookupScreen(),
           ),
           GoRoute(
+            path: '/inventory/receipt',
+            builder:
+                (context, state) => StandaloneStockReceiptScreen(
+                  initialProductId: state.uri.queryParameters['productId'],
+                ),
+          ),
+          GoRoute(
             path: '/sales',
             builder:
                 (context, state) => SalesHistoryScreen(
