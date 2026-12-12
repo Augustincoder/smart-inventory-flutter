@@ -31,9 +31,10 @@ abstract final class AppStringsUz {
   static const String roleOwner = 'Do\'kon egasi';
   static const String roleCashier = 'Sotuvchi';
 
-  // Navigation tabs (Cashier: 3, Owner: 5)
+  // Navigation tabs (Cashier: 4, Owner: 5)
   static const String tabPos = 'Sotuv';
-  static const String tabHistory = 'Tarix';
+  static const String tabHistory = 'Cheklar';
+  static const String tabDebts = 'Nasiya';
   static const String tabSync = 'Sinxron';
   static const String tabDashboard = 'Asosiy';
   static const String tabShoppingList = 'Bozorlik';
@@ -44,49 +45,47 @@ abstract final class AppStringsUz {
   static const String logout = 'Chiqish';
   static const String logoutConfirmTitle = 'Tizimdan chiqish';
   static const String logoutConfirmMessage =
-      'Chiqishdan so\'ng qurilmadagi lokal ma\'lumotlar tozalanadi. Davom etasizmi?';
-  static const String logoutBlockedTitle = 'Sinxronlanmagan ma\'lumotlar bor';
+      'Chiqsangiz, telefondagi vaqtinchalik ma\'lumotlar tozalanadi. Davom etasizmi?';
+  static const String logoutBlockedTitle = 'Yuborilmagan sotuvlar bor';
   static String logoutBlockedMessage(int count) =>
-      'Qurilmada hali serverga yuborilmagan $count ta hodisa mavjud. '
-      'Ma\'lumotlar yo\'qolmasligi uchun avval internetga ulanib sinxronlang.';
-  static const String forceLogout = 'Majburiy chiqish';
+      'Hali serverga ketmagan $count ta amal bor. Avval internetga ulanib saqlang.';
+  static const String forceLogout = 'Baribir chiqish';
   static const String understand = 'Tushunarli';
 
   // Errors
-  static const String networkError =
-      'Internet aloqasi yo\'q yoki server javob bermayapti.';
-  static const String timeoutError = 'Serverdan javob kutish vaqti tugadi.';
-  static const String invalidCredentials = 'Login yoki parol noto\'g\'ri.';
-  static const String userInactive = 'Sizning hisobingiz bloklangan.';
+  static const String networkError = 'Internet yo\'q yoki server javob bermayapti.';
+  static const String timeoutError = 'Server javobi cho\'zilib ketdi. Qayta urining.';
+  static const String invalidCredentials = 'Login yoki parol xato.';
+  static const String userInactive = 'Hisobingiz vaqtincha bloklangan.';
   static const String rateLimitExceeded =
-      'Juda ko\'p urinish. Biroz kutib qayta urinib ko\'ring.';
-  static const String unknownError = 'Kutilmagan xatolik yuz berdi.';
+      'Juda ko\'p urinish. Bir daqiqadan keyin urinib ko\'ring.';
+  static const String unknownError = 'Xatolik yuz berdi. Qayta urinib ko\'ring.';
 
   // Sync & Sync Center
-  static const String syncingNow = 'Sinxronlanmoqda...';
-  static const String syncedAll = 'Sinxronlandi';
-  static const String offlineMode = 'Offline rejim';
+  static const String syncingNow = 'Saqlanmoqda...';
+  static const String syncedAll = 'Barchasi saqlangan';
+  static const String offlineMode = 'Oflayn rejim';
   static String offlinePendingBanner(int count) =>
       count > 0
-          ? 'Offline rejim • $count ta hodisa kutilmoqda'
-          : 'Offline rejim';
+          ? 'Internet yo\'q • $count ta amal kutilmoqda'
+          : 'Internet yo\'q (Oflayn rejim)';
   static String pendingBanner(int count) =>
-      '$count ta hodisa sinxronlanishini kutmoqda';
+      '$count ta amal serverga yuborilmoqda...';
   static String failedBanner(int count) =>
-      '$count ta hodisada xatolik — ko\'rish uchun bosing';
-  static const String syncNowButton = 'Hozir sinxronlash';
-  static const String syncCenterEmpty = 'Barcha ma\'lumotlar sinxronlangan';
+      '$count ta amal yuborilmadi — ko\'rish';
+  static const String syncNowButton = 'Qayta yuborish';
+  static const String syncCenterEmpty = 'Barchasi saqlangan';
   static const String statusPending = 'Kutilmoqda';
-  static const String statusFailed = 'Xatolik';
-  static const String retryEvent = 'Qayta urinish';
+  static const String statusFailed = 'Xato';
+  static const String retryEvent = 'Qayta yuborish';
   static const String deleteEvent = 'O\'chirish';
-  static const String deleteEventConfirmTitle = 'Hodisani o\'chirish';
+  static const String deleteEventConfirmTitle = 'Amalni o\'chirish';
   static const String deleteEventConfirmMessage =
-      'Ushbu xatolik bergan hodisani navbatdan butunlay o\'chirasizmi?';
-  static const String lastSyncLabel = 'Oxirgi sinxronizatsiya';
-  static const String neverSynced = 'Hali sinxronlanmagan';
+      'Xatolik bergan bu amalni navbatdan o\'chirasizmi?';
+  static const String lastSyncLabel = 'Oxirgi yangilanish';
+  static const String neverSynced = 'Hali yo\'q';
   static const String pendingCountLabel = 'Kutilmoqda';
-  static const String failedCountLabel = 'Xatoliklar';
+  static const String failedCountLabel = 'Xatolar';
   static const String onlineLabel = 'Onlayn';
   static const String offlineLabel = 'Oflayn';
 
@@ -94,43 +93,41 @@ abstract final class AppStringsUz {
   static const String scannerOpen = 'Skaner';
   static const String scannerClose = 'Yopish';
   static const String scannerProductNotFound = 'Tovar topilmadi';
-  static const String searchProductHint =
-      'Shtrix-kod, PLU kod yoki nom bo\'yicha qidiring...';
+  static const String searchProductHint = 'Nom, shtrix-kod yoki kod...';
   static const String quickPicksTitle = 'Tezkor tugmalar';
   static const String emptyCartMessage =
-      'Savat bo\'sh. Skanerlang yoki mahsulot tanlang.';
+      'Savat bo\'sh. Skanerlang yoki tovar tanlang.';
   static const String checkoutButton = 'To\'lov';
-  static const String finishSaleButton = 'Sotuvni yakunlash';
-  static const String totalSumLabel = 'Jami summa';
+  static const String finishSaleButton = 'Chekni yopish';
+  static const String totalSumLabel = 'Jami';
   static const String paymentTypeLabel = 'To\'lov turi';
-  static const String customerNoteLabel = 'Mijoz ismi / izoh (Nasiya)';
+  static const String customerNoteLabel = 'Mijoz ismi / izoh';
   static const String customerNoteHint = 'Masalan: Akmal aka';
   static const String cashReceivedLabel = 'Mijoz bergan pul';
   static const String changeDueLabel = 'Qaytim';
-  static const String insufficientCash = 'Berilgan pul jami summadan kam';
+  static const String insufficientCash = 'Berilgan pul kam';
   static const String negativeStockWarning =
-      'Diqqat: ba\'zi tovarlar qoldig\'i manfiyga tushadi (sotuv davom etadi).';
+      'Ba\'zi tovarlar qoldig\'i minusga o\'tadi (sotuv davom etadi).';
   static const String saleCompleted = 'Sotuv yakunlandi!';
   static const String dumbScaleModePrice = 'Summa (so\'m)';
   static const String dumbScaleModeWeight = 'Og\'irlik (kg)';
-  static const String addToCart = 'Savatga qo\'shish';
+  static const String addToCart = 'Savatga';
 
   // Sales History, Returns & Write-Off
-  static const String salesHistoryEmpty = 'Hozircha sotuvlar yo\'q';
+  static const String salesHistoryEmpty = 'Hozircha cheklar yo\'q';
   static const String todayLabel = 'Bugun';
   static const String yesterdayLabel = 'Kecha';
-  static const String returnAction = 'Qaytarish (Vozvrat)';
-  static const String returnSuccess = 'Qaytarish rasmiylashtirildi!';
+  static const String returnAction = 'Qaytarish';
+  static const String returnSuccess = 'Qaytarish saqlandi!';
   static const String returnQuantityExceeded =
-      'Qaytariladigan miqdor sotilgan miqdordan oshib ketdi';
+      'Qaytariladigan miqdor sotilganidan ko\'p';
   static const String returnSelectAtLeastOne =
-      'Qaytarish uchun kamida bitta mahsulot miqdorini kiriting';
-  static const String returnNoteHint = 'Qaytarish sababi (ixtiyoriy)';
+      'Kamida bitta tovar miqdorini kiriting';
+  static const String returnNoteHint = 'Sababi (ixtiyoriy)';
   static const String writeOffTitle = 'Spisaniya';
-  static const String writeOffReasonRequired =
-      'Spisaniya sababini kiritish majburiy';
-  static const String writeOffInvalidQty = 'Miqdor 0 dan katta bo\'lishi kerak';
-  static const String writeOffSubmit = 'Spisaniya qilish';
+  static const String writeOffReasonRequired = 'Sababini yozing';
+  static const String writeOffInvalidQty = 'Miqdor 0 dan katta bo\'lsin';
+  static const String writeOffSubmit = 'Tasdiqlash';
   static const String writeOffSuccess = 'Spisaniya saqlandi!';
   static const List<String> writeOffQuickReasons = <String>[
     'Muddati o\'tgan',
@@ -139,35 +136,34 @@ abstract final class AppStringsUz {
   ];
 
   // Shopping List (Bozorlik), Stock Receipt (Kirim) & Stocktaking (Reviziya)
-  static const String bozorlikEmpty = 'Hozircha bozorlik uchun tugayotgan tovar yo\'q';
+  static const String bozorlikEmpty = 'Tugayotgan tovarlar yo\'q';
   static const String bozorlikCachedBanner =
-      'Offline keshdan ko\'rsatilmoqda (oxirgi yuklangan ro\'yxat)';
-  static const String estimatedBudgetLabel = 'Taxminiy byudjet';
-  static const String pickedTotalLabel = 'Tanlangan summa';
+      'Oxirgi saqlangan ro\'yxat ko\'rsatilmoqda';
+  static const String estimatedBudgetLabel = 'Taxminiy summa';
+  static const String pickedTotalLabel = 'Olingan summa';
   static const String markPickedButton = 'Olindi';
   static String convertToReceiptButton(int count) =>
-      'Omborga kirim qilish ($count ta tovar)';
-  static const String receiptTitle = 'Kirim (Nakladnoy)';
-  static const String supplierNoteHint = 'Yetkazib beruvchi / bozor (ixtiyoriy)';
-  static const String receiptSavedSuccess = 'Kirim saqlandi va navbatga qo\'shildi!';
-  static const String stocktakingTitle = 'Reviziya (Qoldiq tekshirish)';
+      'Omborga kirim ($count ta)';
+  static const String receiptTitle = 'Kirim';
+  static const String supplierNoteHint = 'Postavshik / bozor (ixtiyoriy)';
+  static const String receiptSavedSuccess = 'Kirim saqlandi!';
+  static const String stocktakingTitle = 'Reviziya';
   static const String systemStockLabel = 'Tizimdagi qoldiq';
-  static const String actualStockLabel = 'Haqiqiy sanalgan miqdor';
+  static const String actualStockLabel = 'Haqiqiy qoldiq';
   static const String diffLabel = 'Farq';
-  static const String confirmAdjustmentButton = 'Reviziyani tasdiqlash';
-  static const String adjustmentSuccess = 'Reviziya muvaffaqiyatli saqlandi!';
+  static const String confirmAdjustmentButton = 'Tasdiqlash';
+  static const String adjustmentSuccess = 'Reviziya saqlandi!';
   static const String ownerOnlyActionError =
-      'Bu amal faqat do\'kon egasi (owner) uchun ruxsat etilgan';
+      'Bu amal faqat do\'kon egasi uchun';
 
   // AI Invoice (Nakladnoy) OCR & Review
   static const String aiInvoiceScanButton = 'Yuk xati (AI)';
   static const String aiInvoicePickTitle = 'Yuk xatini rasmga olish';
-  static const String aiInvoiceCameraOption = 'Kamera bilan rasmga olish';
-  static const String aiInvoiceGalleryOption = 'Galereyadan tanlash';
+  static const String aiInvoiceCameraOption = 'Kamera';
+  static const String aiInvoiceGalleryOption = 'Galereya';
   static const String aiInvoiceReviewTitle = 'Yuk xatini tekshirish';
-  static const String aiInvoiceAnalyzing =
-      'Yuk xati Gemini AI orqali tahlil qilinmoqda...';
-  static const String aiInvoiceAddManual = 'Qo\'lda tovar qo\'shish';
+  static const String aiInvoiceAnalyzing = 'Yuk xati o\'qilmoqda...';
+  static const String aiInvoiceAddManual = 'Qo\'lda qo\'shish';
   static const String aiInvoiceLinkProduct = 'Tovar tanlash';
   static const String aiInvoiceCreateProduct = 'Yangi tovar';
   static const String aiInvoiceConfirmSubmit = 'Tasdiqlab kirim';
@@ -176,14 +172,14 @@ abstract final class AppStringsUz {
   // Owner Catalog, Dashboard & Staff Management
   static const String newProductButton = 'Yangi tovar';
   static const String editProductTitle = 'Tovarni tahrirlash';
-  static const String filterLowStock = 'Faqat kam qolganlar';
+  static const String filterLowStock = 'Kam qolganlar';
   static const String filterNegativeStock = 'Manfiy qoldiq';
-  static const String totalRevenueLabel = 'Jami tushum';
-  static const String totalCostLabel = 'Jami tannarx';
+  static const String totalRevenueLabel = 'Tushum';
+  static const String totalCostLabel = 'Tannarx';
   static const String grossProfitLabel = 'Sof foyda';
-  static const String salesCountLabel = 'Cheklar soni';
+  static const String salesCountLabel = 'Cheklar';
   static const String top10ProductsTitle = 'TOP-10 mahsulotlar';
   static const String negativeStockTitle = 'Manfiy qoldiqli tovarlar';
-  static const String staffManagementTitle = 'Xodimlar (Sotuvchilar)';
+  static const String staffManagementTitle = 'Xodimlar';
   static const String newCashierButton = 'Yangi sotuvchi';
 }

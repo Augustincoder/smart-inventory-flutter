@@ -741,39 +741,85 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               const SizedBox(height: AppSpacing.md),
               AppSectionCard(
                 title: AppStringsUz.top10ProductsTitle,
-                trailing: SizedBox(
-                  height: 30,
-                  child: SegmentedButton<_TopSortMode>(
-                    showSelectedIcon: false,
-                    style: ButtonStyle(
-                      padding: WidgetStateProperty.all(
-                        const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    segments: _TopSortMode.values
-                        .map(
-                          (m) => ButtonSegment<_TopSortMode>(
-                            value: m,
-                            label: Text(
-                              m.label,
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                          ),
-                        )
-                        .toList(growable: false),
-                    selected: <_TopSortMode>{_topSort},
-                    onSelectionChanged:
-                        (sel) => setState(() => _topSort = sel.first),
-                  ),
-                ),
                 child: Builder(
                   builder: (context) {
                     final sortedTop = _sortedTopProducts(
                       _report!.top10Products,
                     );
                     return Column(
-                      children: List.generate(sortedTop.length, (i) {
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Row(
+                            children: _TopSortMode.values
+                                .map((m) {
+                                  final selected = _topSort == m;
+                                  return Expanded(
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(6),
+                                      onTap: () => setState(() => _topSort = m),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 7,
+                                          horizontal: 6,
+                                        ),
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color:
+                                              selected
+                                                  ? AppColors.surface
+                                                  : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                          boxShadow:
+                                              selected
+                                                  ? [
+                                                    BoxShadow(
+                                                      color: Colors.black
+                                                          .withValues(
+                                                            alpha: 0.05,
+                                                          ),
+                                                      blurRadius: 3,
+                                                      offset: const Offset(
+                                                        0,
+                                                        1,
+                                                      ),
+                                                    ),
+                                                  ]
+                                                  : null,
+                                        ),
+                                        child: Text(
+                                          m.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight:
+                                                selected
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                            color:
+                                                selected
+                                                    ? AppColors.inkPrimary
+                                                    : AppColors.inkSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                })
+                                .toList(growable: false),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        ...List.generate(sortedTop.length, (i) {
                         final item = sortedTop[i];
                         final marginPct =
                             item.totalRevenue > Decimal.zero
@@ -852,6 +898,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                           ),
                         );
                       }),
+                      ],
                     );
                   },
                 ),

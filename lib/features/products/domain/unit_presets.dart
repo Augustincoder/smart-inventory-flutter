@@ -52,7 +52,7 @@ class UnitSpec {
     shortLabel: 'dona',
     descriptionUz:
         "Mijozga donalab sotiladi (ichimlik, shokolad, sovun, butilkali yog', shampun, tuxum).",
-    packageToggleTitle: 'Ulgurji qadoqda keladi (blok, quti, lotok)',
+    packageToggleTitle: 'Qadoqda keladi (blok, quti)',
     packageNameHint: 'blok, quti, lotok',
     defaultPackageName: 'blok',
     presets: [
@@ -72,7 +72,7 @@ class UnitSpec {
     shortLabel: 'kg',
     descriptionUz:
         'Tarozida tortib sotiladi (shakar, un, guruch, sabzavot, konfet, pechenye).',
-    packageToggleTitle: 'Qop, yashik yoki karobkada keladi',
+    packageToggleTitle: 'Qop / yashikda keladi',
     packageNameHint: 'qop, setka, yashik, karobka',
     defaultPackageName: 'qop',
     presets: [
@@ -91,7 +91,7 @@ class UnitSpec {
     shortLabel: 'litr',
     descriptionUz:
         "Quyib o'lchab sotiladi (razlivnoy yog', sut, gel). Butilkali suv yoki yog' uchun 'Dona' tanlang!",
-    packageToggleTitle: 'Kanistra, bidon yoki bochkada keladi',
+    packageToggleTitle: 'Kanistra / bidonda keladi',
     packageNameHint: 'kanistra, bidon, bochka',
     defaultPackageName: 'kanistra',
     presets: [

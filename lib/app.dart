@@ -7,6 +7,8 @@ import 'core/constants/app_strings_uz.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/app_router.dart';
 import 'features/auth/presentation/auth_controller.dart';
+import 'features/update/presentation/update_controller.dart';
+import 'features/update/presentation/update_dialog.dart';
 import 'sync/sync_engine.dart';
 
 class SmartInventoryApp extends ConsumerStatefulWidget {
@@ -19,12 +21,18 @@ class SmartInventoryApp extends ConsumerStatefulWidget {
 class _SmartInventoryAppState extends ConsumerState<SmartInventoryApp>
     with WidgetsBindingObserver {
   Timer? _syncTimer;
+  bool _updateDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startSyncTimer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(ref.read(updateControllerProvider.notifier).checkOnStartupOnce());
+      }
+    });
   }
 
   @override
@@ -60,6 +68,26 @@ class _SmartInventoryAppState extends ConsumerState<SmartInventoryApp>
       if (previous?.status != AuthStatus.authenticated &&
           next.status == AuthStatus.authenticated) {
         unawaited(ref.read(syncEngineProvider.notifier).syncNow());
+      }
+    });
+
+    ref.listen<UpdateState>(updateControllerProvider, (previous, next) {
+      final shouldShow =
+          next.hasUpdate &&
+          !next.dismissedForSession &&
+          !_updateDialogOpen &&
+          previous?.availableUpdate?.latestVersionCode !=
+              next.availableUpdate?.latestVersionCode;
+      if (shouldShow) {
+        final navContext = rootNavigatorKey.currentContext;
+        if (navContext != null) {
+          _updateDialogOpen = true;
+          unawaited(
+            showAppUpdateDialog(navContext).whenComplete(() {
+              _updateDialogOpen = false;
+            }),
+          );
+        }
       }
     });
 

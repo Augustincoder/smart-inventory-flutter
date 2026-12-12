@@ -8,7 +8,10 @@ import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/remote/finance_api.dart';
+import '../../auth/domain/user_model.dart';
+import '../../auth/presentation/auth_controller.dart';
 
 class DebtLedgerScreen extends ConsumerStatefulWidget {
   const DebtLedgerScreen({super.key});
@@ -203,86 +206,95 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
   Widget build(BuildContext context) {
     final customers = _data?.customers ?? const <DebtCustomerDto>[];
     final totalReceivable = _data?.totalReceivable ?? Decimal.zero;
+    final isOwner =
+        ref.watch(authControllerProvider).user?.role == UserRole.owner;
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) {
-          context.go('/sales');
-        }
-      },
-      child: Scaffold(
-        backgroundColor: AppColors.canvas,
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () => context.go('/sales'),
-          ),
-          title: const Text('Nasiya daftari'),
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              tooltip: 'Yangilash',
-              onPressed: _load,
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: FilledButton.icon(
-                onPressed: _showCreateCustomerDialog,
-                icon: const Icon(Icons.person_add_alt_1, size: 18),
-                label: const Text('Yangi mijoz'),
-              ),
-            ),
-          ],
-        ),
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.brandSlate,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
+    final body = Material(
+      color: AppColors.canvas,
+      child: Column(
+      children: [
+        if (isOwner)
+          AppSubPageHeader(
+            title: 'Nasiya daftari',
+            onBack: () => context.go('/owner/dashboard'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.refresh),
+                  tooltip: 'Yangilash',
+                  onPressed: _load,
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Jami nasiya qoldig\'i',
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            DecimalUtils.formatUzs(totalReceivable),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
+                FilledButton.icon(
+                  onPressed: _showCreateCustomerDialog,
+                  icon: const Icon(Icons.person_add_alt_1, size: 18),
+                  label: const Text('Yangi mijoz'),
+                ),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.brandSlate,
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Jami nasiya qoldig\'i',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
+                      const SizedBox(height: 4),
+                      Text(
+                        DecimalUtils.formatUzs(totalReceivable),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!isOwner) ...[
+                  IconButton(
+                    icon: const Icon(Icons.refresh, color: Colors.white70),
+                    tooltip: 'Yangilash',
+                    onPressed: _load,
+                  ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.emerald,
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                      ),
-                      child: Column(
-                        children: [
+                    onPressed: _showCreateCustomerDialog,
+                    icon: const Icon(Icons.person_add_alt_1, size: 17),
+                    label: const Text('Mijoz'),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                  ),
+                  child: Column(
+                    children: [
                           Text(
                             '${customers.length}',
                             style: const TextStyle(
@@ -512,7 +524,20 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
             ),
           ],
         ),
-      ),
+    );
+
+    if (!isOwner) {
+      return body;
+    }
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          context.go('/owner/dashboard');
+        }
+      },
+      child: body,
     );
   }
 }

@@ -9,7 +9,7 @@ import '../../../sync/sync_state.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 
-/// Quiet, progressive-urgency status strip at the top of the app shell.
+/// Quiet attention-only banner: completely hidden when online and everything is synced.
 class SyncStatusBanner extends ConsumerWidget {
   const SyncStatusBanner({super.key});
 
@@ -20,33 +20,21 @@ class SyncStatusBanner extends ConsumerWidget {
     final targetRoute =
         user?.role == UserRole.owner ? '/owner/settings' : '/sync';
 
+    final isOffline = !syncState.isOnline || syncState.phase == SyncPhase.offline;
+    final hasFailed = syncState.failedCount > 0;
+    final hasPending = syncState.pendingCount > 0;
+
+    if (!isOffline && !hasFailed && !hasPending) {
+      return const SizedBox.shrink();
+    }
+
     late final Color backgroundColor;
     late final Color borderColor;
     late final Color foregroundColor;
     late final Widget leading;
     late final String text;
-    var isQuietSynced = false;
 
-    if (syncState.phase == SyncPhase.syncing) {
-      backgroundColor = AppColors.surfaceSubtle;
-      borderColor = AppColors.border;
-      foregroundColor = AppColors.brandSlate;
-      leading = SizedBox(
-        width: 13,
-        height: 13,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: foregroundColor,
-        ),
-      );
-      text = AppStringsUz.syncingNow;
-    } else if (!syncState.isOnline || syncState.phase == SyncPhase.offline) {
-      backgroundColor = AppColors.amberBg;
-      borderColor = AppColors.amberBorder;
-      foregroundColor = AppColors.amberInk;
-      leading = Icon(Icons.wifi_off_rounded, size: 15, color: foregroundColor);
-      text = AppStringsUz.offlinePendingBanner(syncState.totalUnsynced);
-    } else if (syncState.failedCount > 0) {
+    if (hasFailed) {
       backgroundColor = AppColors.crimsonBg;
       borderColor = AppColors.crimsonBorder;
       foregroundColor = AppColors.crimsonInk;
@@ -56,30 +44,32 @@ class SyncStatusBanner extends ConsumerWidget {
         color: foregroundColor,
       );
       text = AppStringsUz.failedBanner(syncState.failedCount);
-    } else if (syncState.pendingCount > 0) {
+    } else if (isOffline) {
       backgroundColor = AppColors.amberBg;
       borderColor = AppColors.amberBorder;
       foregroundColor = AppColors.amberInk;
-      leading = Icon(
-        Icons.schedule_rounded,
-        size: 15,
-        color: foregroundColor,
-      );
-      text = AppStringsUz.pendingBanner(syncState.pendingCount);
+      leading = Icon(Icons.wifi_off_rounded, size: 15, color: foregroundColor);
+      text = AppStringsUz.offlinePendingBanner(syncState.totalUnsynced);
     } else {
-      isQuietSynced = true;
-      backgroundColor = AppColors.surfaceSubtle;
-      borderColor = AppColors.border;
-      foregroundColor = AppColors.inkSecondary;
-      leading = Container(
-        width: 7,
-        height: 7,
-        decoration: const BoxDecoration(
-          color: AppColors.emerald,
-          shape: BoxShape.circle,
-        ),
-      );
-      text = AppStringsUz.syncedAll;
+      backgroundColor = AppColors.amberBg;
+      borderColor = AppColors.amberBorder;
+      foregroundColor = AppColors.amberInk;
+      leading =
+          syncState.phase == SyncPhase.syncing
+              ? SizedBox(
+                width: 13,
+                height: 13,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: foregroundColor,
+                ),
+              )
+              : Icon(
+                Icons.schedule_rounded,
+                size: 15,
+                color: foregroundColor,
+              );
+      text = AppStringsUz.pendingBanner(syncState.pendingCount);
     }
 
     return Material(
@@ -88,9 +78,9 @@ class SyncStatusBanner extends ConsumerWidget {
         onTap: () => context.go(targetRoute),
         child: Container(
           width: double.infinity,
-          padding: EdgeInsets.symmetric(
+          padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.lg,
-            vertical: isQuietSynced ? 6 : 8,
+            vertical: 7,
           ),
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: borderColor)),
@@ -106,8 +96,7 @@ class SyncStatusBanner extends ConsumerWidget {
                     TextStyle(
                       color: foregroundColor,
                       fontSize: 12,
-                      fontWeight:
-                          isQuietSynced ? FontWeight.w500 : FontWeight.w600,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),

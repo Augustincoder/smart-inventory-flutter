@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_inventory_app/core/config/app_config.dart';
+import 'package:smart_inventory_app/core/constants/app_strings_uz.dart';
 import 'package:smart_inventory_app/core/security/token_storage.dart';
 import 'package:smart_inventory_app/core/theme/app_theme.dart';
 import 'package:smart_inventory_app/core/utils/decimal_utils.dart';
@@ -283,7 +284,7 @@ void main() {
     await tester.pump();
 
     final noteField = tester.widget<TextField>(
-      find.widgetWithText(TextField, 'Mijoz ismi / izoh (Nasiya)'),
+      find.widgetWithText(TextField, AppStringsUz.customerNoteLabel),
     );
     expect(noteField.controller?.text, 'Akmal aka');
   });

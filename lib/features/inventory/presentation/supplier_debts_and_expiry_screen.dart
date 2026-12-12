@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/remote/finance_api.dart';
 
 class SupplierDebtsAndExpiryScreen extends ConsumerStatefulWidget {
@@ -48,27 +49,33 @@ class _SupplierDebtsAndExpiryScreenState
           context.go('/owner/dashboard');
         }
       },
-      child: Scaffold(
-        backgroundColor: AppColors.canvas,
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            onPressed: () => context.go('/owner/dashboard'),
-          ),
-          title: const Text('Srok va Postavshik qarzlari'),
-          bottom: TabBar(
-            controller: _tabController,
-            tabs: const [
-              Tab(text: 'Muddati yaqin (Srok)'),
-              Tab(text: 'Postavshik qarzlari'),
-            ],
-          ),
-        ),
-        body: TabBarView(
-          controller: _tabController,
-          children: const [
-            _ExpiringBatchesTab(),
-            _SupplierDebtsTab(),
+      child: Material(
+        color: AppColors.canvas,
+        child: Column(
+          children: [
+            AppSubPageHeader(
+              title: 'Srok va Postavshik qarzlari',
+              onBack: () => context.go('/owner/dashboard'),
+            ),
+            Material(
+              color: AppColors.surface,
+              child: TabBar(
+                controller: _tabController,
+                tabs: const [
+                  Tab(text: 'Muddati yaqin (Srok)'),
+                  Tab(text: 'Postavshik qarzlari'),
+                ],
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: const [
+                  _ExpiringBatchesTab(),
+                  _SupplierDebtsTab(),
+                ],
+              ),
+            ),
           ],
         ),
       ),

@@ -386,7 +386,7 @@ void main() {
       expect(find.text(AppStringsUz.tabPos), findsWidgets);
       expect(find.text(AppStringsUz.tabInventory), findsOneWidget);
       expect(find.text(AppStringsUz.tabHistory), findsOneWidget);
-      expect(find.text(AppStringsUz.tabSync), findsOneWidget);
+      expect(find.text(AppStringsUz.tabDebts), findsOneWidget);
       expect(find.text(AppStringsUz.tabDashboard), findsNothing);
       expect(find.text(AppStringsUz.tabShoppingList), findsNothing);
       expect(find.text(AppStringsUz.grossProfitLabel), findsNothing);

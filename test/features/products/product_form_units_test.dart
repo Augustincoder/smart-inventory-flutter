@@ -176,19 +176,16 @@ void main() {
         await tester.pump();
 
         // Default is Dona (pcs)
-        expect(find.textContaining('donalab sotiladi'), findsOneWidget);
         expect(find.text(UnitSpec.pcs.packageToggleTitle), findsOneWidget);
 
-        // Switch to Kg -> dynamic copy & toggle title update
+        // Switch to Kg -> dynamic toggle title updates without long description
         await tester.tap(find.text('Kg'));
         await tester.pump();
-        expect(find.textContaining('Tarozida tortib'), findsOneWidget);
         expect(find.text(UnitSpec.kg.packageToggleTitle), findsOneWidget);
 
-        // Switch to Litr -> dynamic copy & toggle title update
+        // Switch to Litr -> dynamic toggle title updates without long description
         await tester.tap(find.text('Litr'));
         await tester.pump();
-        expect(find.textContaining("Quyib o'lchab"), findsOneWidget);
         expect(find.text(UnitSpec.liter.packageToggleTitle), findsOneWidget);
 
         // Switch back to Dona
@@ -234,7 +231,7 @@ void main() {
         await tester.pump();
 
         expect(
-          find.textContaining('bu faqat qadoq hajmi'),
+          find.text('1 blok = 6 dona'),
           findsOneWidget,
         );
 
@@ -245,6 +242,8 @@ void main() {
           250,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(blokSegment);
+        await tester.pumpAndSettle();
         await tester.tap(blokSegment);
         await tester.pump();
 

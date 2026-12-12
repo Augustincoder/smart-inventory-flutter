@@ -6,6 +6,7 @@ import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../sync/sync_engine.dart';
+import '../../../sync/sync_state.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../pos/presentation/pos_controller.dart';
@@ -51,9 +52,9 @@ class RoleShellScreen extends ConsumerWidget {
       icon: Icons.receipt_long_rounded,
     ),
     _ShellTab(
-      location: '/sync',
-      label: AppStringsUz.tabSync,
-      icon: Icons.sync_rounded,
+      location: '/debts',
+      label: AppStringsUz.tabDebts,
+      icon: Icons.menu_book_rounded,
     ),
   ];
 
@@ -165,7 +166,7 @@ class RoleShellScreen extends ConsumerWidget {
 
     if (location.startsWith('/stock')) return 1;
     if (location.startsWith('/sales')) return 2;
-    if (location.startsWith('/sync')) return 3;
+    if (location.startsWith('/debts')) return 3;
     return 0;
   }
 
@@ -249,6 +250,7 @@ class RoleShellScreen extends ConsumerWidget {
           ],
         ),
         actions: [
+          _CompactSyncAction(isOwner: isOwner),
           IconButton(
             tooltip: AppStringsUz.logout,
             onPressed: () => _handleLogout(context, ref, user),
@@ -284,6 +286,71 @@ class RoleShellScreen extends ConsumerWidget {
               .toList(growable: false),
         ),
       ),
+    );
+  }
+}
+
+/// Compact AppBar sync status icon with badge when attention is needed.
+class _CompactSyncAction extends ConsumerWidget {
+  const _CompactSyncAction({required this.isOwner});
+
+  final bool isOwner;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final syncState = ref.watch(syncEngineProvider);
+    final targetRoute = isOwner ? '/owner/settings' : '/sync';
+    final isOffline = !syncState.isOnline || syncState.phase == SyncPhase.offline;
+    final hasFailed = syncState.failedCount > 0;
+    final unsynced = syncState.totalUnsynced;
+
+    if (syncState.phase == SyncPhase.syncing) {
+      return IconButton(
+        tooltip: AppStringsUz.syncingNow,
+        onPressed: () => context.go(targetRoute),
+        icon: const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+
+    final IconData iconData;
+    final Color iconColor;
+    final String tooltip;
+
+    if (hasFailed) {
+      iconData = Icons.sync_problem_rounded;
+      iconColor = AppColors.crimson;
+      tooltip = AppStringsUz.failedBanner(syncState.failedCount);
+    } else if (isOffline) {
+      iconData = Icons.cloud_off_rounded;
+      iconColor = AppColors.amber;
+      tooltip = AppStringsUz.offlinePendingBanner(unsynced);
+    } else if (unsynced > 0) {
+      iconData = Icons.cloud_upload_outlined;
+      iconColor = AppColors.amber;
+      tooltip = AppStringsUz.pendingBanner(unsynced);
+    } else {
+      iconData = Icons.cloud_done_outlined;
+      iconColor = AppColors.emerald;
+      tooltip = AppStringsUz.syncedAll;
+    }
+
+    Widget icon = Icon(iconData, size: 20, color: iconColor);
+    if (unsynced > 0) {
+      icon = Badge.count(
+        count: unsynced,
+        backgroundColor: hasFailed ? AppColors.crimson : AppColors.amber,
+        child: icon,
+      );
+    }
+
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: () => context.go(targetRoute),
+      icon: icon,
     );
   }
 }

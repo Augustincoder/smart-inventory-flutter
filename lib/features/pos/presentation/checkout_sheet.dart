@@ -370,6 +370,9 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                       if (!_showDiscountInput) {
                         _discountController.clear();
                         _discountError = null;
+                        _mixedCardController.clear();
+                        _mixedCashController.clear();
+                        _mixedError = null;
                       }
                     });
                   },
@@ -408,6 +411,9 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                           _discountController.text =
                               sel ? DecimalUtils.toInputMoneyString(disc) : '';
                           _discountError = null;
+                          _mixedCardController.clear();
+                          _mixedCashController.clear();
+                          _mixedError = null;
                         });
                       },
                     );
@@ -423,7 +429,12 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                   decimal: true,
                 ),
                 inputFormatters: [DecimalTextInputFormatter(decimalRange: 2)],
-                onChanged: (_) => setState(() => _discountError = null),
+                onChanged: (_) => setState(() {
+                  _discountError = null;
+                  _mixedCardController.clear();
+                  _mixedCashController.clear();
+                  _mixedError = null;
+                }),
                 decoration: InputDecoration(
                   labelText: 'Chegirma summasi (so\'m)',
                   errorText: _discountError ?? discErr,

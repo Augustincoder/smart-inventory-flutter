@@ -419,7 +419,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             ),
             const SizedBox(height: AppSpacing.md),
             const Text(
-              '1. Qabul qilish birligi',
+              'Birlik',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -437,7 +437,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                 ButtonSegment<ReceiptInputMode>(
                   value: ReceiptInputMode.package,
                   icon: const Icon(Icons.inventory_2_outlined, size: 17),
-                  label: Text('Qadoq ($_packLabel)'),
+                  label: Text(_packLabel),
                 ),
               ],
               selected: <ReceiptInputMode>{_mode},
@@ -568,7 +568,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             ],
             const SizedBox(height: AppSpacing.md),
             const Text(
-              '2. Narxni kiritish usuli',
+              'Narx',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -734,7 +734,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
               const SizedBox(height: AppSpacing.sm),
               AppAlertBanner(
                 message:
-                    'Diqqat: Kelish narxi sotuv narxidan (${DecimalUtils.formatUzs(widget.sellingPrice!)}) yuqori!',
+                    'Kelish narxi sotuv narxidan yuqori (${DecimalUtils.formatUzs(widget.sellingPrice!)})',
                 tone: AppAlertTone.warning,
               ),
             ],

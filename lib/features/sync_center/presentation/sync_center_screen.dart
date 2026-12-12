@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,8 @@ import '../../../sync/sync_state.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../auth/presentation/server_url_dialog.dart';
+import '../../update/presentation/update_controller.dart';
+import '../../update/presentation/update_dialog.dart';
 
 final _outboxEventsProvider = StreamProvider<List<SyncOutboxData>>((ref) {
   return ref.watch(appDatabaseProvider).syncDao.watchOutboxEvents();
@@ -160,6 +163,7 @@ class SyncCenterScreen extends ConsumerWidget {
     final outboxAsync = ref.watch(_outboxEventsProvider);
     final user = ref.watch(authControllerProvider).user;
     final isOwner = user?.role == UserRole.owner;
+    final updateState = ref.watch(updateControllerProvider);
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -323,6 +327,94 @@ class SyncCenterScreen extends ConsumerWidget {
                     icon: const Icon(Icons.dns_outlined),
                   ),
                 ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        AppSurfaceCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color:
+                      updateState.hasUpdate
+                          ? AppColors.emeraldBg
+                          : AppColors.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(
+                    color:
+                        updateState.hasUpdate
+                            ? AppColors.emeraldBorder
+                            : AppColors.border,
+                  ),
+                ),
+                child: Icon(
+                  Icons.system_update_rounded,
+                  color:
+                      updateState.hasUpdate
+                          ? AppColors.emerald
+                          : AppColors.brandSlate,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ilova versiyasi: v${updateState.installedVersionName}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                    Text(
+                      updateState.hasUpdate
+                          ? 'Yangi v${updateState.availableUpdate!.latestVersionName} tayyor'
+                          : (updateState.errorMessage ?? 'Eng so\'nggi versiya'),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color:
+                            updateState.hasUpdate
+                                ? AppColors.emeraldInk
+                                : AppColors.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton.tonal(
+                onPressed:
+                    updateState.stage == UpdateDownloadStage.checking
+                        ? null
+                        : () async {
+                          if (updateState.hasUpdate) {
+                            await showAppUpdateDialog(context);
+                            return;
+                          }
+                          final res = await ref
+                              .read(updateControllerProvider.notifier)
+                              .checkForUpdate(silent: false);
+                          if (!context.mounted) return;
+                          if (res != null && res.updateAvailable) {
+                            await showAppUpdateDialog(context);
+                          } else if (res != null) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Ilova eng so\'nggi versiyada'),
+                              ),
+                            );
+                          }
+                        },
+                child: Text(
+                  updateState.stage == UpdateDownloadStage.checking
+                      ? 'Tekshirilmoqda...'
+                      : (updateState.hasUpdate ? 'Yangilash' : 'Tekshirish'),
+                ),
               ),
             ],
           ),

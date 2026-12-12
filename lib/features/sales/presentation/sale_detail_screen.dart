@@ -318,20 +318,26 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                             ),
                           ),
                         if (cashierName == null) const Spacer(),
-                        StatusPill(
-                          label:
-                              syncStatus == 'synced'
-                                  ? AppStringsUz.syncedAll
-                                  : syncStatus == 'failed'
-                                  ? AppStringsUz.statusFailed
-                                  : AppStringsUz.statusPending,
-                          tone:
-                              syncStatus == 'synced'
-                                  ? StatusTone.success
-                                  : syncStatus == 'failed'
-                                  ? StatusTone.danger
-                                  : StatusTone.warning,
-                        ),
+                        if (syncStatus == 'synced')
+                          const Tooltip(
+                            message: 'Saqlangan',
+                            child: Icon(
+                              Icons.done_all_rounded,
+                              size: 18,
+                              color: AppColors.emerald,
+                            ),
+                          )
+                        else
+                          StatusPill(
+                            label:
+                                syncStatus == 'failed'
+                                    ? AppStringsUz.statusFailed
+                                    : AppStringsUz.statusPending,
+                            tone:
+                                syncStatus == 'failed'
+                                    ? StatusTone.danger
+                                    : StatusTone.warning,
+                          ),
                       ],
                     ),
                     if (note != null && note.isNotEmpty) ...[

@@ -226,19 +226,27 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     return raw;
   }
 
-  StatusPill _syncStatusPill(String status) {
+  Widget _syncStatusIcon(String status) {
     return switch (status) {
-      'synced' => const StatusPill(
-        label: AppStringsUz.syncedAll,
-        tone: StatusTone.success,
+      'synced' => const Tooltip(
+        message: 'Saqlangan',
+        child: Icon(
+          Icons.done_all_rounded,
+          size: 16,
+          color: AppColors.emerald,
+        ),
       ),
       'failed' => const StatusPill(
-        label: AppStringsUz.statusFailed,
+        label: 'Xato',
         tone: StatusTone.danger,
       ),
-      _ => const StatusPill(
-        label: AppStringsUz.statusPending,
-        tone: StatusTone.warning,
+      _ => const Tooltip(
+        message: 'Kutilmoqda',
+        child: Icon(
+          Icons.schedule_rounded,
+          size: 16,
+          color: AppColors.amber,
+        ),
       ),
     };
   }
@@ -651,7 +659,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                                                 tone: StatusTone.warning,
                                               ),
                                             ),
-                                          _syncStatusPill(sale.syncStatus),
+                                          _syncStatusIcon(sale.syncStatus),
                                         ],
                                       ),
                                       const SizedBox(height: 5),

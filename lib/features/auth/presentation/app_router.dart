@@ -23,11 +23,14 @@ import 'auth_controller.dart';
 import 'login_screen.dart';
 import 'users_management_screen.dart';
 
+final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshListenable = _RouterRefreshNotifier(ref);
   ref.onDispose(refreshListenable.dispose);
 
   final router = GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: '/login',
     refreshListenable: refreshListenable,
     redirect: (context, state) {

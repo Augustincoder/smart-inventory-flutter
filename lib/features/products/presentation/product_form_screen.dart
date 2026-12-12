@@ -567,11 +567,6 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                         onSelectionChanged:
                             (sel) => _onUnitTypeChanged(sel.first),
                       ),
-                      const SizedBox(height: 10),
-                      AppAlertBanner(
-                        message: spec.descriptionUz,
-                        tone: AppAlertTone.info,
-                      ),
                       const SizedBox(height: 6),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
@@ -596,10 +591,6 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
-                        ),
-                        subtitle: const Text(
-                          'Kirimda qadoqlab kiritish uchun',
-                          style: TextStyle(fontSize: 12),
                         ),
                       ),
                       if (_hasPackage) ...[
@@ -663,11 +654,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                         ),
                         if (parsedPackQty != null &&
                             parsedPackQty > Decimal.one) ...[
-                          const SizedBox(height: 10),
-                          AppAlertBanner(
-                            message:
-                                'Qoida: 1 $packNameDisplay = ${DecimalUtils.formatQty(parsedPackQty, unitType: _unitType)} (bu faqat qadoq hajmi — ombor qoldig\'i pastda kiritiladi)',
-                            tone: AppAlertTone.info,
+                          const SizedBox(height: 8),
+                          Text(
+                            '1 $packNameDisplay = ${DecimalUtils.formatQty(parsedPackQty, unitType: _unitType)}',
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.emeraldInk,
+                              ),
+                            ),
                           ),
                         ],
                       ],
@@ -780,7 +776,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                         ],
                         decoration: InputDecoration(
                           labelText:
-                              'Minimal qoldiq (${spec.shortLabel}) — bozorlik chegarasi',
+                              'Kam qolish chegarasi (${spec.shortLabel})',
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -788,9 +784,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                         contentPadding: EdgeInsets.zero,
                         value: _isQuickPick,
                         onChanged: (val) => setState(() => _isQuickPick = val),
-                        title: const Text(
-                          'Tezkor tugmalarga chiqarish (Quick-Pick)',
-                        ),
+                        title: const Text('Tezkor tugmaga qo\'shish'),
                       ),
                     ],
                   ),
@@ -798,12 +792,12 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                 const SizedBox(height: AppSpacing.md),
                 if (!_isEditing)
                   AppSectionCard(
-                    title: 'Boshlang\'ich ombor qoldig\'i (ixtiyoriy)',
+                    title: 'Boshlang\'ich qoldiq (ixtiyoriy)',
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         const Text(
-                          'Hozir do\'konda bor bo\'lsa kiriting — saqlash bilan darhol omborga kirim qilinadi. Bo\'sh qoldirsangiz 0 bo\'ladi.',
+                          'Do\'konda hozir bor bo\'lsa kiriting.',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: AppColors.inkSecondary,

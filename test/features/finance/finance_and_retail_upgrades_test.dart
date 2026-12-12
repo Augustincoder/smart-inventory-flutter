@@ -312,12 +312,12 @@ void main() {
           overrides: [
             financeApiProvider.overrideWithValue(_FakeFinanceApi()),
           ],
-          child: const MaterialApp(home: DebtLedgerScreen()),
+          child: const MaterialApp(home: Scaffold(body: DebtLedgerScreen())),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Nasiya daftari'), findsOneWidget);
+      expect(find.text("Jami nasiya qoldig'i"), findsOneWidget);
       expect(find.text('Alisher aka'), findsOneWidget);
       expect(find.text("45 000 so'm"), findsWidgets);
     });
