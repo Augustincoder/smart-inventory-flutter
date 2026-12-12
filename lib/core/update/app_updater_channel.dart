@@ -34,8 +34,8 @@ class AppUpdaterChannel {
   Future<InstalledAppInfo> getAppInfo() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return const InstalledAppInfo(
-        versionCode: 2,
-        versionName: '1.1.0',
+        versionCode: 3,
+        versionName: '1.2.0',
         supportedAbis: ['arm64-v8a'],
       );
     }
@@ -43,21 +43,21 @@ class AppUpdaterChannel {
       final raw = await _channel.invokeMapMethod<String, dynamic>('getAppInfo');
       if (raw == null) {
         return const InstalledAppInfo(
-          versionCode: 2,
-          versionName: '1.1.0',
+          versionCode: 3,
+          versionName: '1.2.0',
           supportedAbis: ['arm64-v8a'],
         );
       }
       final abisRaw = raw['supportedAbis'] as List<dynamic>? ?? const [];
       return InstalledAppInfo(
-        versionCode: (raw['versionCode'] as num?)?.toInt() ?? 2,
-        versionName: raw['versionName'] as String? ?? '1.1.0',
+        versionCode: (raw['versionCode'] as num?)?.toInt() ?? 3,
+        versionName: raw['versionName'] as String? ?? '1.2.0',
         supportedAbis: abisRaw.map((e) => e.toString()).toList(growable: false),
       );
     } on MissingPluginException {
       return const InstalledAppInfo(
-        versionCode: 2,
-        versionName: '1.1.0',
+        versionCode: 3,
+        versionName: '1.2.0',
         supportedAbis: ['arm64-v8a'],
       );
     }

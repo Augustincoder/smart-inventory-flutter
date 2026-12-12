@@ -20,8 +20,8 @@ enum UpdateDownloadStage {
 class UpdateState {
   const UpdateState({
     this.stage = UpdateDownloadStage.idle,
-    this.installedVersionName = '1.1.0',
-    this.installedVersionCode = 2,
+    this.installedVersionName = '1.2.0',
+    this.installedVersionCode = 3,
     this.availableUpdate,
     this.progress = 0.0,
     this.needsInstallPermission = false,
