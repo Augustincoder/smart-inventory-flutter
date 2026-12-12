@@ -3,6 +3,7 @@ param(
     [string]$Notes = "",
     [int]$MinVersionCode = 0,
     [switch]$SkipBuild,
+    [switch]$DryRun,
     [string]$InternalApiKey = ""
 )
 
@@ -11,18 +12,55 @@ param(
 # Builds split-ABI release APKs, creates a GitHub Release with version_code + sha256
 # metadata (picked up automatically by the backend OTA updater), and optionally
 # notifies the backend with an X-Internal-Api-Key.
+#
+# Version code convention: `version: X.Y.Z+YYYYMMDDNN` (e.g. 1.2.2+2026121301).
+# `NN` is the publish sequence for that day (01, 02, 03...), so several releases
+# can ship in one day. The updater compares version_code numerically, therefore
+# every new release MUST use a strictly greater code than all published releases;
+# this script refuses to publish otherwise.
 
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
 $pubspec = Get-Content pubspec.yaml -Raw
 if ($pubspec -notmatch "(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)\s*$") {
-    throw "pubspec.yaml version must look like 1.2.0+3"
+    throw "pubspec.yaml version must look like 1.2.2+2026121301"
 }
 $versionName = $Matches[1]
-$versionCode = [int]$Matches[2]
+$versionCode = [long]$Matches[2]
+if ($versionCode -gt 2100000000) {
+    throw "version code $versionCode exceeds the Android maximum of 2100000000"
+}
 if ($MinVersionCode -le 0) { $MinVersionCode = 1 }
+
+# The OTA updater only compares version codes. Publishing a code that is not
+# higher than an existing release strands devices on the older build, so always
+# publish monotonically increasing codes (YYYYMMDDNN keeps this true).
+$publishedCodes = @()
+$releaseBodies = gh api "repos/{owner}/{repo}/releases?per_page=100" --paginate --jq ".[].body" 2>$null
+foreach ($releaseBody in $releaseBodies) {
+    if ($releaseBody -match "(?m)^\s*version_code\s*:\s*(\d+)\s*$") {
+        $publishedCodes += [long]$Matches[1]
+    }
+}
+$highestPublishedCode = ($publishedCodes | Measure-Object -Maximum).Maximum
+if ($null -eq $highestPublishedCode) { $highestPublishedCode = 0 }
+if ($versionCode -le $highestPublishedCode) {
+    throw "version code $versionCode must be greater than the highest published code $highestPublishedCode. Bump the YYYYMMDDNN suffix (e.g. 2026121302) before publishing."
+}
+
+# Reuse the plain `vX.Y.Z` tag when free; add the build code when the same
+# version ships again on the same day.
 $tag = "v$versionName"
+$existingTags = gh release list --limit 100 --json tagName --jq ".[].tagName" 2>$null
+if ($existingTags -contains $tag) {
+    $tag = "v$versionName+$versionCode"
+}
+
+if ($DryRun) {
+    Write-Host "Dry run: would publish $tag (version_code $versionCode, min_version_code $MinVersionCode). Highest published code: $highestPublishedCode."
+    exit 0
+}
 
 if (-not $SkipBuild) {
     flutter build apk --release --split-per-abi "--dart-define=API_BASE_URL=$ApiBaseUrl"
