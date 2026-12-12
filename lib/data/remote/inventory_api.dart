@@ -40,6 +40,7 @@ class ParsedInvoiceLineDto {
     this.matchedPackageQty,
     this.matchedSellingPrice,
     this.matchedCostPrice,
+    this.packageSize,
     required this.inputMode,
     required this.inputQty,
     required this.inputCost,
@@ -56,6 +57,7 @@ class ParsedInvoiceLineDto {
   final Decimal? matchedPackageQty;
   final Decimal? matchedSellingPrice;
   final Decimal? matchedCostPrice;
+  final Decimal? packageSize;
   final ReceiptInputMode inputMode;
   final Decimal inputQty;
   final Decimal inputCost;
@@ -83,6 +85,10 @@ class ParsedInvoiceLineDto {
           json['matched_cost_price'] == null
               ? null
               : Decimal.parse(json['matched_cost_price'].toString()),
+      packageSize:
+          json['package_size'] == null
+              ? null
+              : Decimal.parse(json['package_size'].toString()),
       inputMode:
           modeRaw == 'package'
               ? ReceiptInputMode.package

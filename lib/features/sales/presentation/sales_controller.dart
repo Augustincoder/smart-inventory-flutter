@@ -7,7 +7,9 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/device_id.dart';
 import '../../../data/local/app_database.dart';
+import '../../../data/remote/sales_api.dart';
 import '../../../sync/sync_engine.dart';
 
 class SalesOperationException implements Exception {
@@ -17,6 +19,71 @@ class SalesOperationException implements Exception {
 
   @override
   String toString() => 'SalesOperationException: $message';
+}
+
+class SaleRecordSummary {
+  const SaleRecordSummary({
+    required this.id,
+    required this.totalAmount,
+    this.totalCost,
+    required this.paymentType,
+    this.note,
+    required this.soldAt,
+    required this.syncStatus,
+    this.cashierName,
+    this.itemCount,
+    this.isReturned = false,
+    this.hasPartialReturn = false,
+    this.isLocalOnly = false,
+  });
+
+  final String id;
+  final Decimal totalAmount;
+  final Decimal? totalCost;
+  final String paymentType;
+  final String? note;
+  final DateTime soldAt;
+  final String syncStatus;
+  final String? cashierName;
+  final int? itemCount;
+  final bool isReturned;
+  final bool hasPartialReturn;
+  final bool isLocalOnly;
+
+  String get shortId =>
+      id.length >= 6 ? '#${id.substring(0, 6).toUpperCase()}' : '#$id';
+
+  factory SaleRecordSummary.fromRemote(RemoteSaleDto dto) {
+    final hasAnyReturn = dto.items.any((i) => i.returnedQuantity > Decimal.zero);
+    return SaleRecordSummary(
+      id: dto.id,
+      totalAmount: dto.totalAmount,
+      totalCost: dto.totalCost,
+      paymentType: dto.paymentType,
+      note: dto.note,
+      soldAt: dto.soldAt,
+      syncStatus: 'synced',
+      cashierName: dto.cashierName,
+      itemCount: dto.items.length,
+      isReturned: dto.isReturned,
+      hasPartialReturn: !dto.isReturned && hasAnyReturn,
+      isLocalOnly: false,
+    );
+  }
+
+  factory SaleRecordSummary.fromLocal(LocalSale local, {int? itemCount}) {
+    return SaleRecordSummary(
+      id: local.id,
+      totalAmount: local.totalAmount,
+      totalCost: null,
+      paymentType: local.paymentType,
+      note: local.note,
+      soldAt: local.soldAt,
+      syncStatus: local.syncStatus,
+      itemCount: itemCount,
+      isLocalOnly: true,
+    );
+  }
 }
 
 class ReturnLineInput {
@@ -142,6 +209,42 @@ class SalesController {
 
     unawaited(_ref.read(syncEngineProvider.notifier).syncNow());
     return eventId;
+  }
+
+  /// Submits a partial or full return directly to the server for remote-fetched sales.
+  Future<RemoteSaleDto> submitRemoteReturn({
+    required String saleId,
+    required List<ReturnLineInput> lines,
+    String? note,
+  }) async {
+    if (lines.isEmpty) {
+      throw const SalesOperationException(AppStringsUz.returnSelectAtLeastOne);
+    }
+
+    final payloadItems = <Map<String, dynamic>>[];
+    for (final line in lines) {
+      final qty = DecimalUtils.roundQty(line.quantity);
+      if (qty <= Decimal.zero) {
+        throw const SalesOperationException(AppStringsUz.writeOffInvalidQty);
+      }
+      payloadItems.add(<String, dynamic>{
+        'sale_item_id': line.saleItemId,
+        'quantity': DecimalUtils.toApiQtyString(qty),
+      });
+    }
+
+    final api = _ref.read(salesApiProvider);
+    final deviceId = _ref.read(deviceIdProvider);
+    final updated = await api.returnSale(
+      saleId: saleId,
+      idempotencyKey: 'ret-${_uuid.v4()}',
+      deviceId: deviceId,
+      items: payloadItems,
+      note: note,
+      occurredAt: DateTime.now().toUtc(),
+    );
+    unawaited(_ref.read(syncEngineProvider.notifier).syncNow());
+    return updated;
   }
 
   /// Records an offline write-off (`spisaniya`) with mandatory reason and negative delta.

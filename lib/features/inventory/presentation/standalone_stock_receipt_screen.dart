@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +18,19 @@ import '../domain/receipt_models.dart';
 import 'inventory_controller.dart';
 import 'invoice_review_screen.dart';
 import 'receipt_line_sheet.dart';
+
+final _negativeStockProductsProvider =
+    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
+      return ref
+          .watch(appDatabaseProvider)
+          .productDao
+          .watchActiveProducts()
+          .map(
+            (list) => list
+                .where((e) => e.effectiveStock < Decimal.zero)
+                .toList(growable: false),
+          );
+    });
 
 class StandaloneStockReceiptScreen extends ConsumerStatefulWidget {
   const StandaloneStockReceiptScreen({super.key});
@@ -60,6 +75,7 @@ class _StandaloneStockReceiptScreenState
       packageQty: p.packageQty,
       defaultUnitCost: p.costPrice ?? Decimal.zero,
       sellingPrice: p.sellingPrice,
+      currentStock: entry.effectiveStock,
     );
     if (draft != null && mounted) {
       setState(() {
@@ -87,11 +103,13 @@ class _StandaloneStockReceiptScreenState
       packageName: existing.packageName,
       packageQty: existing.packageQty,
       defaultUnitCost:
-          productEntry?.product.costPrice ?? existing.inputCost,
+          productEntry?.product.costPrice ?? existing.resolvedUnitCost,
       initialQty: existing.inputQty,
       initialCost: existing.inputCost,
       initialMode: existing.inputMode,
+      initialPackageQtyOverride: existing.packageQtyOverride,
       sellingPrice: productEntry?.product.sellingPrice,
+      currentStock: productEntry?.effectiveStock,
     );
     if (draft != null && mounted) {
       setState(() => _lines[index] = draft);
@@ -230,16 +248,30 @@ class _StandaloneStockReceiptScreenState
     if (_lines.isEmpty) return;
     setState(() => _submitting = true);
     try {
-      await ref
+      final result = await ref
           .read(inventoryControllerProvider)
           .submitOfflineReceipt(
             lines: _lines,
             supplierNote: _supplierController.text,
           );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStringsUz.receiptSavedSuccess)),
-      );
+      if (result.status == ReceiptSubmitStatus.syncError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.crimson,
+            content: Text(
+              result.errorMessage ?? 'Serverga sinxronlashda xatolik yuz berdi',
+            ),
+          ),
+        );
+        setState(() => _submitting = false);
+        return;
+      }
+      final msg =
+          result.status == ReceiptSubmitStatus.synced
+              ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
+              : AppStringsUz.receiptSavedSuccess;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       context.go('/owner/inventory');
     } on InventoryOperationException catch (e) {
       if (mounted) {
@@ -264,6 +296,7 @@ class _StandaloneStockReceiptScreenState
         _query.trim().isEmpty
             ? null
             : ref.watch(productSearchProvider(_query));
+    final negProductsAsync = ref.watch(_negativeStockProductsProvider);
 
     return Column(
       children: [
@@ -319,6 +352,51 @@ class _StandaloneStockReceiptScreenState
                     label: const Text(AppStringsUz.aiInvoiceScanButton),
                   ),
                 ],
+              ),
+              negProductsAsync.when(
+                data: (negList) {
+                  if (negList.isEmpty || _query.trim().isNotEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: SizedBox(
+                      height: 36,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: negList.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, idx) {
+                          final entry = negList[idx];
+                          return ActionChip(
+                            backgroundColor: AppColors.crimsonBg,
+                            side: const BorderSide(
+                              color: AppColors.crimsonBorder,
+                            ),
+                            avatar: const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 16,
+                              color: AppColors.crimson,
+                            ),
+                            label: Text(
+                              '${entry.product.name} (${DecimalUtils.formatQty(entry.effectiveStock)})',
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.crimsonInk,
+                                ),
+                              ),
+                            ),
+                            onPressed: () => unawaited(_addProduct(entry)),
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                },
+                loading: () => const SizedBox.shrink(),
+                error: (_, _) => const SizedBox.shrink(),
               ),
             ],
           ),
@@ -396,6 +474,15 @@ class _StandaloneStockReceiptScreenState
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final line = _lines[index];
+                        final packLabel =
+                            (line.packageName != null &&
+                                    line.packageName!.trim().isNotEmpty)
+                                ? line.packageName!.trim()
+                                : 'qadoq';
+                        final qtyDetail =
+                            line.inputMode == ReceiptInputMode.package
+                                ? '${DecimalUtils.formatQty(line.inputQty)} $packLabel × ${DecimalUtils.formatQty(line.effectivePackageQty)} = +${DecimalUtils.formatQty(line.resolvedBaseQty, unitType: line.unitType)}'
+                                : '+${DecimalUtils.formatQty(line.resolvedBaseQty, unitType: line.unitType)}';
                         return AppSurfaceCard(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
@@ -416,13 +503,22 @@ class _StandaloneStockReceiptScreenState
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      '+${DecimalUtils.formatQty(line.resolvedBaseQty, unitType: line.unitType)} • '
+                                      '$qtyDetail • ${DecimalUtils.formatUzs(line.resolvedUnitCost)}/${line.unitType}',
+                                      style: AppTypography.tabular(
+                                        const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.inkSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
                                       'Jami: ${DecimalUtils.formatUzs(line.lineCost)}',
                                       style: AppTypography.tabular(
                                         const TextStyle(
-                                          fontSize: 12.5,
+                                          fontSize: 13,
                                           color: AppColors.emeraldInk,
-                                          fontWeight: FontWeight.w600,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                       ),
                                     ),
@@ -430,9 +526,30 @@ class _StandaloneStockReceiptScreenState
                                 ),
                               ),
                               IconButton(
-                                onPressed:
-                                    () =>
-                                        setState(() => _lines.removeAt(index)),
+                                onPressed: () {
+                                  final removed = line;
+                                  setState(() => _lines.removeAt(index));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        '${removed.productName} olib tashlandi',
+                                      ),
+                                      action: SnackBarAction(
+                                        label: 'Qaytarish',
+                                        onPressed: () {
+                                          if (mounted) {
+                                            setState(
+                                              () => _lines.insert(
+                                                index.clamp(0, _lines.length),
+                                                removed,
+                                              ),
+                                            );
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                  );
+                                },
                                 icon: const Icon(
                                   Icons.delete_outline_rounded,
                                   color: AppColors.crimson,
@@ -480,7 +597,17 @@ class _StandaloneStockReceiptScreenState
                 child: FilledButton(
                   onPressed:
                       _lines.isEmpty || _submitting ? null : _saveReceipt,
-                  child: const Text(AppStringsUz.save),
+                  child:
+                      _submitting
+                          ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                          : const Text(AppStringsUz.save),
                 ),
               ),
             ],

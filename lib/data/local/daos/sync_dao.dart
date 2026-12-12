@@ -51,8 +51,11 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
   }
 
   /// Applies all `/sync/push` results in a single atomic Drift transaction.
-  Future<void> applyPushResults(List<SyncEventResultDto> results) async {
-    if (results.isEmpty) return;
+  Future<void> applyPushResults(
+    List<SyncEventResultDto> results, {
+    List<LocalProductsCompanion> updatedProducts = const [],
+  }) async {
+    if (results.isEmpty && updatedProducts.isEmpty) return;
     await transaction(() async {
       for (final r in results) {
         if (r.status == 'applied' || r.status == 'duplicate') {
@@ -87,6 +90,11 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
             const LocalSalesCompanion(syncStatus: Value('failed')),
           );
         }
+      }
+      if (updatedProducts.isNotEmpty) {
+        await batch((b) {
+          b.insertAllOnConflictUpdate(localProducts, updatedProducts);
+        });
       }
     });
   }
@@ -224,5 +232,14 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
         value: Value(value),
       ),
     );
+  }
+
+  Future<void> clearLastPullCursor() async {
+    await (delete(syncMetadata)..where((t) => t.key.equals('last_pull_at'))).go();
+  }
+
+  Future<SyncOutboxData?> getOutboxEvent(String eventId) {
+    return (select(syncOutbox)..where((t) => t.eventId.equals(eventId)))
+        .getSingleOrNull();
   }
 }

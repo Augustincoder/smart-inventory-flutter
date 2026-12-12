@@ -20,6 +20,7 @@ final syncEngineProvider = NotifierProvider<SyncEngine, SyncState>(
 /// Single-flight Push-Before-Pull synchronization engine.
 class SyncEngine extends Notifier<SyncState> {
   bool _isSyncing = false;
+  bool _resyncRequested = false;
   StreamSubscription<({int pending, int failed})>? _outboxSub;
   StreamSubscription<bool>? _connectivitySub;
 
@@ -76,7 +77,10 @@ class SyncEngine extends Notifier<SyncState> {
 
   /// Executes Push-before-Pull guarded by a single-flight mutex.
   Future<void> syncNow() async {
-    if (_isSyncing) return;
+    if (_isSyncing) {
+      _resyncRequested = true;
+      return;
+    }
 
     final auth = ref.read(authControllerProvider);
     if (auth.status != AuthStatus.authenticated) return;
@@ -151,7 +155,12 @@ class SyncEngine extends Notifier<SyncState> {
             deviceId: deviceId,
             events: events,
           );
-          await db.syncDao.applyPushResults(pushResp.results);
+          await db.syncDao.applyPushResults(
+            pushResp.results,
+            updatedProducts: pushResp.updatedProducts
+                .map((p) => p.toCompanion())
+                .toList(growable: false),
+          );
           if (!ref.mounted) return;
           if (pushResp.results.isEmpty) break;
         } on ApiException catch (e) {
@@ -222,7 +231,18 @@ class SyncEngine extends Notifier<SyncState> {
       }
     } finally {
       _isSyncing = false;
+      if (_resyncRequested && ref.mounted) {
+        _resyncRequested = false;
+        unawaited(syncNow());
+      }
     }
+  }
+
+  /// Clears incremental cursor and runs a full Push-before-Pull sync.
+  Future<void> forceFullSync() async {
+    final db = ref.read(appDatabaseProvider);
+    await db.syncDao.clearLastPullCursor();
+    await syncNow();
   }
 
   Future<void> _handlePushFailure(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -5,18 +7,92 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
-import '../../../data/local/app_database.dart';
+import '../../../data/remote/sales_api.dart';
 import '../../pos/domain/pos_models.dart';
 import 'sales_controller.dart';
 
-class SaleDetailScreen extends ConsumerWidget {
+class _ReturnTargetItem {
+  const _ReturnTargetItem({
+    required this.saleItemId,
+    required this.productId,
+    required this.name,
+    required this.unitType,
+    required this.quantity,
+    required this.returnedQuantity,
+    required this.unitPrice,
+    required this.lineTotal,
+    this.unitCostSnapshot,
+  });
+
+  final String saleItemId;
+  final String productId;
+  final String name;
+  final String unitType;
+  final Decimal quantity;
+  final Decimal returnedQuantity;
+  final Decimal unitPrice;
+  final Decimal lineTotal;
+  final Decimal? unitCostSnapshot;
+
+  Decimal get remaining => DecimalUtils.roundQty(quantity - returnedQuantity);
+}
+
+class SaleDetailScreen extends ConsumerStatefulWidget {
   const SaleDetailScreen({required this.saleId, super.key});
 
   final String saleId;
+
+  @override
+  ConsumerState<SaleDetailScreen> createState() => _SaleDetailScreenState();
+}
+
+class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
+  RemoteSaleDto? _remoteSale;
+  bool _loadingRemote = false;
+  String? _remoteError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_fetchRemoteSale());
+    });
+  }
+
+  Future<void> _fetchRemoteSale() async {
+    setState(() {
+      _loadingRemote = true;
+      _remoteError = null;
+    });
+    try {
+      final dto = await ref.read(salesApiProvider).getSale(widget.saleId);
+      if (mounted) {
+        setState(() {
+          _remoteSale = dto;
+          _loadingRemote = false;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _remoteError = e.message;
+          _loadingRemote = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _remoteError = AppStringsUz.networkError;
+          _loadingRemote = false;
+        });
+      }
+    }
+  }
 
   String _paymentLabel(String raw) {
     for (final p in PaymentType.values) {
@@ -25,159 +101,374 @@ class SaleDetailScreen extends ConsumerWidget {
     return raw;
   }
 
-  Future<void> _openReturnSheet(
-    BuildContext context,
-    WidgetRef ref,
-    List<LocalSaleItem> items,
-  ) async {
+  Future<void> _openReturnSheet({
+    required List<_ReturnTargetItem> items,
+    required bool isRemoteOnly,
+  }) async {
     final returnable = items
-        .where((i) => i.quantity - i.returnedQuantity > Decimal.zero)
+        .where((i) => i.remaining > Decimal.zero)
         .toList(growable: false);
     if (returnable.isEmpty) return;
 
-    final result = await showModalBottomSheet<bool>(
+    final updatedRemote = await showModalBottomSheet<RemoteSaleDto?>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _ReturnSheet(saleId: saleId, items: returnable),
+      builder:
+          (_) => _ReturnSheet(
+            saleId: widget.saleId,
+            items: returnable,
+            isRemoteOnly: isRemoteOnly,
+          ),
     );
 
-    if (result == true && context.mounted) {
+    if (!mounted) return;
+    if (updatedRemote != null) {
+      if (updatedRemote.id == widget.saleId && isRemoteOnly) {
+        setState(() => _remoteSale = updatedRemote);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text(AppStringsUz.returnSuccess)),
       );
+      if (!isRemoteOnly) {
+        unawaited(_fetchRemoteSale());
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final saleAsync = ref.watch(saleDetailProvider(saleId));
-    final itemsAsync = ref.watch(saleItemsProvider(saleId));
+  Widget build(BuildContext context) {
+    final saleAsync = ref.watch(saleDetailProvider(widget.saleId));
+    final itemsAsync = ref.watch(saleItemsProvider(widget.saleId));
 
     return saleAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (err, _) => Center(child: Text('Xatolik: $err')),
-      data: (sale) {
-        if (sale == null) {
-          return AppEmptyState(
-            icon: Icons.receipt_long_outlined,
-            title: 'Chek topilmadi',
-            actionLabel: 'Orqaga',
-            onAction: () => context.go('/sales'),
+      data: (localSale) {
+        if (localSale == null) {
+          if (_loadingRemote && _remoteSale == null) {
+            return Column(
+              children: [
+                AppSubPageHeader(
+                  title: 'Chek tafsiloti',
+                  onBack: () => context.go('/sales'),
+                ),
+                const Expanded(
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ],
+            );
+          }
+          final remote = _remoteSale;
+          if (remote == null) {
+            return Column(
+              children: [
+                AppSubPageHeader(
+                  title: 'Chek tafsiloti',
+                  onBack: () => context.go('/sales'),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    child:
+                        _remoteError != null
+                            ? AppErrorState(
+                              message: _remoteError!,
+                              onRetry: _fetchRemoteSale,
+                            )
+                            : AppEmptyState(
+                              icon: Icons.receipt_long_outlined,
+                              title: 'Chek topilmadi',
+                              actionLabel: 'Orqaga',
+                              onAction: () => context.go('/sales'),
+                            ),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          final remoteItems = remote.items
+              .map(
+                (i) => _ReturnTargetItem(
+                  saleItemId: i.id,
+                  productId: i.productId,
+                  name: i.productName ?? 'Tovar',
+                  unitType: i.unitType ?? 'pcs',
+                  quantity: i.quantity,
+                  returnedQuantity: i.returnedQuantity,
+                  unitPrice: i.unitPrice,
+                  lineTotal: i.lineTotal,
+                  unitCostSnapshot: i.unitCostSnapshot,
+                ),
+              )
+              .toList(growable: false);
+
+          return _buildDetailBody(
+            totalAmount: remote.totalAmount,
+            totalCost: remote.totalCost,
+            paymentType: remote.paymentType,
+            soldAt: remote.soldAt,
+            note: remote.note,
+            cashierName: remote.cashierName,
+            deviceId: remote.deviceId,
+            syncStatus: 'synced',
+            items: remoteItems,
+            isRemoteOnly: true,
           );
         }
 
         return itemsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (err, _) => Center(child: Text('Xatolik: $err')),
-          data: (items) {
-            final hasReturnable = items.any(
-              (i) => i.quantity - i.returnedQuantity > Decimal.zero,
-            );
+          data: (localItems) {
+            final remoteItemsMap = {
+              for (final r in _remoteSale?.items ?? const <RemoteSaleItemDto>[])
+                r.productId: r,
+            };
+            final targets = localItems
+                .map(
+                  (i) => _ReturnTargetItem(
+                    saleItemId: i.id,
+                    productId: i.productId,
+                    name: i.productNameSnapshot,
+                    unitType: i.unitTypeSnapshot,
+                    quantity: i.quantity,
+                    returnedQuantity: i.returnedQuantity,
+                    unitPrice: i.unitPrice,
+                    lineTotal: i.lineTotal,
+                    unitCostSnapshot:
+                        remoteItemsMap[i.productId]?.unitCostSnapshot,
+                  ),
+                )
+                .toList(growable: false);
 
-            return Column(
-              children: [
-                AppSubPageHeader(
-                  title: DecimalUtils.formatUzs(sale.totalAmount),
-                  subtitle:
-                      '${DateFormat('dd.MM.yyyy HH:mm').format(sale.soldAt.toLocal())}'
-                      '${sale.note != null ? ' • ${sale.note}' : ''}',
-                  onBack: () => context.go('/sales'),
-                  trailing: StatusPill(label: _paymentLabel(sale.paymentType)),
-                ),
-                Expanded(
-                  child: ListView.separated(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    itemCount: items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      return AppSurfaceCard(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.productNameSnapshot,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.inkPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    '${DecimalUtils.formatQty(item.quantity, unitType: item.unitTypeSnapshot)} × '
-                                    '${DecimalUtils.formatUzs(item.unitPrice)}',
-                                    style: AppTypography.tabular(
-                                      const TextStyle(
-                                        fontSize: 12.5,
-                                        color: AppColors.inkSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                  if (item.returnedQuantity > Decimal.zero) ...[
-                                    const SizedBox(height: 4),
-                                    StatusPill(
-                                      label:
-                                          'Qaytarilgan: ${DecimalUtils.formatQty(item.returnedQuantity, unitType: item.unitTypeSnapshot)}',
-                                      tone: StatusTone.danger,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            Text(
-                              DecimalUtils.formatUzs(item.lineTotal),
-                              style: AppTypography.tabular(
-                                const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.inkPrimary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: const BoxDecoration(
-                    color: AppColors.surface,
-                    border: Border(top: BorderSide(color: AppColors.border)),
-                  ),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed:
-                          hasReturnable
-                              ? () => _openReturnSheet(context, ref, items)
-                              : null,
-                      icon: const Icon(Icons.assignment_return_outlined),
-                      label: const Text(AppStringsUz.returnAction),
-                    ),
-                  ),
-                ),
-              ],
+            return _buildDetailBody(
+              totalAmount: localSale.totalAmount,
+              totalCost: _remoteSale?.totalCost,
+              paymentType: localSale.paymentType,
+              soldAt: localSale.soldAt,
+              note: localSale.note,
+              cashierName: _remoteSale?.cashierName,
+              deviceId: _remoteSale?.deviceId,
+              syncStatus: localSale.syncStatus,
+              items: targets,
+              isRemoteOnly: false,
             );
           },
         );
       },
     );
   }
+
+  Widget _buildDetailBody({
+    required Decimal totalAmount,
+    Decimal? totalCost,
+    required String paymentType,
+    required DateTime soldAt,
+    String? note,
+    String? cashierName,
+    String? deviceId,
+    required String syncStatus,
+    required List<_ReturnTargetItem> items,
+    required bool isRemoteOnly,
+  }) {
+    final hasReturnable = items.any((i) => i.remaining > Decimal.zero);
+    final shortId =
+        widget.saleId.length >= 6
+            ? '#${widget.saleId.substring(0, 6).toUpperCase()}'
+            : '#${widget.saleId}';
+    final profit =
+        totalCost != null
+            ? DecimalUtils.roundMoney(totalAmount - totalCost)
+            : null;
+
+    return Column(
+      children: [
+        AppSubPageHeader(
+          title: DecimalUtils.formatUzs(totalAmount),
+          subtitle:
+              '$shortId • ${DateFormat('dd.MM.yyyy HH:mm').format(soldAt.toLocal())}',
+          onBack: () => context.go('/sales'),
+          trailing: StatusPill(label: _paymentLabel(paymentType)),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            children: [
+              AppSurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (cashierName != null)
+                          Expanded(
+                            child: Text(
+                              'Sotuvchi: $cashierName',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.inkPrimary,
+                              ),
+                            ),
+                          ),
+                        if (cashierName == null) const Spacer(),
+                        StatusPill(
+                          label:
+                              syncStatus == 'synced'
+                                  ? AppStringsUz.syncedAll
+                                  : syncStatus == 'failed'
+                                  ? AppStringsUz.statusFailed
+                                  : AppStringsUz.statusPending,
+                          tone:
+                              syncStatus == 'synced'
+                                  ? StatusTone.success
+                                  : syncStatus == 'failed'
+                                  ? StatusTone.danger
+                                  : StatusTone.warning,
+                        ),
+                      ],
+                    ),
+                    if (note != null && note.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Izoh: $note',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.inkSecondary,
+                        ),
+                      ),
+                    ],
+                    if (deviceId != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Qurilma: $deviceId',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.inkMuted,
+                        ),
+                      ),
+                    ],
+                    if (profit != null) ...[
+                      const SizedBox(height: 8),
+                      StatusPill(
+                        label: 'Chek foydasi: +${DecimalUtils.formatUzs(profit)}',
+                        tone: StatusTone.success,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              ...items.map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: AppSurfaceCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.inkPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${DecimalUtils.formatQty(item.quantity, unitType: item.unitType)} × '
+                                '${DecimalUtils.formatUzs(item.unitPrice)}',
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                              if (item.unitCostSnapshot != null) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Tannarx: ${DecimalUtils.formatUzs(item.unitCostSnapshot!)}',
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.inkMuted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (item.returnedQuantity > Decimal.zero) ...[
+                                const SizedBox(height: 4),
+                                StatusPill(
+                                  label:
+                                      'Qaytarilgan: ${DecimalUtils.formatQty(item.returnedQuantity, unitType: item.unitType)}',
+                                  tone: StatusTone.danger,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        Text(
+                          DecimalUtils.formatUzs(item.lineTotal),
+                          style: AppTypography.tabular(
+                            const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.inkPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed:
+                  hasReturnable
+                      ? () => unawaited(
+                        _openReturnSheet(
+                          items: items,
+                          isRemoteOnly: isRemoteOnly,
+                        ),
+                      )
+                      : null,
+              icon: const Icon(Icons.assignment_return_outlined),
+              label: const Text(AppStringsUz.returnAction),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _ReturnSheet extends ConsumerStatefulWidget {
-  const _ReturnSheet({required this.saleId, required this.items});
+  const _ReturnSheet({
+    required this.saleId,
+    required this.items,
+    required this.isRemoteOnly,
+  });
 
   final String saleId;
-  final List<LocalSaleItem> items;
+  final List<_ReturnTargetItem> items;
+  final bool isRemoteOnly;
 
   @override
   ConsumerState<_ReturnSheet> createState() => _ReturnSheetState();
@@ -193,7 +484,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
   void initState() {
     super.initState();
     _qtyControllers = {
-      for (final item in widget.items) item.id: TextEditingController(),
+      for (final item in widget.items) item.saleItemId: TextEditingController(),
     };
   }
 
@@ -209,16 +500,20 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
   Future<void> _submit() async {
     final lines = <ReturnLineInput>[];
     for (final item in widget.items) {
-      final raw = _qtyControllers[item.id]!.text.trim();
+      final raw = _qtyControllers[item.saleItemId]!.text.trim();
       if (raw.isEmpty) continue;
       final parsed = DecimalUtils.tryParse(raw);
       if (parsed == null || parsed <= Decimal.zero) {
         setState(() => _errorText = AppStringsUz.writeOffInvalidQty);
         return;
       }
+      if (parsed > item.remaining) {
+        setState(() => _errorText = AppStringsUz.returnQuantityExceeded);
+        return;
+      }
       lines.add(
         ReturnLineInput(
-          saleItemId: item.id,
+          saleItemId: item.saleItemId,
           productId: item.productId,
           quantity: parsed,
         ),
@@ -236,17 +531,49 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
     });
 
     try {
-      await ref
-          .read(salesControllerProvider)
-          .submitReturn(
-            saleId: widget.saleId,
-            lines: lines,
-            note: _noteController.text,
+      if (widget.isRemoteOnly) {
+        final updated = await ref
+            .read(salesControllerProvider)
+            .submitRemoteReturn(
+              saleId: widget.saleId,
+              lines: lines,
+              note: _noteController.text,
+            );
+        if (mounted) {
+          Navigator.of(context).pop(updated);
+        }
+      } else {
+        await ref
+            .read(salesControllerProvider)
+            .submitReturn(
+              saleId: widget.saleId,
+              lines: lines,
+              note: _noteController.text,
+            );
+        if (mounted) {
+          Navigator.of(context).pop(
+            RemoteSaleDto(
+              id: widget.saleId,
+              cashierId: '',
+              deviceId: '',
+              totalAmount: Decimal.zero,
+              paymentType: 'cash',
+              isReturned: false,
+              soldAt: DateTime.now().toUtc(),
+              syncedAt: DateTime.now().toUtc(),
+              items: const [],
+            ),
           );
-      if (mounted) {
-        Navigator.of(context).pop(true);
+        }
       }
     } on SalesOperationException catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorText = e.message;
+          _submitting = false;
+        });
+      }
+    } on ApiException catch (e) {
       if (mounted) {
         setState(() {
           _errorText = e.message;
@@ -265,8 +592,9 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
 
   void _fillAllMax() {
     for (final item in widget.items) {
-      final remaining = item.quantity - item.returnedQuantity;
-      _qtyControllers[item.id]!.text = DecimalUtils.formatQty(remaining);
+      _qtyControllers[item.saleItemId]!.text = DecimalUtils.formatQty(
+        item.remaining,
+      );
     }
     setState(() => _errorText = null);
   }
@@ -274,7 +602,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
   Decimal _computeRefundTotal() {
     var total = Decimal.zero;
     for (final item in widget.items) {
-      final raw = _qtyControllers[item.id]!.text.trim();
+      final raw = _qtyControllers[item.saleItemId]!.text.trim();
       if (raw.isEmpty) continue;
       final parsed = DecimalUtils.tryParse(raw);
       if (parsed == null || parsed <= Decimal.zero) continue;
@@ -313,7 +641,6 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
             ),
             const SizedBox(height: AppSpacing.md),
             ...widget.items.map((item) {
-              final remaining = item.quantity - item.returnedQuantity;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Row(
@@ -324,11 +651,11 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            item.productNameSnapshot,
+                            item.name,
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           Text(
-                            'Maks: ${DecimalUtils.formatQty(remaining, unitType: item.unitTypeSnapshot)}',
+                            'Maks: ${DecimalUtils.formatQty(item.remaining, unitType: item.unitType)}',
                             style: AppTypography.tabular(
                               Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: AppColors.inkMuted,
@@ -341,7 +668,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: TextField(
-                        controller: _qtyControllers[item.id],
+                        controller: _qtyControllers[item.saleItemId],
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),

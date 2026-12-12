@@ -239,6 +239,14 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _QuickActionTile(
+                    icon: Icons.receipt_long_rounded,
+                    label: 'Cheklar',
+                    onTap: () => context.go('/sales'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _QuickActionTile(
                     icon: Icons.people_outline_rounded,
                     label: 'Xodimlar',
                     onTap: () => context.go('/owner/users'),

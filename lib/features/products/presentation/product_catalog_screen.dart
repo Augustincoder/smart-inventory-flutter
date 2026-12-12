@@ -10,6 +10,7 @@ import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
+import '../../../sync/sync_engine.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 
 final _catalogProductsProvider =
@@ -268,11 +269,17 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                     ),
                   ),
                   Expanded(
-                    child: ListView.separated(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
+                    child: RefreshIndicator(
+                      onRefresh:
+                          () =>
+                              ref
+                                  .read(syncEngineProvider.notifier)
+                                  .forceFullSync(),
+                      child: ListView.separated(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, index) {
                   final entry = filtered[index];
                   final p = entry.product;
                   final isNegative = entry.effectiveStock < Decimal.zero;
@@ -327,6 +334,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                     ),
                   );
                 },
+                      ),
                     ),
                   ),
                 ],

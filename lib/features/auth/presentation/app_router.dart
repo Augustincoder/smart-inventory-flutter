@@ -7,6 +7,7 @@ import '../../inventory/presentation/stocktaking_screen.dart';
 import '../../pos/presentation/pos_screen.dart';
 import '../../products/presentation/product_catalog_screen.dart';
 import '../../products/presentation/product_form_screen.dart';
+import '../../products/presentation/stock_lookup_screen.dart';
 import '../../reports/presentation/owner_dashboard_screen.dart';
 import '../../sales/presentation/sale_detail_screen.dart';
 import '../../sales/presentation/sales_history_screen.dart';
@@ -71,6 +72,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/pos',
             builder: (context, state) => const PosScreen(),
+          ),
+          GoRoute(
+            path: '/stock',
+            builder: (context, state) => const StockLookupScreen(),
           ),
           GoRoute(
             path: '/sales',

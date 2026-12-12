@@ -41,6 +41,11 @@ class RoleShellScreen extends ConsumerWidget {
       icon: Icons.point_of_sale_rounded,
     ),
     _ShellTab(
+      location: '/stock',
+      label: AppStringsUz.tabInventory,
+      icon: Icons.inventory_2_rounded,
+    ),
+    _ShellTab(
       location: '/sales',
       label: AppStringsUz.tabHistory,
       icon: Icons.receipt_long_rounded,
@@ -158,8 +163,9 @@ class RoleShellScreen extends ConsumerWidget {
       return 0;
     }
 
-    if (location.startsWith('/sales')) return 1;
-    if (location.startsWith('/sync')) return 2;
+    if (location.startsWith('/stock')) return 1;
+    if (location.startsWith('/sales')) return 2;
+    if (location.startsWith('/sync')) return 3;
     return 0;
   }
 

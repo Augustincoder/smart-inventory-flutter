@@ -15,6 +15,20 @@ import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../domain/receipt_models.dart';
 
+enum ReceiptSubmitStatus { synced, queuedOffline, syncError }
+
+class ReceiptSubmitResult {
+  const ReceiptSubmitResult({
+    required this.eventId,
+    required this.status,
+    this.errorMessage,
+  });
+
+  final String eventId;
+  final ReceiptSubmitStatus status;
+  final String? errorMessage;
+}
+
 class InventoryOperationException implements Exception {
   const InventoryOperationException(this.message);
 
@@ -43,8 +57,9 @@ class InventoryController {
     }
   }
 
-  /// Enqueues an offline-first `receipt` event + positive stock deltas atomically.
-  Future<String> submitOfflineReceipt({
+  /// Enqueues an offline-first `receipt` event + positive stock deltas atomically,
+  /// then awaits an immediate sync attempt so the caller knows whether it synced.
+  Future<ReceiptSubmitResult> submitOfflineReceipt({
     required List<ReceiptLineDraft> lines,
     String? supplierNote,
   }) async {
@@ -106,8 +121,31 @@ class InventoryController {
       deltas: deltas,
     );
 
-    unawaited(_ref.read(syncEngineProvider.notifier).syncNow());
-    return eventId;
+    try {
+      await _ref
+          .read(syncEngineProvider.notifier)
+          .syncNow()
+          .timeout(const Duration(seconds: 12));
+    } catch (_) {}
+
+    final outboxRow = await db.syncDao.getOutboxEvent(eventId);
+    if (outboxRow == null) {
+      return ReceiptSubmitResult(
+        eventId: eventId,
+        status: ReceiptSubmitStatus.synced,
+      );
+    }
+    if (outboxRow.status == 'failed') {
+      return ReceiptSubmitResult(
+        eventId: eventId,
+        status: ReceiptSubmitStatus.syncError,
+        errorMessage: outboxRow.lastErrorMessage,
+      );
+    }
+    return ReceiptSubmitResult(
+      eventId: eventId,
+      status: ReceiptSubmitStatus.queuedOffline,
+    );
   }
 
   /// Submits an online stocktaking adjustment (`POST /api/v1/inventory/adjustments`)

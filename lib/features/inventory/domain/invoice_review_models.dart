@@ -13,6 +13,7 @@ class InvoiceReviewLine {
     this.unitType = 'pcs',
     this.packageName,
     required this.packageQty,
+    this.packageQtyOverride,
     this.sellingPrice,
     required this.inputMode,
     required this.inputQty,
@@ -29,6 +30,7 @@ class InvoiceReviewLine {
   final String unitType;
   final String? packageName;
   final Decimal packageQty;
+  final Decimal? packageQtyOverride;
   final Decimal? sellingPrice;
   final ReceiptInputMode inputMode;
   final Decimal inputQty;
@@ -39,9 +41,17 @@ class InvoiceReviewLine {
 
   bool get isMatched => matchedProductId != null;
 
+  Decimal get effectivePackageQty {
+    final override = packageQtyOverride;
+    if (override != null && override > Decimal.zero) {
+      return override;
+    }
+    return packageQty > Decimal.zero ? packageQty : Decimal.one;
+  }
+
   Decimal get resolvedBaseQty {
     if (inputMode == ReceiptInputMode.package) {
-      return DecimalUtils.roundQty(inputQty * packageQty);
+      return DecimalUtils.roundQty(inputQty * effectivePackageQty);
     }
     return DecimalUtils.roundQty(inputQty);
   }
@@ -49,8 +59,9 @@ class InvoiceReviewLine {
   Decimal get lineCost => DecimalUtils.roundMoney(inputQty * inputCost);
 
   Decimal get resolvedUnitCost {
-    if (inputMode == ReceiptInputMode.package && packageQty > Decimal.zero) {
-      return DecimalUtils.divideAndRound(inputCost, packageQty, 2);
+    if (inputMode == ReceiptInputMode.package &&
+        effectivePackageQty > Decimal.zero) {
+      return DecimalUtils.divideAndRound(inputCost, effectivePackageQty, 2);
     }
     return DecimalUtils.roundMoney(inputCost);
   }
@@ -70,6 +81,7 @@ class InvoiceReviewLine {
       unitType: unitType,
       packageName: packageName,
       packageQty: packageQty,
+      packageQtyOverride: packageQtyOverride,
       inputMode: inputMode,
       inputQty: inputQty,
       inputCost: inputCost,
@@ -83,6 +95,7 @@ class InvoiceReviewLine {
     String? unitType,
     String? packageName,
     Decimal? packageQty,
+    Decimal? packageQtyOverride,
     Decimal? sellingPrice,
     ReceiptInputMode? inputMode,
     Decimal? inputQty,
@@ -100,6 +113,7 @@ class InvoiceReviewLine {
       unitType: unitType ?? this.unitType,
       packageName: packageName ?? this.packageName,
       packageQty: packageQty ?? this.packageQty,
+      packageQtyOverride: packageQtyOverride ?? this.packageQtyOverride,
       sellingPrice: sellingPrice ?? this.sellingPrice,
       inputMode: inputMode ?? this.inputMode,
       inputQty: inputQty ?? this.inputQty,
@@ -115,6 +129,10 @@ class InvoiceReviewLine {
     required String lineKey,
   }) {
     final pkgQty = dto.matchedPackageQty ?? Decimal.one;
+    final override =
+        dto.packageSize != null && dto.packageSize! > Decimal.one
+            ? dto.packageSize
+            : null;
     return InvoiceReviewLine(
       lineKey: lineKey,
       rawName: dto.rawName,
@@ -123,6 +141,7 @@ class InvoiceReviewLine {
       unitType: dto.matchedUnitType ?? 'pcs',
       packageName: dto.matchedPackageName,
       packageQty: pkgQty > Decimal.zero ? pkgQty : Decimal.one,
+      packageQtyOverride: override,
       sellingPrice: dto.matchedSellingPrice,
       inputMode: dto.inputMode,
       inputQty: dto.inputQty,

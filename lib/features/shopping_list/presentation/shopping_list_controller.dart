@@ -125,13 +125,15 @@ class ShoppingListController extends Notifier<ShoppingListState> {
   }
 
   /// Converts all picked Bozorlik items into a single offline `receipt` event.
-  Future<String> convertPickedToReceipt({String? supplierNote}) async {
+  Future<ReceiptSubmitResult> convertPickedToReceipt({
+    String? supplierNote,
+  }) async {
     final lines = state.pickedItems.values.toList(growable: false);
-    final eventId = await ref
+    final result = await ref
         .read(inventoryControllerProvider)
         .submitOfflineReceipt(lines: lines, supplierNote: supplierNote);
 
     state = state.copyWith(pickedItems: const <String, ReceiptLineDraft>{});
-    return eventId;
+    return result;
   }
 }

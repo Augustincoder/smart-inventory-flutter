@@ -248,6 +248,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
       initialQty: line.inputQty,
       initialCost: line.inputCost,
       initialMode: line.inputMode,
+      initialPackageQtyOverride: line.packageQtyOverride,
       sellingPrice: line.sellingPrice,
     );
     if (draft != null && mounted) {
@@ -256,6 +257,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
           inputMode: draft.inputMode,
           inputQty: draft.inputQty,
           inputCost: draft.inputCost,
+          packageQtyOverride: draft.packageQtyOverride,
           clearWarning: true,
         );
       });
@@ -344,6 +346,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
             inputMode: draft.inputMode,
             inputQty: draft.inputQty,
             inputCost: draft.inputCost,
+            packageQtyOverride: draft.packageQtyOverride,
             confidence: 'high',
           ),
         );
@@ -416,16 +419,30 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
       final drafts = included
           .map((l) => l.toReceiptLineDraft())
           .toList(growable: false);
-      await ref
+      final result = await ref
           .read(inventoryControllerProvider)
           .submitOfflineReceipt(
             lines: drafts,
             supplierNote: _supplierController.text,
           );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStringsUz.receiptSavedSuccess)),
-      );
+      if (result.status == ReceiptSubmitStatus.syncError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.crimson,
+            content: Text(
+              result.errorMessage ?? 'Serverga sinxronlashda xatolik yuz berdi',
+            ),
+          ),
+        );
+        setState(() => _submitting = false);
+        return;
+      }
+      final msg =
+          result.status == ReceiptSubmitStatus.synced
+              ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
+              : AppStringsUz.receiptSavedSuccess;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       Navigator.of(context).pop(const InvoiceReviewResult.committed());
     } on InventoryOperationException catch (e) {
       if (mounted) {

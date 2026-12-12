@@ -65,17 +65,23 @@ class SyncPushResponseDto {
   const SyncPushResponseDto({
     required this.serverTime,
     required this.results,
+    this.updatedProducts = const <SyncProductDto>[],
   });
 
   final DateTime serverTime;
   final List<SyncEventResultDto> results;
+  final List<SyncProductDto> updatedProducts;
 
   factory SyncPushResponseDto.fromJson(Map<String, dynamic> json) {
     final rawResults = json['results'] as List<dynamic>? ?? const [];
+    final rawProducts = json['updated_products'] as List<dynamic>? ?? const [];
     return SyncPushResponseDto(
       serverTime: DateTime.parse(json['server_time'] as String).toUtc(),
       results: rawResults
           .map((e) => SyncEventResultDto.fromJson(e as Map<String, dynamic>))
+          .toList(growable: false),
+      updatedProducts: rawProducts
+          .map((e) => SyncProductDto.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
     );
   }

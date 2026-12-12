@@ -382,8 +382,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(NavigationDestination), findsNWidgets(3));
+      expect(find.byType(NavigationDestination), findsNWidgets(4));
       expect(find.text(AppStringsUz.tabPos), findsWidgets);
+      expect(find.text(AppStringsUz.tabInventory), findsOneWidget);
       expect(find.text(AppStringsUz.tabHistory), findsOneWidget);
       expect(find.text(AppStringsUz.tabSync), findsOneWidget);
       expect(find.text(AppStringsUz.tabDashboard), findsNothing);
@@ -393,6 +394,11 @@ void main() {
 
       final element = tester.element(find.byType(SmartInventoryApp));
       final container = ProviderScope.containerOf(element);
+      container.read(appRouterProvider).go('/stock');
+      await tester.pumpAndSettle();
+      expect(find.text(AppStringsUz.grossProfitLabel), findsNothing);
+      expect(find.text(AppStringsUz.totalCostLabel), findsNothing);
+
       container.read(appRouterProvider).go('/owner/dashboard');
       await tester.pumpAndSettle();
 

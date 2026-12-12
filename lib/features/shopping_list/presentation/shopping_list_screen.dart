@@ -10,6 +10,7 @@ import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/remote/reports_api.dart';
 import '../../inventory/domain/receipt_models.dart';
+import '../../inventory/presentation/inventory_controller.dart';
 import '../../inventory/presentation/receipt_line_sheet.dart';
 import 'shopping_list_controller.dart';
 
@@ -60,6 +61,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
           hasPkg
               ? Decimal.fromInt(item.recommendedPackages!)
               : item.recommendedQty,
+      currentStock: item.currentStock,
     );
     if (draft != null && mounted) {
       ref.read(shoppingListControllerProvider.notifier).markItemPicked(draft);
@@ -75,14 +77,16 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     if (supplierNote == null || !mounted) return;
 
     try {
-      await ref
+      final result = await ref
           .read(shoppingListControllerProvider.notifier)
           .convertPickedToReceipt(supplierNote: supplierNote);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text(AppStringsUz.receiptSavedSuccess)),
-        );
+        final msg =
+            result.status == ReceiptSubmitStatus.synced
+                ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
+                : AppStringsUz.receiptSavedSuccess;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       }
     } catch (_) {
       if (mounted) {

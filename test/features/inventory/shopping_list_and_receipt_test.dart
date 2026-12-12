@@ -245,7 +245,7 @@ void main() {
         Decimal.parse('119000.00'),
       );
 
-      final eventId = await bozorlik.convertPickedToReceipt(
+      final submitResult = await bozorlik.convertPickedToReceipt(
         supplierNote: "Qo'yliq",
       );
 
@@ -253,7 +253,7 @@ void main() {
 
       final outbox = await db.syncDao.getPendingBatch();
       expect(outbox, hasLength(1));
-      expect(outbox.first.eventId, eventId);
+      expect(outbox.first.eventId, submitResult.eventId);
       expect(outbox.first.eventType, 'receipt');
 
       final payload =
