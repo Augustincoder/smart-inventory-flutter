@@ -48,7 +48,13 @@ $body = @(
     "min_version_code: $MinVersionCode"
 ) + $shaLines
 $notesFile = New-TemporaryFile
-Set-Content -Path $notesFile -Value ($body -join "`n") -Encoding UTF8
+# Write UTF-8 without BOM: GitHub keeps the BOM in the release body otherwise,
+# and it shows up as a stray character at the start of the in-app notes.
+[System.IO.File]::WriteAllText(
+    $notesFile,
+    ($body -join "`n"),
+    (New-Object System.Text.UTF8Encoding($false))
+)
 
 gh release create $tag @assets --title "Smart Ombor $versionName" --notes-file $notesFile
 if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
