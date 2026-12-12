@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -282,9 +283,14 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
             ? DecimalUtils.roundMoney(totalAmount - totalCost)
             : null;
 
-    return Column(
-      children: [
-        AppSubPageHeader(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go('/sales');
+      },
+      child: Column(
+        children: [
+          AppSubPageHeader(
           title: DecimalUtils.formatUzs(totalAmount),
           subtitle:
               '$shortId • ${DateFormat('dd.MM.yyyy HH:mm').format(soldAt.toLocal())}',
@@ -437,24 +443,65 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
             color: AppColors.surface,
             border: Border(top: BorderSide(color: AppColors.border)),
           ),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed:
-                  hasReturnable
-                      ? () => unawaited(
-                        _openReturnSheet(
-                          items: items,
-                          isRemoteOnly: isRemoteOnly,
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final text = DecimalUtils.formatCustomerReceiptText(
+                      saleId: widget.saleId,
+                      soldAt: soldAt,
+                      paymentLabel: _paymentLabel(paymentType),
+                      totalAmount: totalAmount,
+                      note: note,
+                      items: items
+                          .map(
+                            (i) => (
+                              name: i.name,
+                              quantity: i.quantity,
+                              unitType: i.unitType,
+                              unitPrice: i.unitPrice,
+                              lineTotal: i.lineTotal,
+                            ),
+                          )
+                          .toList(growable: false),
+                    );
+                    await Clipboard.setData(ClipboardData(text: text));
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Chek nusxalandi — Telegramga yuborishingiz mumkin',
+                          ),
                         ),
-                      )
-                      : null,
-              icon: const Icon(Icons.assignment_return_outlined),
-              label: const Text(AppStringsUz.returnAction),
-            ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: const Text('Nusxalash'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed:
+                      hasReturnable
+                          ? () => unawaited(
+                            _openReturnSheet(
+                              items: items,
+                              isRemoteOnly: isRemoteOnly,
+                            ),
+                          )
+                          : null,
+                  icon: const Icon(Icons.assignment_return_outlined, size: 18),
+                  label: const Text(AppStringsUz.returnAction),
+                ),
+              ),
+            ],
           ),
         ),
       ],
+    ),
     );
   }
 }

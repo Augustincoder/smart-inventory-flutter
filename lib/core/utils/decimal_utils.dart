@@ -70,6 +70,58 @@ abstract final class DecimalUtils {
     return roundMoney(value).toStringAsFixed(2);
   }
 
+  /// Formats a money amount for text input pre-filling (`"50000"` or `"14500.50"`).
+  static String toInputMoneyString(Decimal value) {
+    final fixed = roundMoney(value).toStringAsFixed(2);
+    if (fixed.endsWith('.00')) {
+      return fixed.substring(0, fixed.length - 3);
+    }
+    return fixed;
+  }
+
+  /// Builds a clean, customer-safe Uzbek text receipt for Telegram/WhatsApp sharing.
+  /// Strictly excludes cost price or profit fields.
+  static String formatCustomerReceiptText({
+    required String saleId,
+    required DateTime soldAt,
+    required String paymentLabel,
+    required Decimal totalAmount,
+    required List<({String name, Decimal quantity, String unitType, Decimal unitPrice, Decimal lineTotal})> items,
+    String? note,
+  }) {
+    final local = soldAt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final dateStr =
+        '${two(local.day)}.${two(local.month)}.${local.year} ${two(local.hour)}:${two(local.minute)}';
+    final shortId =
+        saleId.length >= 6
+            ? '#${saleId.substring(0, 6).toUpperCase()}'
+            : '#$saleId';
+
+    final buf = StringBuffer()
+      ..writeln('Smart Ombor')
+      ..writeln('Chek: $shortId • $dateStr')
+      ..writeln('---');
+
+    for (final item in items) {
+      buf.writeln(
+        '${item.name} — ${formatQty(item.quantity, unitType: item.unitType)} × ${formatUzs(item.unitPrice)} = ${formatUzs(item.lineTotal)}',
+      );
+    }
+
+    buf
+      ..writeln('---')
+      ..writeln('Jami: ${formatUzs(totalAmount)}')
+      ..writeln('To\'lov: $paymentLabel');
+
+    final trimmedNote = note?.trim();
+    if (trimmedNote != null && trimmedNote.isNotEmpty) {
+      buf.writeln('Izoh: $trimmedNote');
+    }
+
+    return buf.toString().trimRight();
+  }
+
   /// Formats a quantity for the FastAPI backend (`"0.448"`, `"6.000"`).
   static String toApiQtyString(Decimal value) {
     return roundQty(value).toStringAsFixed(3);

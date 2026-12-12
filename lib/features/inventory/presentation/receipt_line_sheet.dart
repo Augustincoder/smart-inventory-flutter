@@ -128,7 +128,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
 
     final initCost = _resolveInitialCost();
     _costController = TextEditingController(
-      text: initCost == Decimal.zero ? '' : DecimalUtils.toApiMoneyString(initCost),
+      text: initCost == Decimal.zero ? '' : DecimalUtils.toInputMoneyString(initCost),
     );
   }
 
@@ -236,7 +236,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         _costController.text =
             converted == Decimal.zero
                 ? ''
-                : DecimalUtils.toApiMoneyString(converted);
+                : DecimalUtils.toInputMoneyString(converted);
       }
     });
   }
@@ -256,7 +256,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         _costController.text =
             nextVal == Decimal.zero
                 ? ''
-                : DecimalUtils.toApiMoneyString(nextVal);
+                : DecimalUtils.toInputMoneyString(nextVal);
       }
     });
   }
@@ -568,6 +568,8 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _costController,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),

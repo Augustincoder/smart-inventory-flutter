@@ -15,11 +15,13 @@ import '../domain/pos_models.dart';
 class PosState {
   const PosState({
     this.items = const <CartItem>[],
+    this.heldCarts = const <HeldCart>[],
     this.searchQuery = '',
     this.isCheckingOut = false,
   });
 
   final List<CartItem> items;
+  final List<HeldCart> heldCarts;
   final String searchQuery;
   final bool isCheckingOut;
 
@@ -59,11 +61,13 @@ class PosState {
 
   PosState copyWith({
     List<CartItem>? items,
+    List<HeldCart>? heldCarts,
     String? searchQuery,
     bool? isCheckingOut,
   }) {
     return PosState(
       items: items ?? this.items,
+      heldCarts: heldCarts ?? this.heldCarts,
       searchQuery: searchQuery ?? this.searchQuery,
       isCheckingOut: isCheckingOut ?? this.isCheckingOut,
     );
@@ -266,6 +270,54 @@ class PosController extends Notifier<PosState> {
     state = state.copyWith(items: const <CartItem>[]);
   }
 
+  bool holdCurrentCart({String? label}) {
+    if (state.items.isEmpty || state.heldCarts.length >= 3) {
+      return false;
+    }
+    final parked = HeldCart(
+      id: _uuid.v4(),
+      items: List<CartItem>.unmodifiable(state.items),
+      createdAt: DateTime.now(),
+      label: label,
+    );
+    state = state.copyWith(
+      items: const <CartItem>[],
+      heldCarts: [...state.heldCarts, parked],
+      searchQuery: '',
+    );
+    return true;
+  }
+
+  void resumeHeldCart(String id) {
+    final targetIdx = state.heldCarts.indexWhere((c) => c.id == id);
+    if (targetIdx < 0) return;
+
+    final target = state.heldCarts[targetIdx];
+    final remaining = List<HeldCart>.from(state.heldCarts)..removeAt(targetIdx);
+
+    if (state.items.isNotEmpty) {
+      remaining.add(
+        HeldCart(
+          id: _uuid.v4(),
+          items: List<CartItem>.unmodifiable(state.items),
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+
+    state = state.copyWith(
+      items: List<CartItem>.from(target.items),
+      heldCarts: remaining,
+      searchQuery: '',
+    );
+  }
+
+  void discardHeldCart(String id) {
+    state = state.copyWith(
+      heldCarts: state.heldCarts.where((c) => c.id != id).toList(growable: false),
+    );
+  }
+
   /// Commits sale to Drift (`local_sales`, `local_sale_items`, `sync_outbox`,
   /// `pending_stock_deltas`) in ONE transaction and triggers non-blocking sync.
   Future<PosCheckoutResult> completeSale({
@@ -352,7 +404,11 @@ class PosController extends Notifier<PosState> {
         deltas: deltaCompanions,
       );
 
-      state = const PosState();
+      state = state.copyWith(
+        items: const <CartItem>[],
+        searchQuery: '',
+        isCheckingOut: false,
+      );
 
       // Non-blocking background sync trigger.
       unawaited(ref.read(syncEngineProvider.notifier).syncNow());

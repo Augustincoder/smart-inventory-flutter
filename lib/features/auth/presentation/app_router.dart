@@ -79,7 +79,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/sales',
-            builder: (context, state) => const SalesHistoryScreen(),
+            builder:
+                (context, state) => SalesHistoryScreen(
+                  initialPayment: state.uri.queryParameters['payment'],
+                  initialPeriod: state.uri.queryParameters['period'],
+                ),
           ),
           GoRoute(
             path: '/sales/write-off',
@@ -110,7 +114,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/owner/inventory/receipt',
-            builder: (context, state) => const StandaloneStockReceiptScreen(),
+            builder:
+                (context, state) => StandaloneStockReceiptScreen(
+                  initialProductId: state.uri.queryParameters['productId'],
+                ),
           ),
           GoRoute(
             path: '/owner/inventory/stocktaking',

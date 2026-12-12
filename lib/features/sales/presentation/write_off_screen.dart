@@ -115,9 +115,14 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen> {
             ? DecimalUtils.roundQty(_selected!.effectiveStock - parsedQty)
             : null;
 
-    return Column(
-      children: [
-        AppSubPageHeader(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go('/sales');
+      },
+      child: Column(
+        children: [
+          AppSubPageHeader(
           title: AppStringsUz.writeOffTitle,
           onBack: () => context.go('/sales'),
         ),
@@ -317,6 +322,7 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen> {
           ),
         ),
       ],
+    ),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -65,6 +66,40 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     );
     if (draft != null && mounted) {
       ref.read(shoppingListControllerProvider.notifier).markItemPicked(draft);
+    }
+  }
+
+  Future<void> _copyShoppingList(
+    ShoppingListResponseDto resp,
+    Map<String, ReceiptLineDraft> pickedItems,
+  ) async {
+    final remaining = resp.items
+        .where((i) => !pickedItems.containsKey(i.productId))
+        .toList(growable: false);
+    final targets = remaining.isNotEmpty ? remaining : resp.items;
+    if (targets.isEmpty) return;
+
+    final buf = StringBuffer()..writeln('Bozorlik ro\'yxati:');
+    for (var i = 0; i < targets.length; i++) {
+      final item = targets[i];
+      final recText =
+          item.recommendedPackages != null && item.packageQty > Decimal.one
+              ? '${item.recommendedPackages} ${item.packageName ?? 'qadoq'} (${DecimalUtils.formatQty(item.recommendedQty, unitType: item.unitType)})'
+              : DecimalUtils.formatQty(
+                item.recommendedQty,
+                unitType: item.unitType,
+              );
+      buf.writeln('${i + 1}. ${item.name} — $recText');
+    }
+    buf.writeln(
+      'Taxminiy summa: ${DecimalUtils.formatUzs(resp.totalEstimatedBudget)}',
+    );
+
+    await Clipboard.setData(ClipboardData(text: buf.toString().trimRight()));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bozorlik ro\'yxati nusxalandi')),
+      );
     }
   }
 
@@ -139,6 +174,16 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                       color: AppColors.emerald,
                     ),
                   ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: 'Telegram uchun nusxalash',
+                  visualDensity: VisualDensity.compact,
+                  onPressed:
+                      () => unawaited(
+                        _copyShoppingList(resp, state.pickedItems),
+                      ),
+                  icon: const Icon(Icons.copy_rounded, size: 19),
                 ),
               ],
             ),

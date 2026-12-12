@@ -88,8 +88,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       _packageNameController.text = p.packageName ?? '';
       _packageQtyController.text = DecimalUtils.formatQty(p.packageQty);
       _costPriceController.text =
-          p.costPrice == null ? '' : DecimalUtils.toApiMoneyString(p.costPrice!);
-      _sellingPriceController.text = DecimalUtils.toApiMoneyString(
+          p.costPrice == null ? '' : DecimalUtils.toInputMoneyString(p.costPrice!);
+      _sellingPriceController.text = DecimalUtils.toInputMoneyString(
         p.sellingPrice,
       );
       _minStockController.text = DecimalUtils.formatQty(p.minStock);
@@ -186,11 +186,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       await ref.read(syncEngineProvider.notifier).syncNow();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _isEditing ? 'Tovar yangilandi!' : 'Yangi tovar qo\'shildi!',
-            ),
-          ),
+          const SnackBar(content: Text('Tovar o\'chirildi!')),
         );
         context.go('/owner/inventory');
       }
@@ -240,11 +236,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       await ref.read(syncEngineProvider.notifier).syncNow();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _isEditing ? 'Tovar yangilandi!' : 'Yangi tovar qo\'shildi!',
-            ),
-          ),
+          const SnackBar(content: Text('Tovar o\'chirildi!')),
         );
         context.go('/owner/inventory');
       }
@@ -281,7 +273,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           0,
         ) *
         hundred;
-    _sellingPriceController.text = DecimalUtils.toApiMoneyString(
+    _sellingPriceController.text = DecimalUtils.toInputMoneyString(
       DecimalUtils.roundMoney(rounded100),
     );
     setState(() {});
@@ -310,8 +302,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
             )
             : null;
 
-    return Form(
-      key: _formKey,
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go('/owner/inventory');
+      },
+      child: Form(
+        key: _formKey,
       child: Column(
         children: [
           AppSubPageHeader(
@@ -602,6 +599,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 }

@@ -66,6 +66,30 @@ class CartItem {
   }
 }
 
+class HeldCart {
+  const HeldCart({
+    required this.id,
+    required this.items,
+    required this.createdAt,
+    this.label,
+  });
+
+  final String id;
+  final List<CartItem> items;
+  final DateTime createdAt;
+  final String? label;
+
+  int get lineCount => items.length;
+
+  Decimal get totalAmount {
+    var sum = Decimal.zero;
+    for (final item in items) {
+      sum += item.lineTotal;
+    }
+    return DecimalUtils.roundMoney(sum);
+  }
+}
+
 class PosCheckoutResult {
   const PosCheckoutResult({
     required this.saleId,

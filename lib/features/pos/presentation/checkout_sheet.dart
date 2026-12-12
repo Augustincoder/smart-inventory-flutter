@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +9,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../data/local/app_database.dart';
 import '../domain/pos_models.dart';
 import 'pos_controller.dart';
 
@@ -27,15 +30,67 @@ class _CheckoutSheet extends ConsumerStatefulWidget {
 
 class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
   final _cashController = TextEditingController();
+  final _mixedCardController = TextEditingController();
+  final _mixedCashController = TextEditingController();
   final _noteController = TextEditingController();
   PaymentType _paymentType = PaymentType.cash;
   String? _noteError;
+  String? _mixedError;
+  List<String> _recentDebtNotes = const <String>[];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadRecentDebtNotes());
+  }
+
+  Future<void> _loadRecentDebtNotes() async {
+    try {
+      final notes = await ref
+          .read(appDatabaseProvider)
+          .salesDao
+          .getRecentDebtNotes();
+      if (mounted && notes.isNotEmpty) {
+        setState(() => _recentDebtNotes = notes);
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
     _cashController.dispose();
+    _mixedCardController.dispose();
+    _mixedCashController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  void _onMixedCardChanged(String raw, Decimal total) {
+    final card = DecimalUtils.tryParse(raw);
+    setState(() {
+      _mixedError = null;
+      if (card != null && card >= Decimal.zero) {
+        final rem = DecimalUtils.roundMoney(total - card);
+        final clamped = rem < Decimal.zero ? Decimal.zero : rem;
+        _mixedCashController.text = DecimalUtils.toInputMoneyString(clamped);
+      } else if (raw.trim().isEmpty) {
+        _mixedCashController.clear();
+      }
+    });
+  }
+
+  void _onMixedCashChanged(String raw, Decimal total) {
+    final cash = DecimalUtils.tryParse(raw);
+    setState(() {
+      _mixedError = null;
+      if (cash != null && cash >= Decimal.zero) {
+        final rem = DecimalUtils.roundMoney(total - cash);
+        final clamped = rem < Decimal.zero ? Decimal.zero : rem;
+        _mixedCardController.text = DecimalUtils.toInputMoneyString(clamped);
+      } else if (raw.trim().isEmpty) {
+        _mixedCardController.clear();
+      }
+    });
   }
 
   IconData _paymentIcon(PaymentType type) {
@@ -54,6 +109,32 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
       return;
     }
 
+    var finalNote = _noteController.text.trim();
+    if (_paymentType == PaymentType.mixed) {
+      final hasCard = _mixedCardController.text.trim().isNotEmpty;
+      final hasCash = _mixedCashController.text.trim().isNotEmpty;
+      if (hasCard || hasCash) {
+        final total = ref.read(posControllerProvider).totalAmount;
+        final cardAmt =
+            DecimalUtils.tryParse(_mixedCardController.text) ?? Decimal.zero;
+        final cashAmt =
+            DecimalUtils.tryParse(_mixedCashController.text) ?? Decimal.zero;
+        if (cardAmt <= Decimal.zero ||
+            cashAmt <= Decimal.zero ||
+            DecimalUtils.roundMoney(cardAmt + cashAmt) != total) {
+          setState(
+            () => _mixedError =
+                'Karta va naqd summasi jami summaga teng bo\'lishi kerak',
+          );
+          return;
+        }
+        final splitNote =
+            'Karta: ${DecimalUtils.formatUzs(cardAmt)}, Naqd: ${DecimalUtils.formatUzs(cashAmt)}';
+        finalNote =
+            finalNote.isEmpty ? splitNote : '$splitNote • $finalNote';
+      }
+    }
+
     final cashReceived =
         _paymentType == PaymentType.cash
             ? DecimalUtils.tryParse(_cashController.text)
@@ -64,7 +145,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
           .read(posControllerProvider.notifier)
           .completeSale(
             paymentType: _paymentType,
-            note: _noteController.text,
+            note: finalNote,
             cashReceived: cashReceived,
           );
       if (mounted) {
@@ -176,6 +257,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                           (_) => setState(() {
                             _paymentType = type;
                             _noteError = null;
+                            _mixedError = null;
                           }),
                     ),
                   )
@@ -185,6 +267,12 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
               const SizedBox(height: AppSpacing.lg),
               TextField(
                 controller: _cashController,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) {
+                  if (!posState.isCheckingOut && !cashInsufficient) {
+                    unawaited(_submit());
+                  }
+                },
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -212,9 +300,8 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                           ),
                         ),
                         onPressed: () {
-                          _cashController.text = DecimalUtils.toApiMoneyString(
-                            amount,
-                          );
+                          _cashController.text =
+                              DecimalUtils.toInputMoneyString(amount);
                           setState(() {});
                         },
                       ),
@@ -271,22 +358,106 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet> {
                 ),
               ],
             ],
+            if (_paymentType == PaymentType.mixed) ...[
+              const SizedBox(height: AppSpacing.lg),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _mixedCardController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      style: AppTypography.tabular(
+                        const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      inputFormatters: [
+                        DecimalTextInputFormatter(decimalRange: 2),
+                      ],
+                      onChanged: (val) => _onMixedCardChanged(val, total),
+                      decoration: const InputDecoration(
+                        labelText: 'Karta (so\'m)',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _mixedCashController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      style: AppTypography.tabular(
+                        const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      inputFormatters: [
+                        DecimalTextInputFormatter(decimalRange: 2),
+                      ],
+                      onChanged: (val) => _onMixedCashChanged(val, total),
+                      decoration: const InputDecoration(
+                        labelText: 'Naqd (so\'m)',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_mixedError != null) ...[
+                const SizedBox(height: 8),
+                AppAlertBanner(
+                  message: _mixedError!,
+                  tone: AppAlertTone.danger,
+                ),
+              ],
+            ],
             if (_paymentType == PaymentType.debt ||
                 _paymentType == PaymentType.mixed) ...[
               const SizedBox(height: AppSpacing.lg),
               TextField(
                 controller: _noteController,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) {
+                  if (!posState.isCheckingOut) unawaited(_submit());
+                },
                 onChanged: (_) {
                   if (_noteError != null) {
                     setState(() => _noteError = null);
                   }
                 },
                 decoration: InputDecoration(
-                  labelText: AppStringsUz.customerNoteLabel,
+                  labelText:
+                      _paymentType == PaymentType.mixed
+                          ? 'Izoh (ixtiyoriy)'
+                          : AppStringsUz.customerNoteLabel,
                   hintText: AppStringsUz.customerNoteHint,
                   errorText: _noteError,
                 ),
               ),
+              if (_paymentType == PaymentType.debt &&
+                  _recentDebtNotes.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: _recentDebtNotes
+                      .map(
+                        (name) => ActionChip(
+                          avatar: const Icon(Icons.person_outline, size: 15),
+                          label: Text(name),
+                          onPressed: () {
+                            _noteController.text = name;
+                            setState(() => _noteError = null);
+                          },
+                        ),
+                      )
+                      .toList(growable: false),
+                ),
+              ],
             ],
             const SizedBox(height: AppSpacing.xl),
             TactilePress(

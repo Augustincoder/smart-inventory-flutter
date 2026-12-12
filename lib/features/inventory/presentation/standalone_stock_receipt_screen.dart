@@ -7,12 +7,16 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
+import '../../../data/remote/catalog_api.dart';
+import '../../../sync/sync_engine.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import '../domain/receipt_models.dart';
 import 'inventory_controller.dart';
@@ -33,7 +37,9 @@ final _negativeStockProductsProvider =
     });
 
 class StandaloneStockReceiptScreen extends ConsumerStatefulWidget {
-  const StandaloneStockReceiptScreen({super.key});
+  const StandaloneStockReceiptScreen({this.initialProductId, super.key});
+
+  final String? initialProductId;
 
   @override
   ConsumerState<StandaloneStockReceiptScreen> createState() =>
@@ -48,6 +54,28 @@ class _StandaloneStockReceiptScreenState
   final List<ReceiptLineDraft> _lines = <ReceiptLineDraft>[];
   String _query = '';
   bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialProductId != null && widget.initialProductId!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openInitialProduct(widget.initialProductId!));
+      });
+    }
+  }
+
+  Future<void> _openInitialProduct(String productId) async {
+    final entry =
+        await ref
+            .read(appDatabaseProvider)
+            .productDao
+            .watchProductById(productId)
+            .first;
+    if (entry != null && mounted) {
+      await _addProduct(entry);
+    }
+  }
 
   @override
   void dispose() {
@@ -153,11 +181,38 @@ class _StandaloneStockReceiptScreenState
     if (!mounted) return;
     if (found == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${AppStringsUz.scannerProductNotFound}: $code')),
+        SnackBar(
+          content: Text('${AppStringsUz.scannerProductNotFound}: $code'),
+          action: SnackBarAction(
+            label: "Qo'shish",
+            onPressed:
+                () => unawaited(
+                  _showQuickCreateProductSheet(initialBarcode: code),
+                ),
+          ),
+        ),
       );
       return;
     }
     await _addProduct(found);
+  }
+
+  Future<void> _showQuickCreateProductSheet({
+    String? initialName,
+    String? initialBarcode,
+  }) async {
+    final created = await showModalBottomSheet<ProductWithEffectiveStock>(
+      context: context,
+      isScrollControlled: true,
+      builder:
+          (_) => _QuickCreateProductSheet(
+            initialName: initialName,
+            initialBarcode: initialBarcode,
+          ),
+    );
+    if (created != null && mounted) {
+      await _addProduct(created);
+    }
   }
 
   String _guessMimeType(String filename) {
@@ -298,8 +353,13 @@ class _StandaloneStockReceiptScreenState
             : ref.watch(productSearchProvider(_query));
     final negProductsAsync = ref.watch(_negativeStockProductsProvider);
 
-    return Column(
-      children: [
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_handleBack());
+      },
+      child: Column(
+        children: [
         AppSubPageHeader(
           title: AppStringsUz.receiptTitle,
           onBack: _handleBack,
@@ -408,6 +468,20 @@ class _StandaloneStockReceiptScreenState
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (err, _) => Center(child: Text('Xatolik: $err')),
               data: (results) {
+                if (results.isEmpty) {
+                  return AppEmptyState(
+                    icon: Icons.inventory_2_outlined,
+                    title: AppStringsUz.scannerProductNotFound,
+                    subtitle: '"${_query.trim()}" topilmadi',
+                    actionLabel: '+ Yangi tovar yaratish',
+                    onAction:
+                        () => unawaited(
+                          _showQuickCreateProductSheet(
+                            initialName: _query.trim(),
+                          ),
+                        ),
+                  );
+                }
                 return ListView.separated(
                   padding: const EdgeInsets.all(12),
                   itemCount: results.length,
@@ -614,6 +688,217 @@ class _StandaloneStockReceiptScreenState
           ),
         ),
       ],
+    ),
+    );
+  }
+}
+
+class _QuickCreateProductSheet extends ConsumerStatefulWidget {
+  const _QuickCreateProductSheet({this.initialName, this.initialBarcode});
+
+  final String? initialName;
+  final String? initialBarcode;
+
+  @override
+  ConsumerState<_QuickCreateProductSheet> createState() =>
+      _QuickCreateProductSheetState();
+}
+
+class _QuickCreateProductSheetState
+    extends ConsumerState<_QuickCreateProductSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _barcodeController;
+  final _packQtyController = TextEditingController(text: '1');
+  final _sellingPriceController = TextEditingController();
+  String _unitType = 'pcs';
+  bool _saving = false;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName ?? '');
+    _barcodeController = TextEditingController(
+      text: widget.initialBarcode ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _barcodeController.dispose();
+    _packQtyController.dispose();
+    _sellingPriceController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final sellingPrice = DecimalUtils.tryParse(_sellingPriceController.text);
+    final packQty =
+        DecimalUtils.tryParse(_packQtyController.text) ?? Decimal.one;
+    if (sellingPrice == null || sellingPrice < Decimal.zero) {
+      setState(() => _errorText = 'Sotuv narxini to\'g\'ri kiriting');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+
+    try {
+      final created = await ref
+          .read(catalogApiProvider)
+          .createProduct(
+            ProductUpsertRequest(
+              barcode: _barcodeController.text,
+              shortCode: '',
+              name: _nameController.text,
+              unitType: _unitType,
+              packageName: packQty > Decimal.one ? 'qadoq' : '',
+              packageQty: packQty > Decimal.zero ? packQty : Decimal.one,
+              costPrice: Decimal.zero,
+              sellingPrice: sellingPrice,
+              minStock: Decimal.zero,
+              isQuickPick: false,
+            ),
+          );
+      await ref.read(syncEngineProvider.notifier).syncNow();
+      final id = created['id'] as String?;
+      if (id == null) {
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
+      final entry =
+          await ref
+              .read(appDatabaseProvider)
+              .productDao
+              .watchProductById(id)
+              .first;
+      if (mounted) {
+        Navigator.of(context).pop(entry);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorText = e.message;
+          _saving = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _errorText = AppStringsUz.unknownError;
+          _saving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Tezkor yangi tovar',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: _nameController,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Mahsulot nomi *'),
+                validator:
+                    (v) =>
+                        v == null || v.trim().isEmpty
+                            ? 'Mahsulot nomini kiriting'
+                            : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _barcodeController,
+                decoration: const InputDecoration(
+                  labelText: 'Shtrix-kod (ixtiyoriy)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment<String>(value: 'pcs', label: Text('Dona')),
+                  ButtonSegment<String>(value: 'kg', label: Text('Kg')),
+                  ButtonSegment<String>(value: 'l', label: Text('Litr')),
+                ],
+                selected: <String>{_unitType},
+                onSelectionChanged:
+                    (sel) => setState(() => _unitType = sel.first),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _packQtyController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: [
+                        DecimalTextInputFormatter(decimalRange: 3),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: '1 qadoq soni',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _sellingPriceController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: [
+                        DecimalTextInputFormatter(decimalRange: 2),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Sotuv narxi *',
+                      ),
+                      validator:
+                          (v) =>
+                              DecimalUtils.tryParse(v) == null
+                                  ? 'Narx kiriting'
+                                  : null,
+                    ),
+                  ),
+                ],
+              ),
+              if (_errorText != null) ...[
+                const SizedBox(height: 10),
+                AppAlertBanner(
+                  message: _errorText!,
+                  tone: AppAlertTone.danger,
+                ),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              FilledButton(
+                onPressed: _saving ? null : _submit,
+                child: const Text('Yaratish va kirim qilish'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

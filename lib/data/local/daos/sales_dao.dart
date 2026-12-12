@@ -46,6 +46,27 @@ class SalesDao extends DatabaseAccessor<AppDatabase> with _$SalesDaoMixin {
         .watch();
   }
 
+  Future<List<String>> getRecentDebtNotes({int limit = 6}) async {
+    final rows =
+        await (select(localSales)
+              ..where((t) => t.paymentType.equals('debt') & t.note.isNotNull())
+              ..orderBy([(t) => OrderingTerm.desc(t.soldAt)])
+              ..limit(40))
+            .get();
+    final seen = <String>{};
+    final result = <String>[];
+    for (final row in rows) {
+      final raw = row.note?.trim();
+      if (raw == null || raw.isEmpty) continue;
+      final key = raw.toLowerCase();
+      if (seen.add(key)) {
+        result.add(raw);
+        if (result.length >= limit) break;
+      }
+    }
+    return result;
+  }
+
   Future<List<LocalSaleItem>> getSaleItems(String saleId) {
     return (select(localSaleItems)
           ..where((t) => t.saleId.equals(saleId)))

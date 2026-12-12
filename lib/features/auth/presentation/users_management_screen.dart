@@ -125,8 +125,13 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
   Widget build(BuildContext context) {
     final currentUserId = ref.watch(authControllerProvider).user?.id;
 
-    return Column(
-      children: [
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go('/owner/settings');
+      },
+      child: Column(
+        children: [
         AppSubPageHeader(
           title: AppStringsUz.staffManagementTitle,
           onBack: () => context.go('/owner/settings'),
@@ -231,6 +236,7 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
                   ),
         ),
       ],
+    ),
     );
   }
 }

@@ -11,8 +11,15 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../data/local/app_database.dart';
+import '../../../data/local/daos/product_dao.dart';
 import '../../../data/remote/reports_api.dart';
 import '../../pos/domain/pos_models.dart';
+
+final _dashboardProductsProvider =
+    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
+      return ref.watch(appDatabaseProvider).productDao.watchActiveProducts();
+    });
 
 enum _DashboardPeriod {
   today('Bugun'),
@@ -140,8 +147,66 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
     return '$pct% marja';
   }
 
+  Future<void> _openNegativeProductActions(NegativeStockItemDto item) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                item.name,
+                style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Hozirgi qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)}',
+                style: const TextStyle(color: AppColors.crimsonInk),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(
+                  Icons.add_box_outlined,
+                  color: AppColors.emerald,
+                ),
+                title: const Text('Kirim qilish'),
+                subtitle: const Text('Tovar kelgan bo\'lsa omborga qo\'shish'),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  context.go(
+                    '/owner/inventory/receipt?productId=${item.productId}',
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.fact_check_outlined,
+                  color: AppColors.brandSlate,
+                ),
+                title: const Text('Reviziya (Qoldiqni tuzatish)'),
+                subtitle: const Text('Haqiqiy sanalgan qoldiqni kiritish'),
+                onTap: () {
+                  Navigator.of(sheetCtx).pop();
+                  context.go(
+                    '/owner/inventory/stocktaking?productId=${item.productId}',
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final productsAsync = ref.watch(_dashboardProductsProvider);
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -254,6 +319,88 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 ),
               ],
             ),
+            productsAsync.when(
+              data: (allProducts) {
+                if (allProducts.isEmpty) return const SizedBox.shrink();
+                var lowCount = 0;
+                var negCount = 0;
+                var totalValue = Decimal.zero;
+                for (final entry in allProducts) {
+                  final stock = entry.effectiveStock;
+                  if (stock < Decimal.zero) negCount++;
+                  if (stock <= entry.product.minStock) lowCount++;
+                  final cost = entry.product.costPrice;
+                  if (stock > Decimal.zero && cost != null && cost > Decimal.zero) {
+                    totalValue += stock * cost;
+                  }
+                }
+                totalValue = DecimalUtils.roundMoney(totalValue);
+                return Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.md),
+                  child: AppSurfaceCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    onTap: () => context.go('/owner/inventory'),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Ombor holati (tannarxda)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.inkSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                DecimalUtils.formatUzs(totalValue),
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.inkPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            StatusPill(
+                              label: '${allProducts.length} xil tovar',
+                              tone: StatusTone.neutral,
+                            ),
+                            if (lowCount > 0 || negCount > 0) ...[
+                              const SizedBox(height: 4),
+                              StatusPill(
+                                label:
+                                    negCount > 0
+                                        ? '$negCount manfiy • $lowCount kam'
+                                        : '$lowCount ta kam qolgan',
+                                tone:
+                                    negCount > 0
+                                        ? StatusTone.danger
+                                        : StatusTone.warning,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+              loading: () => const SizedBox.shrink(),
+              error: (_, _) => const SizedBox.shrink(),
+            ),
             if (_report!.paymentBreakdown.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
               AppSectionCard(
@@ -261,28 +408,45 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 child: Column(
                   children: _report!.paymentBreakdown.entries
                       .map(
-                        (e) => Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 5),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                _paymentLabel(e.key),
-                                style: const TextStyle(
-                                  color: AppColors.inkSecondary,
-                                  fontWeight: FontWeight.w500,
-                                ),
+                        (e) => InkWell(
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                          onTap:
+                              () => context.go(
+                                '/sales?payment=${e.key}&period=${_period.name}',
                               ),
-                              Text(
-                                DecimalUtils.formatUzs(e.value),
-                                style: AppTypography.tabular(
-                                  const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.inkPrimary,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 6,
+                              horizontal: 2,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _paymentLabel(e.key),
+                                    style: const TextStyle(
+                                      color: AppColors.inkSecondary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                                Text(
+                                  DecimalUtils.formatUzs(e.value),
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.inkPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: AppColors.inkMuted,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       )
@@ -321,10 +485,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                     const SizedBox(height: 8),
                     ..._report!.negativeStockProducts.map(
                       (item) => InkWell(
-                        onTap:
-                            () => context.go(
-                              '/owner/inventory/stocktaking?productId=${item.productId}',
-                            ),
+                        onTap: () => unawaited(_openNegativeProductActions(item)),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Row(
@@ -582,23 +743,24 @@ class _QuickActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppSurfaceCard(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
       borderRadius: AppRadius.md,
       onTap: onTap,
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 18, color: AppColors.brandSlate),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: AppColors.inkPrimary,
-              ),
+          Icon(icon, size: 20, color: AppColors.brandSlate),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 11.5,
+              color: AppColors.inkPrimary,
             ),
           ),
         ],

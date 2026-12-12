@@ -77,7 +77,9 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
       });
     } else if (widget.initialLineTotal != null) {
       _mode = _ScaleInputMode.price;
-      _controller.text = DecimalUtils.toApiMoneyString(widget.initialLineTotal!);
+      _controller.text = DecimalUtils.toInputMoneyString(
+        widget.initialLineTotal!,
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _recalculate();
       });
@@ -220,6 +222,12 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
           TextField(
             controller: _controller,
             autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) {
+              if (_computed != null) {
+                Navigator.of(context).pop(_computed);
+              }
+            },
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             style: AppTypography.tabular(
               const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
@@ -247,6 +255,10 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
                 _mode == _ScaleInputMode.price
                     ? [
                       ActionChip(
+                        label: const Text("2 000 so'm"),
+                        onPressed: () => _applyQuickValue('2000'),
+                      ),
+                      ActionChip(
                         label: const Text("5 000 so'm"),
                         onPressed: () => _applyQuickValue('5000'),
                       ),
@@ -255,11 +267,23 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
                         onPressed: () => _applyQuickValue('10000'),
                       ),
                       ActionChip(
+                        label: const Text("15 000 so'm"),
+                        onPressed: () => _applyQuickValue('15000'),
+                      ),
+                      ActionChip(
                         label: const Text("20 000 so'm"),
                         onPressed: () => _applyQuickValue('20000'),
                       ),
                     ]
                     : [
+                      ActionChip(
+                        label: const Text('0.1 kg'),
+                        onPressed: () => _applyQuickValue('0.1'),
+                      ),
+                      ActionChip(
+                        label: const Text('0.2 kg'),
+                        onPressed: () => _applyQuickValue('0.2'),
+                      ),
                       ActionChip(
                         label: const Text('0.25 kg'),
                         onPressed: () => _applyQuickValue('0.25'),
@@ -271,6 +295,10 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
                       ActionChip(
                         label: const Text('1 kg'),
                         onPressed: () => _applyQuickValue('1'),
+                      ),
+                      ActionChip(
+                        label: const Text('2 kg'),
+                        onPressed: () => _applyQuickValue('2'),
                       ),
                     ],
           ),

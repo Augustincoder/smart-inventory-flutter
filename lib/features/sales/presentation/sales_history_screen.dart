@@ -30,7 +30,14 @@ enum _SalesPeriod {
 }
 
 class SalesHistoryScreen extends ConsumerStatefulWidget {
-  const SalesHistoryScreen({super.key});
+  const SalesHistoryScreen({
+    this.initialPayment,
+    this.initialPeriod,
+    super.key,
+  });
+
+  final String? initialPayment;
+  final String? initialPeriod;
 
   @override
   ConsumerState<SalesHistoryScreen> createState() => _SalesHistoryScreenState();
@@ -54,12 +61,40 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   String? _errorText;
   List<SaleRecordSummary> _remoteSales = <SaleRecordSummary>[];
 
+  _SalesPeriod _parsePeriod(String? raw) {
+    for (final p in _SalesPeriod.values) {
+      if (p.name == raw) return p;
+    }
+    return _SalesPeriod.today;
+  }
+
   @override
   void initState() {
     super.initState();
+    _paymentFilter =
+        widget.initialPayment != null && widget.initialPayment!.isNotEmpty
+            ? widget.initialPayment
+            : null;
+    _period = _parsePeriod(widget.initialPeriod);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_loadRemote(reset: true));
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant SalesHistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialPayment != widget.initialPayment ||
+        oldWidget.initialPeriod != widget.initialPeriod) {
+      setState(() {
+        _paymentFilter =
+            widget.initialPayment != null && widget.initialPayment!.isNotEmpty
+                ? widget.initialPayment
+                : null;
+        _period = _parsePeriod(widget.initialPeriod);
+      });
+      unawaited(_loadRemote(reset: true));
+    }
   }
 
   @override

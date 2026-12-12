@@ -17,6 +17,19 @@ import '../../../data/local/daos/product_dao.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import 'inventory_controller.dart';
 
+final _stocktakingNegativeProvider =
+    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
+      return ref
+          .watch(appDatabaseProvider)
+          .productDao
+          .watchActiveProducts()
+          .map(
+            (list) => list
+                .where((e) => e.effectiveStock < Decimal.zero)
+                .toList(growable: false),
+          );
+    });
+
 class StocktakingScreen extends ConsumerStatefulWidget {
   const StocktakingScreen({this.initialProductId, super.key});
 
@@ -29,6 +42,8 @@ class StocktakingScreen extends ConsumerStatefulWidget {
 class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
   final _searchController = TextEditingController();
   final _actualController = TextEditingController();
+  final _packCountController = TextEditingController();
+  final _looseCountController = TextEditingController();
   final _noteController = TextEditingController(text: 'Reviziya');
 
   String _query = '';
@@ -36,6 +51,7 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
   String? _errorText;
   bool _submitting = false;
   int _auditedCount = 0;
+  bool _showPackCounter = false;
 
   @override
   void initState() {
@@ -49,8 +65,23 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
   void dispose() {
     _searchController.dispose();
     _actualController.dispose();
+    _packCountController.dispose();
+    _looseCountController.dispose();
     _noteController.dispose();
     super.dispose();
+  }
+
+  void _recalcFromPackCounter() {
+    final selected = _selected;
+    if (selected == null) return;
+    final packs = DecimalUtils.tryParse(_packCountController.text) ?? Decimal.zero;
+    final loose = DecimalUtils.tryParse(_looseCountController.text) ?? Decimal.zero;
+    if (packs < Decimal.zero || loose < Decimal.zero) return;
+    final total = DecimalUtils.roundQty(
+      (packs * selected.product.packageQty) + loose,
+    );
+    _actualController.text = DecimalUtils.formatQty(total);
+    setState(() => _errorText = null);
   }
 
   Future<void> _loadInitialProduct(String id) async {
@@ -121,6 +152,9 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
         _auditedCount += 1;
         _selected = null;
         _actualController.clear();
+        _packCountController.clear();
+        _looseCountController.clear();
+        _showPackCounter = false;
         _noteController.text = 'Reviziya';
         _errorText = null;
         _submitting = false;
@@ -155,14 +189,20 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
         _query.trim().isEmpty
             ? null
             : ref.watch(productSearchProvider(_query));
+    final negProductsAsync = ref.watch(_stocktakingNegativeProvider);
     final parsedActual = DecimalUtils.tryParse(_actualController.text);
     final diff =
         _selected != null && parsedActual != null
             ? DecimalUtils.roundQty(parsedActual - _selected!.effectiveStock)
             : null;
 
-    return Column(
-      children: [
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) context.go('/owner/inventory');
+      },
+      child: Column(
+        children: [
         AppSubPageHeader(
           title: AppStringsUz.stocktakingTitle,
           onBack: () => context.go('/owner/inventory'),
@@ -324,8 +364,60 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
                               setState(() => _errorText = null);
                             },
                           ),
+                          if (_selected!.product.packageQty > Decimal.one)
+                            FilterChip(
+                              label: Text(
+                                '${_selected!.product.packageName ?? 'Qadoq'} + dona',
+                              ),
+                              selected: _showPackCounter,
+                              onSelected:
+                                  (v) => setState(() => _showPackCounter = v),
+                            ),
                         ],
                       ),
+                      if (_showPackCounter &&
+                          _selected!.product.packageQty > Decimal.one) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _packCountController,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                inputFormatters: [
+                                  DecimalTextInputFormatter(decimalRange: 3),
+                                ],
+                                onChanged: (_) => _recalcFromPackCounter(),
+                                decoration: InputDecoration(
+                                  labelText:
+                                      'Nechta ${_selected!.product.packageName ?? 'qadoq'}?',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _looseCountController,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                inputFormatters: [
+                                  DecimalTextInputFormatter(decimalRange: 3),
+                                ],
+                                onChanged: (_) => _recalcFromPackCounter(),
+                                decoration: InputDecoration(
+                                  labelText:
+                                      'Ochiq (${_selected!.product.unitType})',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                       if (diff != null) ...[
                         const SizedBox(height: AppSpacing.md),
                         Container(
@@ -390,11 +482,73 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen> {
                     ],
                   ),
                 ),
+              ] else if (_query.trim().isEmpty) ...[
+                negProductsAsync.when(
+                  data: (negList) {
+                    if (negList.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.md),
+                      child: AppSectionCard(
+                        title: 'Manfiy qoldiqlarni tuzatish (${negList.length})',
+                        child: Column(
+                          children: negList
+                              .map(
+                                (entry) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: AppSurfaceCard(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    backgroundColor: AppColors.crimsonBg,
+                                    borderColor: AppColors.crimsonBorder,
+                                    onTap: () {
+                                      setState(() {
+                                        _selected = entry;
+                                        _actualController.clear();
+                                        _packCountController.clear();
+                                        _looseCountController.clear();
+                                        _showPackCounter = false;
+                                        _errorText = null;
+                                      });
+                                    },
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            entry.product.name,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.inkPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                        StatusPill(
+                                          label: DecimalUtils.formatQty(
+                                            entry.effectiveStock,
+                                            unitType: entry.product.unitType,
+                                          ),
+                                          tone: StatusTone.danger,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                              .toList(growable: false),
+                        ),
+                      ),
+                    );
+                  },
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
+                ),
               ],
             ],
           ),
         ),
       ],
+    ),
     );
   }
 }

@@ -34,6 +34,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   String? _lastScannedLabel;
   bool _scannerExpanded = false;
   bool _scannerPaused = false;
+  bool _priceCheckMode = false;
 
   @override
   void dispose() {
@@ -188,7 +189,180 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       return;
     }
 
+    if (_priceCheckMode) {
+      setState(() => _scannerPaused = true);
+      try {
+        await _showPriceCheckSheet(entry);
+      } finally {
+        if (mounted) setState(() => _scannerPaused = false);
+      }
+      return;
+    }
+
     await _onProductSelected(entry);
+  }
+
+  Future<void> _showPriceCheckSheet(ProductWithEffectiveStock entry) async {
+    final p = entry.product;
+    final packName =
+        (p.packageName != null && p.packageName!.trim().isNotEmpty)
+            ? p.packageName!.trim()
+            : 'qadoq';
+    String? packBreakdown;
+    if (p.packageQty > Decimal.one && entry.effectiveStock >= p.packageQty) {
+      final packs = (entry.effectiveStock / p.packageQty).toBigInt();
+      final rem = DecimalUtils.roundQty(
+        entry.effectiveStock - (Decimal.fromBigInt(packs) * p.packageQty),
+      );
+      packBreakdown =
+          rem == Decimal.zero
+              ? '$packs $packName'
+              : '$packs $packName + ${DecimalUtils.formatQty(rem, unitType: p.unitType)}';
+    }
+
+    final addToCart = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (sheetCtx) {
+        final isLow = entry.effectiveStock <= p.minStock;
+        final isNeg = entry.effectiveStock < Decimal.zero;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const StatusPill(
+                      label: 'Narx tekshirish',
+                      tone: StatusTone.brand,
+                      icon: Icons.qr_code_2_rounded,
+                    ),
+                    const Spacer(),
+                    StatusPill(
+                      label: DecimalUtils.formatQty(
+                        entry.effectiveStock,
+                        unitType: p.unitType,
+                      ),
+                      tone:
+                          isNeg
+                              ? StatusTone.danger
+                              : (isLow ? StatusTone.warning : StatusTone.success),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  p.name,
+                  style: Theme.of(sheetCtx).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.inkPrimary,
+                  ),
+                ),
+                if (p.barcode != null || p.shortCode != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      if (p.barcode != null && p.barcode!.isNotEmpty)
+                        'Shtrix-kod: ${p.barcode}',
+                      if (p.shortCode != null && p.shortCode!.isNotEmpty)
+                        'PLU: ${p.shortCode}',
+                    ].join(' • '),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.emeraldBg,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    border: Border.all(color: AppColors.emeraldBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Sotuv narxi',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.emeraldInk,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        DecimalUtils.formatUzs(p.sellingPrice),
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.emeraldInk,
+                          ),
+                        ),
+                      ),
+                      if (p.packageQty > Decimal.one || packBreakdown != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          [
+                            if (p.packageQty > Decimal.one)
+                              '1 $packName = ${DecimalUtils.formatQty(p.packageQty, unitType: p.unitType)}',
+                            if (packBreakdown != null) 'Qoldiq: $packBreakdown',
+                          ].join(' • '),
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.emeraldInk,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(sheetCtx).pop(true),
+                  icon: const Icon(Icons.add_shopping_cart_rounded),
+                  label: const Text(AppStringsUz.addToCart),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (addToCart == true && mounted) {
+      await _onProductSelected(entry);
+    }
+  }
+
+  Future<void> _confirmDiscardHeldCart(HeldCart cart, int index) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text('Kutishdagi savat #${index + 1}'),
+        content: const Text('Kechiktirilgan savatni o\'chirib tashlaysizmi?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text(AppStringsUz.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.crimson),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text(AppStringsUz.deleteEvent),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      ref.read(posControllerProvider.notifier).discardHeldCart(cart.id);
+    }
   }
 
   Future<void> _openCheckout() async {
@@ -200,6 +374,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       if (mounted) setState(() => _scannerPaused = false);
     }
     if (result == null || !mounted) return;
+    final saleId = result.saleId;
 
     final changeSuffix =
         result.changeDue != null && result.changeDue! > Decimal.zero
@@ -216,7 +391,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           '${AppStringsUz.saleCompleted} '
           '${DecimalUtils.formatUzs(result.totalAmount)}$changeSuffix$warningSuffix',
         ),
-        duration: Duration(seconds: changeSuffix.isNotEmpty ? 5 : 3),
+        duration: Duration(seconds: changeSuffix.isNotEmpty ? 5 : 4),
+        action: SnackBarAction(
+          label: 'Chek',
+          onPressed: () => context.go('/sales/$saleId'),
+        ),
       ),
     );
   }
@@ -235,13 +414,35 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           child: Column(
             children: [
               if (_scannerExpanded) ...[
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment<bool>(
+                      value: false,
+                      icon: Icon(Icons.point_of_sale_rounded, size: 16),
+                      label: Text('Sotuv rejimi'),
+                    ),
+                    ButtonSegment<bool>(
+                      value: true,
+                      icon: Icon(Icons.price_check_rounded, size: 16),
+                      label: Text('Narx tekshirish'),
+                    ),
+                  ],
+                  selected: <bool>{_priceCheckMode},
+                  onSelectionChanged:
+                      (sel) => setState(() => _priceCheckMode = sel.first),
+                ),
+                const SizedBox(height: 8),
                 SizedBox(
                   height: 196,
                   child: AndroidCameraScanner(
                     mode: ScannerMode.continuous,
                     onCodeDetected:
                         (code) => unawaited(_onBarcodeScanned(code)),
-                    onClose: () => setState(() => _scannerExpanded = false),
+                    onClose:
+                        () => setState(() {
+                          _scannerExpanded = false;
+                          _priceCheckMode = false;
+                        }),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -288,9 +489,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     onPressed:
-                        () => setState(
-                          () => _scannerExpanded = !_scannerExpanded,
-                        ),
+                        () => setState(() {
+                          _scannerExpanded = !_scannerExpanded;
+                          if (!_scannerExpanded) {
+                            _priceCheckMode = false;
+                          }
+                        }),
                     icon: Icon(
                       _scannerExpanded
                           ? Icons.videocam_off_outlined
@@ -311,48 +515,91 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   ),
                 ],
               ),
-              quickPicksAsync.when(
-                data: (picks) {
-                  if (picks.isEmpty) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: SizedBox(
-                      height: 38,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: picks.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 8),
-                        itemBuilder: (context, index) {
-                          final entry = picks[index];
-                          return ActionChip(
-                            backgroundColor: AppColors.surfaceSubtle,
-                            side: const BorderSide(color: AppColors.border),
-                            avatar: const Icon(
-                              Icons.bolt_rounded,
-                              size: 16,
-                              color: AppColors.emerald,
-                            ),
-                            label: Text(
-                              '${entry.product.name} • ${DecimalUtils.formatUzs(entry.product.sellingPrice, withSuffix: false)}',
-                              style: AppTypography.tabular(
-                                const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.inkPrimary,
+              if (posState.items.isNotEmpty)
+                quickPicksAsync.when(
+                  data: (picks) {
+                    if (picks.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: SizedBox(
+                        height: 38,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: picks.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (context, index) {
+                            final entry = picks[index];
+                            return ActionChip(
+                              backgroundColor: AppColors.surfaceSubtle,
+                              side: const BorderSide(color: AppColors.border),
+                              avatar: const Icon(
+                                Icons.bolt_rounded,
+                                size: 16,
+                                color: AppColors.emerald,
+                              ),
+                              label: Text(
+                                '${entry.product.name} • ${DecimalUtils.formatUzs(entry.product.sellingPrice, withSuffix: false)}',
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.inkPrimary,
+                                  ),
                                 ),
                               ),
-                            ),
-                            onPressed:
-                                () => unawaited(_onProductSelected(entry)),
-                          );
-                        },
+                              onPressed:
+                                  () => unawaited(_onProductSelected(entry)),
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  );
-                },
-                loading: () => const SizedBox.shrink(),
-                error: (_, _) => const SizedBox.shrink(),
-              ),
+                    );
+                  },
+                  loading: () => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
+                ),
+              if (posState.heldCarts.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: posState.heldCarts.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (context, idx) {
+                      final held = posState.heldCarts[idx];
+                      return InputChip(
+                        backgroundColor: AppColors.amberBg,
+                        side: const BorderSide(color: AppColors.amberBorder),
+                        avatar: const Icon(
+                          Icons.pause_circle_filled_rounded,
+                          size: 16,
+                          color: AppColors.amber,
+                        ),
+                        label: Text(
+                          'Kutishda #${idx + 1} • ${DecimalUtils.formatUzs(held.totalAmount, withSuffix: false)} (${held.lineCount})',
+                          style: AppTypography.tabular(
+                            const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.amberInk,
+                            ),
+                          ),
+                        ),
+                        onPressed: () {
+                          unawaited(HapticFeedback.lightImpact());
+                          ref
+                              .read(posControllerProvider.notifier)
+                              .resumeHeldCart(held.id);
+                        },
+                        onDeleted:
+                            () => unawaited(_confirmDiscardHeldCart(held, idx)),
+                        deleteIconColor: AppColors.amberInk,
+                      );
+                    },
+                  ),
+                ),
+              ],
               if (_lastScannedLabel != null) ...[
                 const SizedBox(height: 8),
                 AppAlertBanner(
@@ -452,18 +699,137 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           Expanded(
             child:
                 posState.items.isEmpty
-                    ? AppEmptyState(
-                      icon: Icons.shopping_cart_outlined,
-                      title: 'Savat bo\'sh',
-                      subtitle:
-                          'Shtrix-kod skanerlang yoki yuqoridan tovar qidiring',
-                      actionLabel:
-                          _scannerExpanded ? null : AppStringsUz.scannerOpen,
-                      onAction:
-                          _scannerExpanded
-                              ? null
-                              : () => setState(() => _scannerExpanded = true),
-                    )
+                    ? (quickPicksAsync.value?.isNotEmpty ?? false)
+                        ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.bolt_rounded,
+                                    size: 16,
+                                    color: AppColors.emerald,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  const Text(
+                                    AppStringsUz.quickPicksTitle,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.inkSecondary,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  if (!_scannerExpanded)
+                                    TextButton.icon(
+                                      onPressed:
+                                          () => setState(
+                                            () => _scannerExpanded = true,
+                                          ),
+                                      icon: const Icon(
+                                        Icons.qr_code_scanner_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text(AppStringsUz.scannerOpen),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: GridView.builder(
+                                padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                                gridDelegate:
+                                    const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 2,
+                                      mainAxisSpacing: 8,
+                                      crossAxisSpacing: 8,
+                                      childAspectRatio: 1.55,
+                                    ),
+                                itemCount: quickPicksAsync.value!.length,
+                                itemBuilder: (context, idx) {
+                                  final entry = quickPicksAsync.value![idx];
+                                  final p = entry.product;
+                                  final isLow =
+                                      entry.effectiveStock <= p.minStock;
+                                  final isNeg =
+                                      entry.effectiveStock < Decimal.zero;
+                                  return AppSurfaceCard(
+                                    padding: const EdgeInsets.all(12),
+                                    onTap:
+                                        () => unawaited(
+                                          _onProductSelected(entry),
+                                        ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Text(
+                                          p.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13.5,
+                                            color: AppColors.inkPrimary,
+                                          ),
+                                        ),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                DecimalUtils.formatUzs(
+                                                  p.sellingPrice,
+                                                  withSuffix: false,
+                                                ),
+                                                style: AppTypography.tabular(
+                                                  const TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 14.5,
+                                                    color: AppColors.emeraldInk,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            if (p.unitType == 'kg')
+                                              const StatusPill(
+                                                label: 'kg',
+                                                tone: StatusTone.neutral,
+                                              )
+                                            else if (isNeg || isLow)
+                                              Icon(
+                                                Icons.circle,
+                                                size: 8,
+                                                color:
+                                                    isNeg
+                                                        ? AppColors.crimson
+                                                        : AppColors.amber,
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        )
+                        : AppEmptyState(
+                          icon: Icons.shopping_cart_outlined,
+                          title: 'Savat bo\'sh',
+                          subtitle:
+                              'Shtrix-kod skanerlang yoki yuqoridan tovar qidiring',
+                          actionLabel:
+                              _scannerExpanded ? null : AppStringsUz.scannerOpen,
+                          onAction:
+                              _scannerExpanded
+                                  ? null
+                                  : () => setState(() => _scannerExpanded = true),
+                        )
                     : ListView.separated(
                       controller: _cartScrollController,
                       padding: const EdgeInsets.all(AppSpacing.md),
@@ -663,6 +1029,30 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               ),
               if (posState.items.isNotEmpty) ...[
                 IconButton(
+                  tooltip: 'Savatni kechiktirish',
+                  onPressed:
+                      posState.heldCarts.length >= 3
+                          ? null
+                          : () {
+                            final ok = ref
+                                .read(posControllerProvider.notifier)
+                                .holdCurrentCart();
+                            if (ok) {
+                              unawaited(HapticFeedback.lightImpact());
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Savat kutishga olindi'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            }
+                          },
+                  icon: const Icon(
+                    Icons.pause_circle_outline_rounded,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ),
+                IconButton(
                   tooltip: 'Savatni tozalash',
                   onPressed: _confirmClearCart,
                   icon: const Icon(
@@ -724,22 +1114,87 @@ class _EditQtyDialogState extends State<_EditQtyDialog> {
     Navigator.of(context).pop(parsed);
   }
 
+  void _applyQuickQty(Decimal qty) {
+    _controller.text = DecimalUtils.formatQty(qty);
+    _controller.selection = TextSelection.collapsed(
+      offset: _controller.text.length,
+    );
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
+    final p = widget.item.product;
+    final parsed = DecimalUtils.tryParse(_controller.text);
+    final previewTotal =
+        parsed != null && parsed > Decimal.zero
+            ? DecimalUtils.roundMoney(parsed * widget.item.unitPrice)
+            : null;
+    final hasPack = p.packageQty > Decimal.one;
+    final packName =
+        (p.packageName != null && p.packageName!.trim().isNotEmpty)
+            ? p.packageName!.trim()
+            : 'qadoq';
+
     return AlertDialog(
-      title: Text(widget.item.product.name),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        style: AppTypography.tabular(
-          const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-        ),
-        inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
-        onSubmitted: (_) => _submit(),
-        decoration: InputDecoration(
-          labelText: 'Miqdor (${widget.item.product.unitType})',
-        ),
+      title: Text(p.name),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: AppTypography.tabular(
+              const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: 'Miqdor (${p.unitType})',
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final q in [2, 3, 5, 10])
+                ActionChip(
+                  label: Text('$q'),
+                  onPressed: () => _applyQuickQty(Decimal.fromInt(q)),
+                ),
+              if (hasPack) ...[
+                ActionChip(
+                  label: Text(
+                    '1 $packName (${DecimalUtils.formatQty(p.packageQty)})',
+                  ),
+                  onPressed: () => _applyQuickQty(p.packageQty),
+                ),
+                ActionChip(
+                  label: Text('2 $packName'),
+                  onPressed:
+                      () => _applyQuickQty(p.packageQty * Decimal.fromInt(2)),
+                ),
+              ],
+            ],
+          ),
+          if (previewTotal != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Jami: ${DecimalUtils.formatUzs(previewTotal)}',
+              style: AppTypography.tabular(
+                const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.emeraldInk,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
