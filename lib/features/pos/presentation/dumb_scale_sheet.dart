@@ -6,6 +6,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/dumb_scale_calc.dart';
+import '../../../core/utils/money_input_formatter.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
 import '../../../data/local/daos/product_dao.dart';
@@ -141,8 +142,11 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
   }
 
   void _applyQuickValue(String raw) {
-    _controller.text = raw;
-    _controller.selection = TextSelection.collapsed(offset: raw.length);
+    final formatted = _mode == _ScaleInputMode.price
+        ? MoneyInputFormatter.format(raw)
+        : raw;
+    _controller.text = formatted;
+    _controller.selection = TextSelection.collapsed(offset: formatted.length);
     _recalculate();
   }
 
@@ -150,74 +154,83 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
   Widget build(BuildContext context) {
     final product = widget.entry.product;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final isEditing =
+        widget.initialQuantity != null || widget.initialLineTotal != null;
+    final stock = widget.entry.effectiveStock;
+    final stockTone = stock < Decimal.zero
+        ? StatusTone.danger
+        : (stock <= product.minStock ? StatusTone.warning : StatusTone.neutral);
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      product.name,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.inkPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${DecimalUtils.formatUzs(product.sellingPrice)} / kg',
-                      style: AppTypography.tabular(
-                        const TextStyle(
-                          color: AppColors.inkSecondary,
-                          fontWeight: FontWeight.w600,
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          product.name,
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.inkPrimary,
+                              ),
                         ),
-                      ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${DecimalUtils.formatUzs(product.sellingPrice)} / kg',
+                          style: AppTypography.tabular(
+                            const TextStyle(
+                              color: AppColors.inkSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  StatusPill(
+                    label: DecimalUtils.formatQty(
+                      stock,
+                      unitType: product.unitType,
+                    ),
+                    tone: stockTone,
+                  ),
+                ],
               ),
-              StatusPill(
-                label: DecimalUtils.formatQty(
-                  widget.entry.effectiveStock,
-                  unitType: product.unitType,
-                ),
-                tone: widget.entry.effectiveStock <= Decimal.zero
-                    ? StatusTone.warning
-                    : StatusTone.neutral,
+              const SizedBox(height: AppSpacing.lg),
+              SegmentedButton<_ScaleInputMode>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment<_ScaleInputMode>(
+                    value: _ScaleInputMode.price,
+                    label: Text(AppStringsUz.dumbScaleModePrice),
+                    icon: Icon(Icons.payments_outlined),
+                  ),
+                  ButtonSegment<_ScaleInputMode>(
+                    value: _ScaleInputMode.weight,
+                    label: Text(AppStringsUz.dumbScaleModeWeight),
+                    icon: Icon(Icons.scale_outlined),
+                  ),
+                ],
+                selected: <_ScaleInputMode>{_mode},
+                onSelectionChanged: (selection) {
+                  setState(() {
+                    _mode = selection.first;
+                    _controller.clear();
+                    _computed = null;
+                    _errorText = null;
+                  });
+                },
               ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          SegmentedButton<_ScaleInputMode>(
-            segments: const [
-              ButtonSegment<_ScaleInputMode>(
-                value: _ScaleInputMode.price,
-                label: Text(AppStringsUz.dumbScaleModePrice),
-                icon: Icon(Icons.payments_outlined),
-              ),
-              ButtonSegment<_ScaleInputMode>(
-                value: _ScaleInputMode.weight,
-                label: Text(AppStringsUz.dumbScaleModeWeight),
-                icon: Icon(Icons.scale_outlined),
-              ),
-            ],
-            selected: <_ScaleInputMode>{_mode},
-            onSelectionChanged: (selection) {
-              setState(() {
-                _mode = selection.first;
-                _controller.clear();
-                _computed = null;
-                _errorText = null;
-              });
-            },
-          ),
           const SizedBox(height: AppSpacing.lg),
           if (_mode == _ScaleInputMode.price)
             MoneyField(
@@ -346,10 +359,14 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
               onPressed: _computed == null
                   ? null
                   : () => Navigator.of(context).pop(_computed),
-              child: const Text(AppStringsUz.addToCart),
+              child: Text(
+                isEditing ? AppStringsUz.save : AppStringsUz.addToCart,
+              ),
             ),
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }

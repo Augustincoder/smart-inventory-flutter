@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:decimal/decimal.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -13,6 +15,7 @@ import 'package:smart_inventory_app/core/theme/app_theme.dart';
 import 'package:smart_inventory_app/core/utils/decimal_utils.dart';
 import 'package:smart_inventory_app/data/local/app_database.dart';
 import 'package:smart_inventory_app/data/local/daos/product_dao.dart';
+import 'package:smart_inventory_app/data/remote/finance_api.dart';
 import 'package:smart_inventory_app/data/remote/sync_api.dart';
 import 'package:smart_inventory_app/features/auth/domain/user_model.dart';
 import 'package:smart_inventory_app/features/pos/presentation/checkout_sheet.dart';
@@ -21,6 +24,27 @@ import 'package:smart_inventory_app/features/pos/presentation/pos_screen.dart';
 import 'package:smart_inventory_app/sync/connectivity_watcher.dart';
 
 class _MockSyncApi extends Mock implements SyncApi {}
+
+class _FakeFinanceApi implements FinanceApi {
+  _FakeFinanceApi(this.customers);
+
+  final List<DebtCustomerDto> customers;
+
+  @override
+  Future<DebtCustomersListDto> listDebtCustomers({
+    String? search,
+    bool onlyWithBalance = false,
+  }) async {
+    return DebtCustomersListDto(
+      customers: customers,
+      totalReceivable: Decimal.zero,
+      debtorsCount: 0,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakeOfflineConnectivity implements ConnectivityWatcher {
   @override
@@ -346,5 +370,205 @@ void main() {
     expect(find.text('Patir Non'), findsOneWidget);
     expect(find.text('Shakar'), findsOneWidget);
     expect(find.byType(GridView), findsOneWidget);
+  });
+
+  testWidgets('PosScreen 360dp non-empty cart renders cleanly without overflow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime.now().toUtc();
+    late ProductWithEffectiveStock p1;
+    await tester.runAsync(() async {
+      await db.productDao.upsertProducts([
+        LocalProductsCompanion.insert(
+          id: 'p-big',
+          name: 'Qimmatbaho mahsulot nomi juda uzun bo\'lsa ham sig\'ishi kerak',
+          unitType: 'pcs',
+          packageQty: Decimal.one,
+          sellingPrice: Decimal.parse('1250000.00'),
+          minStock: Decimal.one,
+          serverStock: Decimal.zero,
+          updatedAt: now,
+        ),
+      ]);
+      p1 = (await db.productDao.watchProductById('p-big').first)!;
+    });
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        appDatabaseProvider.overrideWithValue(db),
+        syncApiProvider.overrideWithValue(_MockSyncApi()),
+        connectivityWatcherProvider.overrideWithValue(
+          _FakeOfflineConnectivity(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(posControllerProvider.notifier).addUnitProduct(p1);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: PosScreen()),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+
+    expect(find.text('Savat • 1 xil'), findsOneWidget);
+    expect(find.byTooltip('Savatni kechiktirish'), findsOneWidget);
+    expect(find.byTooltip('Savatni tozalash'), findsOneWidget);
+    expect(find.text("1 250 000 so'm"), findsAtLeastNWidgets(1));
+    expect(find.text('Manfiy'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('CheckoutSheet 360dp 4-col payment selector and editing note clears stale debtCustomerId', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final now = DateTime.now().toUtc();
+    late ProductWithEffectiveStock p1;
+    await tester.runAsync(() async {
+      await db.productDao.upsertProducts([
+        LocalProductsCompanion.insert(
+          id: 'p1',
+          name: 'Choy',
+          unitType: 'pcs',
+          packageQty: Decimal.one,
+          sellingPrice: Decimal.parse('50000.00'),
+          minStock: Decimal.one,
+          serverStock: Decimal.ten,
+          updatedAt: now,
+        ),
+      ]);
+      p1 = (await db.productDao.watchProductById('p1').first)!;
+    });
+
+    final session = TokenResponseModel(
+      accessToken: 'tok',
+      refreshToken: 'ref',
+      tokenType: 'bearer',
+      expiresIn: 1800,
+      user: UserModel(
+        id: 'u1',
+        username: 'cashier',
+        fullName: 'Ali',
+        role: UserRole.cashier,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    final fakeFinance = _FakeFinanceApi([
+      DebtCustomerDto(
+        id: 'cust-1',
+        fullName: 'Sardor aka',
+        currentBalance: Decimal.parse('15000.00'),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ]);
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        tokenStorageProvider.overrideWithValue(_FakeTokenStorage(session)),
+        appDatabaseProvider.overrideWithValue(db),
+        financeApiProvider.overrideWithValue(fakeFinance),
+        syncApiProvider.overrideWithValue(_MockSyncApi()),
+        connectivityWatcherProvider.overrideWithValue(
+          _FakeOfflineConnectivity(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(posControllerProvider.notifier).addUnitProduct(p1);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () => showCheckoutSheet(ctx),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+
+    expect(find.text('Naqd'), findsOneWidget);
+    expect(find.text('Karta'), findsOneWidget);
+    expect(find.text('Nasiya'), findsOneWidget);
+    expect(find.text('Aralash'), findsOneWidget);
+
+    await tester.tap(find.text('Nasiya'));
+    await tester.pump();
+
+    // Select debt customer chip, then edit note to a different name -> clears debtCustomerId
+    await tester.tap(find.textContaining('Sardor aka'));
+    await tester.pump();
+    await tester.enterText(
+      find.widgetWithText(TextField, AppStringsUz.customerNoteLabel),
+      'Boshqa mijoz',
+    );
+    await tester.pump();
+
+    await tester.tap(find.text(AppStringsUz.finishSaleButton));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+
+    final outbox = await tester.runAsync(() => db.syncDao.getPendingBatch());
+    expect(outbox, hasLength(1));
+    final payload = jsonDecode(outbox!.first.payloadJson) as Map<String, dynamic>;
+    expect(payload['payment_type'], 'debt');
+    expect(payload['note'], 'Boshqa mijoz');
+    expect(payload.containsKey('debt_customer_id'), isFalse);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
   });
 }

@@ -175,6 +175,17 @@ class RoleShellScreen extends ConsumerWidget {
     return 0;
   }
 
+  String _resolveAppBarTitle(
+    String location,
+    List<_ShellTab> tabs,
+    int activeIndex,
+  ) {
+    if (location.startsWith('/sales')) {
+      return AppStringsUz.tabHistory;
+    }
+    return tabs[activeIndex].label;
+  }
+
   Widget _buildTabIcon(
     _ShellTab tab,
     int cartCount,
@@ -233,7 +244,7 @@ class RoleShellScreen extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              tabs[activeIndex].label,
+              _resolveAppBarTitle(currentLocation, tabs, activeIndex),
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: 18,

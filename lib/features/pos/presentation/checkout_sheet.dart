@@ -322,306 +322,178 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
         changeDue != null &&
         changeDue < Decimal.zero;
     final cashSuggestions = DecimalUtils.suggestUzsCashAmounts(total);
+    final debtSearch = _noteController.text.trim().toLowerCase();
+    final filteredDebtCustomers =
+        debtSearch.isEmpty ||
+            (_selectedDebtCustomer != null &&
+                _selectedDebtCustomer!.fullName.toLowerCase() == debtSearch)
+        ? _debtCustomers.take(8).toList(growable: false)
+        : _debtCustomers
+              .where(
+                (c) =>
+                    c.fullName.toLowerCase().contains(debtSearch) ||
+                    (c.phone?.toLowerCase().contains(debtSearch) ?? false),
+              )
+              .take(8)
+              .toList(growable: false);
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (draftWasRestored) ...[
-              const AppAlertBanner(
-                message: AppStringsUz.draftRestored,
-                tone: AppAlertTone.info,
-                icon: Icons.restore_rounded,
-              ),
-              const SizedBox(height: 10),
-            ],
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceSubtle,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (draftWasRestored) ...[
+                const AppAlertBanner(
+                  message: AppStringsUz.draftRestored,
+                  tone: AppAlertTone.info,
+                  icon: Icons.restore_rounded,
+                ),
+                const SizedBox(height: 10),
+              ],
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        AppStringsUz.totalSumLabel,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.inkSecondary,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (discount > Decimal.zero && discErr == null)
-                        StatusPill(
-                          label: '-${DecimalUtils.formatUzs(discount)}',
-                          tone: StatusTone.success,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    DecimalUtils.formatUzs(total),
-                    style: AppTypography.tabular(
-                      Theme.of(context).textTheme.headlineMedium?.copyWith(
+                  Expanded(
+                    child: Text(
+                      'To\'lovni qabul qilish',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                         color: AppColors.inkPrimary,
                       ),
                     ),
                   ),
-                  if (discount > Decimal.zero && discErr == null)
-                    Text(
-                      'Asl summa: ${DecimalUtils.formatUzs(subtotal)}',
-                      style: AppTypography.tabular(
-                        const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.inkMuted,
-                          decoration: TextDecoration.lineThrough,
-                        ),
-                      ),
-                    ),
+                  const SizedBox(width: 8),
+                  StatusPill(
+                    icon: Icons.shopping_bag_outlined,
+                    label: '${posState.totalLineCount} xil',
+                  ),
                 ],
               ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Text(
-                  'Yaxlitlash / Chegirma',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.inkSecondary,
-                  ),
-                ),
-                const Spacer(),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                  ),
-                  onPressed: () {
-                    setState(() {
-                      _showDiscountInput = !_showDiscountInput;
-                      if (!_showDiscountInput) {
-                        _discountController.clear();
-                        _discountError = null;
-                        _mixedCardController.clear();
-                        _mixedCashController.clear();
-                        _mixedError = null;
-                      }
-                    });
-                    scheduleDraftSave();
-                  },
-                  icon: Icon(
-                    _showDiscountInput
-                        ? Icons.close_rounded
-                        : Icons.discount_outlined,
-                    size: 16,
-                  ),
-                  label: Text(
-                    _showDiscountInput ? 'Bekor' : 'Qo\'lda kiritish',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
-            if (roundingChips.isNotEmpty || discount > Decimal.zero) ...[
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  ...roundingChips.map((disc) {
-                    final target = DecimalUtils.roundMoney(subtotal - disc);
-                    final isSelected = discount == disc;
-                    return ChoiceChip(
-                      label: Text(
-                        '${DecimalUtils.formatUzs(target, withSuffix: false)} (-${DecimalUtils.formatUzs(disc, withSuffix: false)})',
-                        style: AppTypography.tabular(
-                          const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                      selected: isSelected,
-                      onSelected: (sel) {
-                        setState(() {
-                          _discountController.text = sel
-                              ? DecimalUtils.toInputMoneyString(disc)
-                              : '';
-                          _discountError = null;
-                          _mixedCardController.clear();
-                          _mixedCashController.clear();
-                          _mixedError = null;
-                        });
-                        scheduleDraftSave();
-                      },
-                    );
-                  }),
-                ],
-              ),
-            ],
-            if (_showDiscountInput) ...[
-              const SizedBox(height: 8),
-              MoneyField(
-                controller: _discountController,
-                labelText: 'Chegirma summasi (so\'m)',
-                errorText: _discountError ?? discErr,
-                onChanged: (_) {
-                  setState(() {
-                    _discountError = null;
-                    _mixedCardController.clear();
-                    _mixedCashController.clear();
-                    _mixedError = null;
-                  });
-                  scheduleDraftSave();
-                },
-              ),
-            ] else if (_discountError != null || discErr != null) ...[
-              const SizedBox(height: 6),
-              AppAlertBanner(
-                message: _discountError ?? discErr!,
-                tone: AppAlertTone.danger,
-              ),
-            ],
-            if (posState.hasNegativeStock) ...[
               const SizedBox(height: AppSpacing.md),
-              const AppAlertBanner(
-                message: AppStringsUz.negativeStockWarning,
-                tone: AppAlertTone.warning,
-              ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              AppStringsUz.paymentTypeLabel,
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: PaymentType.values
-                  .map(
-                    (type) => ChoiceChip(
-                      avatar: Icon(
-                        _paymentIcon(type),
-                        size: 16,
-                        color: _paymentType == type
-                            ? Colors.white
-                            : AppColors.inkSecondary,
-                      ),
-                      selectedColor: AppColors.brandSlate,
-                      labelStyle: TextStyle(
-                        color: _paymentType == type
-                            ? Colors.white
-                            : AppColors.inkPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      showCheckmark: false,
-                      label: Text(type.labelUz),
-                      selected: _paymentType == type,
-                      onSelected: (_) {
-                        setState(() {
-                          _paymentType = type;
-                          _noteError = null;
-                          _mixedError = null;
-                        });
-                        scheduleDraftSave();
-                      },
-                    ),
-                  )
-                  .toList(growable: false),
-            ),
-            if (_paymentType == PaymentType.cash) ...[
-              const SizedBox(height: AppSpacing.lg),
-              MoneyField(
-                controller: _cashController,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) {
-                  if (!posState.isCheckingOut && !cashInsufficient) {
-                    unawaited(_submit());
-                  }
-                },
-                style: AppTypography.tabular(
-                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.inkPrimary,
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
                 ),
-                onChanged: (_) {
-                  setState(() {});
-                  scheduleDraftSave();
-                },
-                labelText: AppStringsUz.cashReceivedLabel,
-                hintText: '50000',
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: cashSuggestions
-                    .map(
-                      (amount) => ActionChip(
-                        label: Text(
-                          DecimalUtils.formatUzs(amount),
-                          style: AppTypography.tabular(
-                            const TextStyle(fontWeight: FontWeight.w600),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          AppStringsUz.totalSumLabel,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF94A3B8),
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                        onPressed: () {
-                          _cashController.text =
-                              DecimalUtils.toInputMoneyString(amount);
-                          setState(() {});
+                        const Spacer(),
+                        if (discount > Decimal.zero && discErr == null)
+                          StatusPill(
+                            label: '-${DecimalUtils.formatUzs(discount)}',
+                            tone: StatusTone.success,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        DecimalUtils.formatUzs(total),
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (discount > Decimal.zero && discErr == null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Asl summa: ${DecimalUtils.formatUzs(subtotal)}',
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF94A3B8),
+                            decoration: TextDecoration.lineThrough,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (posState.hasNegativeStock) ...[
+                const SizedBox(height: AppSpacing.md),
+                const AppAlertBanner(
+                  message: AppStringsUz.negativeStockWarning,
+                  tone: AppAlertTone.warning,
+                ),
+              ],
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                AppStringsUz.paymentTypeLabel,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (var i = 0; i < PaymentType.values.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Expanded(
+                      child: _PaymentTypeTile(
+                        icon: _paymentIcon(PaymentType.values[i]),
+                        label: PaymentType.values[i].labelUz,
+                        selected: _paymentType == PaymentType.values[i],
+                        onTap: () {
+                          setState(() {
+                            _paymentType = PaymentType.values[i];
+                            _noteError = null;
+                            _mixedError = null;
+                          });
                           scheduleDraftSave();
                         },
                       ),
-                    )
-                    .toList(growable: false),
+                    ),
+                  ],
+                ],
               ),
-              if (changeDue != null) ...[
+              if (_paymentType == PaymentType.card) ...[
                 const SizedBox(height: AppSpacing.md),
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: changeDue < Decimal.zero
-                        ? AppColors.crimsonBg
-                        : AppColors.emeraldBg,
+                    color: AppColors.surfaceSubtle,
                     borderRadius: BorderRadius.circular(AppRadius.md),
-                    border: Border.all(
-                      color: changeDue < Decimal.zero
-                          ? AppColors.crimsonBorder
-                          : AppColors.emeraldBorder,
-                    ),
+                    border: Border.all(color: AppColors.border),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        changeDue < Decimal.zero
-                            ? AppStringsUz.insufficientCash
-                            : AppStringsUz.changeDueLabel,
-                        style: TextStyle(
-                          color: changeDue < Decimal.zero
-                              ? AppColors.crimsonInk
-                              : AppColors.emeraldInk,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      const Icon(
+                        Icons.credit_card_rounded,
+                        size: 18,
+                        color: AppColors.brandSlate,
                       ),
-                      Text(
-                        DecimalUtils.formatUzs(changeDue),
-                        style: AppTypography.tabular(
-                          TextStyle(
-                            color: changeDue < Decimal.zero
-                                ? AppColors.crimsonInk
-                                : AppColors.emeraldInk,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 17,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Karta orqali to\'liq to\'lov: ${DecimalUtils.formatUzs(total)}',
+                          style: AppTypography.tabular(
+                            const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.inkPrimary,
+                            ),
                           ),
                         ),
                       ),
@@ -629,173 +501,455 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                   ),
                 ),
               ],
-            ],
-            if (_paymentType == PaymentType.mixed) ...[
-              const SizedBox(height: AppSpacing.lg),
-              Row(
-                children: [
-                  Expanded(
-                    child: MoneyField(
-                      controller: _mixedCardController,
-                      style: AppTypography.tabular(
-                        const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      onChanged: (val) => _onMixedCardChanged(val, total),
-                      labelText: 'Karta (so\'m)',
-                    ),
+              if (_paymentType == PaymentType.cash) ...[
+                const SizedBox(height: AppSpacing.md),
+                MoneyField(
+                  controller: _cashController,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) {
+                    if (!posState.isCheckingOut && !cashInsufficient) {
+                      unawaited(_submit());
+                    }
+                  },
+                  style: AppTypography.tabular(
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: MoneyField(
-                      controller: _mixedCashController,
-                      style: AppTypography.tabular(
-                        const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      onChanged: (val) => _onMixedCashChanged(val, total),
-                      labelText: 'Naqd (so\'m)',
-                    ),
-                  ),
-                ],
-              ),
-              if (_mixedError != null) ...[
-                const SizedBox(height: 8),
-                AppAlertBanner(
-                  message: _mixedError!,
-                  tone: AppAlertTone.danger,
+                  onChanged: (_) {
+                    setState(() {});
+                    scheduleDraftSave();
+                  },
+                  labelText: AppStringsUz.cashReceivedLabel,
+                  hintText: '50 000',
                 ),
-              ],
-            ],
-            if (_paymentType == PaymentType.debt ||
-                _paymentType == PaymentType.mixed) ...[
-              const SizedBox(height: AppSpacing.lg),
-              if (_paymentType == PaymentType.debt) ...[
-                Row(
-                  children: [
-                    const Text(
-                      'Nasiya daftari mijozlari',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.inkSecondary,
-                      ),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        minimumSize: Size.zero,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                      ),
-                      onPressed: _createDebtCustomerInline,
-                      icon: const Icon(Icons.person_add_outlined, size: 15),
-                      label: const Text(
-                        'Yangi mijoz',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_debtCustomers.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _debtCustomers
-                        .take(8)
-                        .map(
-                          (c) => ChoiceChip(
-                            label: Text(
-                              c.currentBalance > Decimal.zero
-                                  ? '${c.fullName} (${DecimalUtils.formatUzs(c.currentBalance, withSuffix: false)})'
-                                  : c.fullName,
-                            ),
-                            selected: _selectedDebtCustomer?.id == c.id,
-                            onSelected: (sel) {
-                              setState(() {
-                                _selectedDebtCustomer = sel ? c : null;
-                                if (sel) {
-                                  _noteController.text = c.fullName;
-                                  _noteError = null;
-                                }
-                              });
-                              scheduleDraftSave();
-                            },
-                          ),
-                        )
-                        .toList(growable: false),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-              ],
-              TextField(
-                controller: _noteController,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) {
-                  if (!posState.isCheckingOut) unawaited(_submit());
-                },
-                onChanged: (_) {
-                  if (_noteError != null) {
-                    setState(() => _noteError = null);
-                  }
-                  scheduleDraftSave();
-                },
-                decoration: InputDecoration(
-                  labelText: _paymentType == PaymentType.mixed
-                      ? 'Izoh (ixtiyoriy)'
-                      : AppStringsUz.customerNoteLabel,
-                  hintText: AppStringsUz.customerNoteHint,
-                  errorText: _noteError,
-                ),
-              ),
-              if (_paymentType == PaymentType.debt &&
-                  _debtCustomers.isEmpty &&
-                  _recentDebtNotes.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: _recentDebtNotes
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: cashSuggestions
                       .map(
-                        (name) => ActionChip(
-                          avatar: const Icon(Icons.person_outline, size: 15),
-                          label: Text(name),
+                        (amount) => ActionChip(
+                          label: Text(
+                            DecimalUtils.formatUzs(amount),
+                            style: AppTypography.tabular(
+                              const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          ),
                           onPressed: () {
-                            _noteController.text = name;
-                            setState(() => _noteError = null);
+                            _cashController.text =
+                                DecimalUtils.toInputMoneyString(amount);
+                            setState(() {});
                             scheduleDraftSave();
                           },
                         ),
                       )
                       .toList(growable: false),
                 ),
+                if (changeDue != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: changeDue < Decimal.zero
+                          ? AppColors.crimsonBg
+                          : AppColors.emeraldBg,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: Border.all(
+                        color: changeDue < Decimal.zero
+                            ? AppColors.crimsonBorder
+                            : AppColors.emeraldBorder,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            changeDue < Decimal.zero
+                                ? AppStringsUz.insufficientCash
+                                : AppStringsUz.changeDueLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: changeDue < Decimal.zero
+                                  ? AppColors.crimsonInk
+                                  : AppColors.emeraldInk,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          DecimalUtils.formatUzs(changeDue),
+                          style: AppTypography.tabular(
+                            TextStyle(
+                              color: changeDue < Decimal.zero
+                                  ? AppColors.crimsonInk
+                                  : AppColors.emeraldInk,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 17,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
-            ],
-            const SizedBox(height: AppSpacing.xl),
-            TactilePress(
-              enabled:
-                  !posState.isCheckingOut &&
-                  !cashInsufficient &&
-                  discErr == null,
-              child: FilledButton(
-                onPressed:
-                    posState.isCheckingOut ||
-                        cashInsufficient ||
-                        discErr != null
-                    ? null
-                    : _submit,
-                child: const Text(AppStringsUz.finishSaleButton),
+              if (_paymentType == PaymentType.mixed) ...[
+                const SizedBox(height: AppSpacing.md),
+                const Text(
+                  'Bittasini kiriting — qolgani avtomatik hisoblanadi',
+                  style: TextStyle(fontSize: 12, color: AppColors.inkMuted),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: MoneyField(
+                        controller: _mixedCardController,
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        onChanged: (val) => _onMixedCardChanged(val, total),
+                        labelText: 'Karta (so\'m)',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: MoneyField(
+                        controller: _mixedCashController,
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        onChanged: (val) => _onMixedCashChanged(val, total),
+                        labelText: 'Naqd (so\'m)',
+                      ),
+                    ),
+                  ],
+                ),
+                if (_mixedError != null) ...[
+                  const SizedBox(height: 8),
+                  AppAlertBanner(
+                    message: _mixedError!,
+                    tone: AppAlertTone.danger,
+                  ),
+                ],
+              ],
+              if (_paymentType == PaymentType.debt ||
+                  _paymentType == PaymentType.mixed) ...[
+                const SizedBox(height: AppSpacing.md),
+                if (_paymentType == PaymentType.debt) ...[
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Nasiya daftari mijozlari',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.inkSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                        ),
+                        onPressed: _createDebtCustomerInline,
+                        icon: const Icon(Icons.person_add_outlined, size: 15),
+                        label: const Text(
+                          'Yangi mijoz',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (filteredDebtCustomers.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: filteredDebtCustomers
+                          .map(
+                            (c) => ChoiceChip(
+                              showCheckmark: false,
+                              label: Text(
+                                c.currentBalance > Decimal.zero
+                                    ? '${c.fullName} (${DecimalUtils.formatUzs(c.currentBalance, withSuffix: false)})'
+                                    : c.fullName,
+                              ),
+                              selected: _selectedDebtCustomer?.id == c.id,
+                              onSelected: (sel) {
+                                setState(() {
+                                  _selectedDebtCustomer = sel ? c : null;
+                                  if (sel) {
+                                    _noteController.text = c.fullName;
+                                    _noteError = null;
+                                  }
+                                });
+                                scheduleDraftSave();
+                              },
+                            ),
+                          )
+                          .toList(growable: false),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                ],
+                TextField(
+                  controller: _noteController,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) {
+                    if (!posState.isCheckingOut) unawaited(_submit());
+                  },
+                  onChanged: (val) {
+                    setState(() {
+                      if (_noteError != null) {
+                        _noteError = null;
+                      }
+                      if (_selectedDebtCustomer != null &&
+                          val.trim() != _selectedDebtCustomer!.fullName) {
+                        _selectedDebtCustomer = null;
+                      }
+                    });
+                    scheduleDraftSave();
+                  },
+                  decoration: InputDecoration(
+                    labelText: _paymentType == PaymentType.mixed
+                        ? 'Izoh (ixtiyoriy)'
+                        : AppStringsUz.customerNoteLabel,
+                    hintText: AppStringsUz.customerNoteHint,
+                    errorText: _noteError,
+                  ),
+                ),
+                if (_paymentType == PaymentType.debt &&
+                    _debtCustomers.isEmpty &&
+                    _recentDebtNotes.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _recentDebtNotes
+                        .map(
+                          (name) => ActionChip(
+                            avatar: const Icon(Icons.person_outline, size: 15),
+                            label: Text(name),
+                            onPressed: () {
+                              _noteController.text = name;
+                              setState(() => _noteError = null);
+                              scheduleDraftSave();
+                            },
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
+                ],
+              ],
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Chegirma va yaxlitlash',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _showDiscountInput = !_showDiscountInput;
+                        if (!_showDiscountInput) {
+                          _discountController.clear();
+                          _discountError = null;
+                          _mixedCardController.clear();
+                          _mixedCashController.clear();
+                          _mixedError = null;
+                        }
+                      });
+                      scheduleDraftSave();
+                    },
+                    icon: Icon(
+                      _showDiscountInput
+                          ? Icons.close_rounded
+                          : Icons.discount_outlined,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _showDiscountInput ? 'Bekor' : 'Qo\'lda kiritish',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
+              if (roundingChips.isNotEmpty || discount > Decimal.zero) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ...roundingChips.map((disc) {
+                      final target = DecimalUtils.roundMoney(subtotal - disc);
+                      final isSelected = discount == disc;
+                      return ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(
+                          '${DecimalUtils.formatUzs(target, withSuffix: false)} (-${DecimalUtils.formatUzs(disc, withSuffix: false)})',
+                          style: AppTypography.tabular(
+                            const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        selected: isSelected,
+                        onSelected: (sel) {
+                          setState(() {
+                            _discountController.text = sel
+                                ? DecimalUtils.toInputMoneyString(disc)
+                                : '';
+                            _discountError = null;
+                            _mixedCardController.clear();
+                            _mixedCashController.clear();
+                            _mixedError = null;
+                          });
+                          scheduleDraftSave();
+                        },
+                      );
+                    }),
+                  ],
+                ),
+              ],
+              if (_showDiscountInput) ...[
+                const SizedBox(height: 8),
+                MoneyField(
+                  controller: _discountController,
+                  labelText: 'Chegirma summasi (so\'m)',
+                  errorText: _discountError ?? discErr,
+                  onChanged: (_) {
+                    setState(() {
+                      _discountError = null;
+                      _mixedCardController.clear();
+                      _mixedCashController.clear();
+                      _mixedError = null;
+                    });
+                    scheduleDraftSave();
+                  },
+                ),
+              ] else if (_discountError != null || discErr != null) ...[
+                const SizedBox(height: 6),
+                AppAlertBanner(
+                  message: _discountError ?? discErr!,
+                  tone: AppAlertTone.danger,
+                ),
+              ],
+              const SizedBox(height: AppSpacing.xl),
+              TactilePress(
+                enabled:
+                    !posState.isCheckingOut &&
+                    !cashInsufficient &&
+                    discErr == null,
+                child: FilledButton(
+                  onPressed:
+                      posState.isCheckingOut ||
+                          cashInsufficient ||
+                          discErr != null
+                      ? null
+                      : _submit,
+                  child: posState.isCheckingOut
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(AppStringsUz.finishSaleButton),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PaymentTypeTile extends StatelessWidget {
+  const _PaymentTypeTile({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.brandSlate : AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        side: BorderSide(
+          color: selected ? AppColors.brandSlate : AppColors.border,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 19,
+                color: selected ? Colors.white : AppColors.inkSecondary,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? Colors.white : AppColors.inkPrimary,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

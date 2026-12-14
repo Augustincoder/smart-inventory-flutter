@@ -233,8 +233,9 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
         );
       },
       onCancel: () async {
-        await subA?.cancel();
-        await subB?.cancel();
+        final fA = subA?.cancel();
+        final fB = subB?.cancel();
+        await Future.wait<void>([?fA, ?fB]);
       },
     );
     return controller.stream;

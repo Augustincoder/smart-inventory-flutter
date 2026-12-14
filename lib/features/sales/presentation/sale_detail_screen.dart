@@ -14,6 +14,8 @@ import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/remote/sales_api.dart';
+import '../../auth/domain/user_model.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../pos/domain/pos_models.dart';
 import 'sales_controller.dart';
 
@@ -114,12 +116,11 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     final updatedRemote = await showModalBottomSheet<RemoteSaleDto?>(
       context: context,
       isScrollControlled: true,
-      builder:
-          (_) => _ReturnSheet(
-            saleId: widget.saleId,
-            items: returnable,
-            isRemoteOnly: isRemoteOnly,
-          ),
+      builder: (_) => _ReturnSheet(
+        saleId: widget.saleId,
+        items: returnable,
+        isRemoteOnly: isRemoteOnly,
+      ),
     );
 
     if (!mounted) return;
@@ -127,9 +128,9 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
       if (updatedRemote.id == widget.saleId && isRemoteOnly) {
         setState(() => _remoteSale = updatedRemote);
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStringsUz.returnSuccess)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text(AppStringsUz.returnSuccess)));
       if (!isRemoteOnly) {
         unawaited(_fetchRemoteSale());
       }
@@ -140,6 +141,13 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
   Widget build(BuildContext context) {
     final saleAsync = ref.watch(saleDetailProvider(widget.saleId));
     final itemsAsync = ref.watch(saleItemsProvider(widget.saleId));
+    // Cost snapshots and margin are owner-only data; cashiers must never see
+    // them, even inside a single receipt.
+    final showProfit = ref.watch(
+      authControllerProvider.select(
+        (state) => state.user?.role == UserRole.owner,
+      ),
+    );
 
     return saleAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -170,18 +178,17 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.lg),
-                    child:
-                        _remoteError != null
-                            ? AppErrorState(
-                              message: _remoteError!,
-                              onRetry: _fetchRemoteSale,
-                            )
-                            : AppEmptyState(
-                              icon: Icons.receipt_long_outlined,
-                              title: 'Chek topilmadi',
-                              actionLabel: 'Orqaga',
-                              onAction: () => context.go('/sales'),
-                            ),
+                    child: _remoteError != null
+                        ? AppErrorState(
+                            message: _remoteError!,
+                            onRetry: _fetchRemoteSale,
+                          )
+                        : AppEmptyState(
+                            icon: Icons.receipt_long_outlined,
+                            title: 'Chek topilmadi',
+                            actionLabel: 'Orqaga',
+                            onAction: () => context.go('/sales'),
+                          ),
                   ),
                 ),
               ],
@@ -215,6 +222,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
             syncStatus: 'synced',
             items: remoteItems,
             isRemoteOnly: true,
+            showProfit: showProfit,
           );
         }
 
@@ -254,6 +262,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
               syncStatus: localSale.syncStatus,
               items: targets,
               isRemoteOnly: false,
+              showProfit: showProfit,
             );
           },
         );
@@ -272,16 +281,17 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     required String syncStatus,
     required List<_ReturnTargetItem> items,
     required bool isRemoteOnly,
+    required bool showProfit,
   }) {
     final hasReturnable = items.any((i) => i.remaining > Decimal.zero);
-    final shortId =
-        widget.saleId.length >= 6
-            ? '#${widget.saleId.substring(0, 6).toUpperCase()}'
-            : '#${widget.saleId}';
-    final profit =
-        totalCost != null
-            ? DecimalUtils.roundMoney(totalAmount - totalCost)
-            : null;
+    final hasAnyReturn = items.any((i) => i.returnedQuantity > Decimal.zero);
+    final isFullyReturned = !hasReturnable && items.isNotEmpty;
+    final shortId = widget.saleId.length >= 6
+        ? '#${widget.saleId.substring(0, 6).toUpperCase()}'
+        : '#${widget.saleId}';
+    final profit = totalCost != null
+        ? DecimalUtils.roundMoney(totalAmount - totalCost)
+        : null;
 
     return PopScope(
       canPop: false,
@@ -291,223 +301,340 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
       child: Column(
         children: [
           AppSubPageHeader(
-          title: DecimalUtils.formatUzs(totalAmount),
-          subtitle:
-              '$shortId • ${DateFormat('dd.MM.yyyy HH:mm').format(soldAt.toLocal())}',
-          onBack: () => context.go('/sales'),
-          trailing: StatusPill(label: _paymentLabel(paymentType)),
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            children: [
-              AppSurfaceCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        if (cashierName != null)
+            title: 'Chek $shortId',
+            subtitle: DateFormat('dd.MM.yyyy • HH:mm').format(soldAt.toLocal()),
+            onBack: () => context.go('/sales'),
+            trailing: StatusPill(label: _paymentLabel(paymentType)),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              children: [
+                AppSurfaceCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
                           Expanded(
-                            child: Text(
-                              'Sotuvchi: $cashierName',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.inkPrimary,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                DecimalUtils.formatUzs(totalAmount),
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.inkPrimary,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        if (cashierName == null) const Spacer(),
-                        if (syncStatus == 'synced')
-                          const Tooltip(
-                            message: 'Saqlangan',
-                            child: Icon(
-                              Icons.done_all_rounded,
-                              size: 18,
-                              color: AppColors.emerald,
+                          const SizedBox(width: 8),
+                          if (syncStatus == 'synced')
+                            const Tooltip(
+                              message: 'Saqlangan',
+                              child: Icon(
+                                Icons.done_all_rounded,
+                                size: 18,
+                                color: AppColors.emerald,
+                              ),
+                            )
+                          else
+                            StatusPill(
+                              label: syncStatus == 'failed'
+                                  ? AppStringsUz.statusFailed
+                                  : AppStringsUz.statusPending,
+                              tone: syncStatus == 'failed'
+                                  ? StatusTone.danger
+                                  : StatusTone.warning,
                             ),
-                          )
-                        else
-                          StatusPill(
-                            label:
-                                syncStatus == 'failed'
-                                    ? AppStringsUz.statusFailed
-                                    : AppStringsUz.statusPending,
-                            tone:
-                                syncStatus == 'failed'
-                                    ? StatusTone.danger
-                                    : StatusTone.warning,
-                          ),
+                        ],
+                      ),
+                      if (isFullyReturned || hasAnyReturn) ...[
+                        const SizedBox(height: 8),
+                        StatusPill(
+                          label: isFullyReturned
+                              ? 'To\'liq qaytarilgan'
+                              : 'Qisman qaytarilgan',
+                          tone: isFullyReturned
+                              ? StatusTone.danger
+                              : StatusTone.warning,
+                        ),
                       ],
-                    ),
-                    if (note != null && note.isNotEmpty) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 10),
                       Text(
-                        'Izoh: $note',
+                        cashierName != null
+                            ? 'Sotuvchi: $cashierName'
+                            : 'Sotuvchi ko\'rsatilmagan',
                         style: const TextStyle(
-                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
                           color: AppColors.inkSecondary,
                         ),
                       ),
+                      if (note != null && note.trim().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.notes_rounded,
+                              size: 15,
+                              color: AppColors.inkMuted,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                note.trim(),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.inkSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (showProfit && deviceId != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.phone_android_rounded,
+                              size: 15,
+                              color: AppColors.inkMuted,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Qurilma: $deviceId',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.inkMuted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (showProfit && profit != null) ...[
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            StatusPill(
+                              icon: profit >= Decimal.zero
+                                  ? Icons.trending_up_rounded
+                                  : Icons.trending_down_rounded,
+                              label: profit >= Decimal.zero
+                                  ? 'Chek foydasi: +${DecimalUtils.formatUzs(profit)}'
+                                  : 'Chek foydasi: ${DecimalUtils.formatUzs(profit)}',
+                              tone: profit >= Decimal.zero
+                                  ? StatusTone.success
+                                  : StatusTone.danger,
+                            ),
+                            if (totalCost != null)
+                              Text(
+                                'Tannarx: ${DecimalUtils.formatUzs(totalCost)}',
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.inkMuted,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
-                    if (deviceId != null) ...[
-                      const SizedBox(height: 4),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
                       Text(
-                        'Qurilma: $deviceId',
+                        'Tovarlar',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.inkSecondary,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${items.length} xil',
                         style: const TextStyle(
                           fontSize: 12,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.inkMuted,
                         ),
                       ),
                     ],
-                    if (profit != null) ...[
-                      const SizedBox(height: 8),
-                      StatusPill(
-                        label: 'Chek foydasi: +${DecimalUtils.formatUzs(profit)}',
-                        tone: StatusTone.success,
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              ...items.map(
-                (item) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: AppSurfaceCard(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.inkPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '${DecimalUtils.formatQty(item.quantity, unitType: item.unitType)} × '
-                                '${DecimalUtils.formatUzs(item.unitPrice)}',
-                                style: AppTypography.tabular(
-                                  const TextStyle(
-                                    fontSize: 12.5,
-                                    color: AppColors.inkSecondary,
+                ...items.map(
+                  (item) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: AppSurfaceCard(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.inkPrimary,
                                   ),
                                 ),
-                              ),
-                              if (item.unitCostSnapshot != null) ...[
-                                const SizedBox(height: 2),
+                                const SizedBox(height: 3),
                                 Text(
-                                  'Tannarx: ${DecimalUtils.formatUzs(item.unitCostSnapshot!)}',
+                                  '${DecimalUtils.formatQty(item.quantity, unitType: item.unitType)} × '
+                                  '${DecimalUtils.formatUzs(item.unitPrice)}',
                                   style: AppTypography.tabular(
                                     const TextStyle(
-                                      fontSize: 11.5,
-                                      color: AppColors.inkMuted,
+                                      fontSize: 12.5,
+                                      color: AppColors.inkSecondary,
                                     ),
                                   ),
                                 ),
+                                if (showProfit &&
+                                    item.unitCostSnapshot != null) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Tannarx: ${DecimalUtils.formatUzs(item.unitCostSnapshot!)}',
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.inkMuted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (item.returnedQuantity > Decimal.zero) ...[
+                                  const SizedBox(height: 4),
+                                  StatusPill(
+                                    label:
+                                        'Qaytarilgan: ${DecimalUtils.formatQty(item.returnedQuantity, unitType: item.unitType)}',
+                                    tone: StatusTone.danger,
+                                  ),
+                                ],
                               ],
-                              if (item.returnedQuantity > Decimal.zero) ...[
-                                const SizedBox(height: 4),
-                                StatusPill(
-                                  label:
-                                      'Qaytarilgan: ${DecimalUtils.formatQty(item.returnedQuantity, unitType: item.unitType)}',
-                                  tone: StatusTone.danger,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        Text(
-                          DecimalUtils.formatUzs(item.lineTotal),
-                          style: AppTypography.tabular(
-                            const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.inkPrimary,
                             ),
                           ),
-                        ),
-                      ],
+                          Text(
+                            DecimalUtils.formatUzs(item.lineTotal),
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.inkPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
-            border: Border(top: BorderSide(color: AppColors.border)),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final text = DecimalUtils.formatCustomerReceiptText(
-                      saleId: widget.saleId,
-                      soldAt: soldAt,
-                      paymentLabel: _paymentLabel(paymentType),
-                      totalAmount: totalAmount,
-                      note: note,
-                      items: items
-                          .map(
-                            (i) => (
-                              name: i.name,
-                              quantity: i.quantity,
-                              unitType: i.unitType,
-                              unitPrice: i.unitPrice,
-                              lineTotal: i.lineTotal,
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              border: Border(top: BorderSide(color: AppColors.border)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final text = DecimalUtils.formatCustomerReceiptText(
+                          saleId: widget.saleId,
+                          soldAt: soldAt,
+                          paymentLabel: _paymentLabel(paymentType),
+                          totalAmount: totalAmount,
+                          note: note,
+                          items: items
+                              .map(
+                                (i) => (
+                                  name: i.name,
+                                  quantity: i.quantity,
+                                  unitType: i.unitType,
+                                  unitPrice: i.unitPrice,
+                                  lineTotal: i.lineTotal,
+                                ),
+                              )
+                              .toList(growable: false),
+                        );
+                        await Clipboard.setData(ClipboardData(text: text));
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Chek nusxalandi — Telegramga yuborishingiz mumkin',
+                              ),
                             ),
-                          )
-                          .toList(growable: false),
-                    );
-                    await Clipboard.setData(ClipboardData(text: text));
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Chek nusxalandi — Telegramga yuborishingiz mumkin',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 18),
-                  label: const Text('Nusxalash'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed:
-                      hasReturnable
-                          ? () => unawaited(
-                            _openReturnSheet(
-                              items: items,
-                              isRemoteOnly: isRemoteOnly,
-                            ),
-                          )
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: const Text('Nusxalash'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: hasReturnable
+                          ? OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.crimsonInk,
+                              side: const BorderSide(
+                                color: AppColors.crimsonBorder,
+                              ),
+                            )
                           : null,
-                  icon: const Icon(Icons.assignment_return_outlined, size: 18),
-                  label: const Text(AppStringsUz.returnAction),
-                ),
+                      onPressed: hasReturnable
+                          ? () => unawaited(
+                              _openReturnSheet(
+                                items: items,
+                                isRemoteOnly: isRemoteOnly,
+                              ),
+                            )
+                          : null,
+                      icon: const Icon(
+                        Icons.assignment_return_outlined,
+                        size: 18,
+                      ),
+                      label: const Text(AppStringsUz.returnAction),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ],
-    ),
+        ],
+      ),
     );
   }
 }
@@ -652,6 +779,16 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
     setState(() => _errorText = null);
   }
 
+  void _clearAll() {
+    for (final ctrl in _qtyControllers.values) {
+      ctrl.clear();
+    }
+    setState(() => _errorText = null);
+  }
+
+  bool get _hasAnyInput =>
+      _qtyControllers.values.any((c) => c.text.trim().isNotEmpty);
+
   Decimal _computeRefundTotal() {
     var total = Decimal.zero;
     for (final item in widget.items) {
@@ -669,125 +806,159 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final refundTotal = _computeRefundTotal();
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    AppStringsUz.returnAction,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      AppStringsUz.returnAction,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
-                ),
-                TextButton(
-                  onPressed: _fillAllMax,
-                  child: const Text('Hammasini to\'ldirish'),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
-            ...widget.items.map((item) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 2,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          Text(
-                            'Maks: ${DecimalUtils.formatQty(item.remaining, unitType: item.unitType)}',
-                            style: AppTypography.tabular(
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                color: AppColors.inkMuted,
+                  TextButton(
+                    onPressed: _hasAnyInput ? _clearAll : _fillAllMax,
+                    child: Text(_hasAnyInput ? 'Tozalash' : 'Hammasi'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              ...widget.items.map((item) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
+                            Text(
+                              'Maks: ${DecimalUtils.formatQty(item.remaining, unitType: item.unitType)} • ${DecimalUtils.formatUzs(item.unitPrice)}',
+                              style: AppTypography.tabular(
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  color: AppColors.inkMuted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ActionChip(
+                        label: const Text('Maks'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          _qtyControllers[item.saleItemId]!.text =
+                              DecimalUtils.formatQty(item.remaining);
+                          setState(() => _errorText = null);
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      SizedBox(
+                        width: 78,
+                        child: TextField(
+                          controller: _qtyControllers[item.saleItemId],
+                          textAlign: TextAlign.center,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _qtyControllers[item.saleItemId],
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: [
-                          DecimalTextInputFormatter(decimalRange: 3),
-                        ],
-                        onChanged: (_) => setState(() => _errorText = null),
-                        decoration: const InputDecoration(hintText: '0'),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-            TextField(
-              controller: _noteController,
-              decoration: const InputDecoration(
-                labelText: AppStringsUz.returnNoteHint,
-              ),
-            ),
-            if (refundTotal > Decimal.zero) ...[
-              const SizedBox(height: AppSpacing.md),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.crimsonBg,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  border: Border.all(color: AppColors.crimsonBorder),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Qaytariladigan summa',
-                      style: TextStyle(
-                        color: AppColors.crimsonInk,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      DecimalUtils.formatUzs(refundTotal),
-                      style: AppTypography.tabular(
-                        const TextStyle(
-                          color: AppColors.crimsonInk,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
+                          inputFormatters: [
+                            DecimalTextInputFormatter(decimalRange: 3),
+                          ],
+                          onChanged: (_) => setState(() => _errorText = null),
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            hintText: '0',
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                );
+              }),
+              TextField(
+                controller: _noteController,
+                decoration: const InputDecoration(
+                  labelText: AppStringsUz.returnNoteHint,
                 ),
               ),
-            ],
-            if (_errorText != null) ...[
-              const SizedBox(height: AppSpacing.md),
-              AppAlertBanner(
-                message: _errorText!,
-                tone: AppAlertTone.danger,
+              if (refundTotal > Decimal.zero) ...[
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.crimsonBg,
+                    borderRadius: BorderRadius.circular(AppRadius.md),
+                    border: Border.all(color: AppColors.crimsonBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Qaytariladigan summa',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.crimsonInk,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        DecimalUtils.formatUzs(refundTotal),
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            color: AppColors.crimsonInk,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (_errorText != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                AppAlertBanner(message: _errorText!, tone: AppAlertTone.danger),
+              ],
+              const SizedBox(height: AppSpacing.lg),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.crimson,
+                ),
+                onPressed: _submitting ? null : _submit,
+                child: _submitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(AppStringsUz.returnAction),
               ),
             ],
-            const SizedBox(height: AppSpacing.lg),
-            FilledButton(
-              onPressed: _submitting ? null : _submit,
-              child: const Text(AppStringsUz.returnAction),
-            ),
-          ],
+          ),
         ),
       ),
     );

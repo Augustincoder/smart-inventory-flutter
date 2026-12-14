@@ -29,6 +29,14 @@ enum _SalesPeriod {
   final String label;
 }
 
+enum _SalesOverflowAction { debts, writeOff }
+
+class _PaymentFilterSelection {
+  const _PaymentFilterSelection(this.value);
+
+  final String? value;
+}
+
 class SalesHistoryScreen extends ConsumerStatefulWidget {
   const SalesHistoryScreen({
     this.initialPayment,
@@ -73,8 +81,8 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     super.initState();
     _paymentFilter =
         widget.initialPayment != null && widget.initialPayment!.isNotEmpty
-            ? widget.initialPayment
-            : null;
+        ? widget.initialPayment
+        : null;
     _period = _parsePeriod(widget.initialPeriod);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_loadRemote(reset: true));
@@ -89,8 +97,8 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
       setState(() {
         _paymentFilter =
             widget.initialPayment != null && widget.initialPayment!.isNotEmpty
-                ? widget.initialPayment
-                : null;
+            ? widget.initialPayment
+            : null;
         _period = _parsePeriod(widget.initialPeriod);
       });
       unawaited(_loadRemote(reset: true));
@@ -113,14 +121,8 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
         today.subtract(const Duration(days: 1)),
         today.subtract(const Duration(days: 1)),
       ),
-      _SalesPeriod.days7 => (
-        today.subtract(const Duration(days: 6)),
-        today,
-      ),
-      _SalesPeriod.days30 => (
-        today.subtract(const Duration(days: 29)),
-        today,
-      ),
+      _SalesPeriod.days7 => (today.subtract(const Duration(days: 6)), today),
+      _SalesPeriod.days30 => (today.subtract(const Duration(days: 29)), today),
       _SalesPeriod.custom => (
         _customRange?.start ?? today,
         _customRange?.end ?? today,
@@ -207,6 +209,101 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     });
   }
 
+  Future<void> _openPaymentFilter() async {
+    final picked = await showModalBottomSheet<_PaymentFilterSelection>(
+      context: context,
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'To\'lov turi',
+                      style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () => Navigator.of(
+                        sheetCtx,
+                      ).pop(const _PaymentFilterSelection(null)),
+                      child: const Text('Barchasi'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: PaymentType.values
+                      .map(
+                        (p) => ChoiceChip(
+                          label: Text(p.labelUz),
+                          selected: _paymentFilter == p.value,
+                          showCheckmark: false,
+                          selectedColor: AppColors.brandSlate,
+                          labelStyle: TextStyle(
+                            color: _paymentFilter == p.value
+                                ? Colors.white
+                                : AppColors.inkSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          onSelected: (_) => Navigator.of(
+                            sheetCtx,
+                          ).pop(_PaymentFilterSelection(p.value)),
+                        ),
+                      )
+                      .toList(growable: false),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (picked == null || !mounted) return;
+    if (picked.value == _paymentFilter) return;
+    setState(() => _paymentFilter = picked.value);
+    await _loadRemote(reset: true);
+  }
+
+  Future<void> _clearPaymentFilter() async {
+    setState(() => _paymentFilter = null);
+    await _loadRemote(reset: true);
+  }
+
+  Widget _periodChip(_SalesPeriod p) {
+    final selected = _period == p;
+    final label = p == _SalesPeriod.custom && _customRange != null
+        ? '${DateFormat('dd.MM').format(_customRange!.start)} – ${DateFormat('dd.MM').format(_customRange!.end)}'
+        : p.label;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: AppColors.brandSlate,
+      backgroundColor: AppColors.surface,
+      side: BorderSide(
+        color: selected ? AppColors.brandSlate : AppColors.border,
+      ),
+      labelStyle: TextStyle(
+        color: selected ? Colors.white : AppColors.inkSecondary,
+        fontWeight: FontWeight.w600,
+        fontSize: 12.5,
+      ),
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => unawaited(_selectPeriod(p)),
+    );
+  }
+
   String _dateHeader(DateTime utc) {
     final local = utc.toLocal();
     final now = DateTime.now();
@@ -230,23 +327,12 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     return switch (status) {
       'synced' => const Tooltip(
         message: 'Saqlangan',
-        child: Icon(
-          Icons.done_all_rounded,
-          size: 16,
-          color: AppColors.emerald,
-        ),
+        child: Icon(Icons.done_all_rounded, size: 16, color: AppColors.emerald),
       ),
-      'failed' => const StatusPill(
-        label: 'Xato',
-        tone: StatusTone.danger,
-      ),
+      'failed' => const StatusPill(label: 'Xato', tone: StatusTone.danger),
       _ => const Tooltip(
         message: 'Kutilmoqda',
-        child: Icon(
-          Icons.schedule_rounded,
-          size: 16,
-          color: AppColors.amber,
-        ),
+        child: Icon(Icons.schedule_rounded, size: 16, color: AppColors.amber),
       ),
     };
   }
@@ -304,119 +390,118 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
       children: [
         Container(
           color: AppColors.surface,
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
           child: Column(
             children: [
               Row(
                 children: [
-                  if (isOwner)
-                    IconButton(
-                      onPressed: () => context.go('/pos'),
-                      icon: const Icon(Icons.arrow_back_rounded),
-                    )
-                  else
-                    const SizedBox(width: 4),
-                  Text(
-                    AppStringsUz.tabHistory,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: _onSearchChanged,
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: 'Mijoz, izoh yoki chek raqami...',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        suffixIcon: _searchQuery.isEmpty
+                            ? null
+                            : IconButton(
+                                onPressed: () {
+                                  _searchController.clear();
+                                  _onSearchChanged('');
+                                },
+                                icon: const Icon(Icons.clear_rounded, size: 18),
+                              ),
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  OutlinedButton.icon(
-                    onPressed: () => context.go('/debts'),
-                    icon: const Icon(
-                      Icons.menu_book_outlined,
-                      size: 18,
-                    ),
-                    label: const Text('Nasiya'),
                   ),
                   const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => context.go('/sales/write-off'),
-                    icon: const Icon(
-                      Icons.remove_shopping_cart_outlined,
-                      size: 18,
+                  Badge(
+                    isLabelVisible: _paymentFilter != null,
+                    backgroundColor: AppColors.emerald,
+                    smallSize: 9,
+                    child: IconButton.outlined(
+                      tooltip: 'To\'lov turi bo\'yicha filtr',
+                      style: _paymentFilter != null
+                          ? IconButton.styleFrom(
+                              backgroundColor: AppColors.emeraldBg,
+                              foregroundColor: AppColors.emeraldInk,
+                              side: const BorderSide(
+                                color: AppColors.emeraldBorder,
+                              ),
+                            )
+                          : null,
+                      onPressed: _openPaymentFilter,
+                      icon: const Icon(Icons.filter_list_rounded, size: 20),
                     ),
-                    label: const Text(AppStringsUz.writeOffTitle),
+                  ),
+                  const SizedBox(width: 4),
+                  PopupMenuButton<_SalesOverflowAction>(
+                    tooltip: 'Boshqa amallar',
+                    icon: const Icon(Icons.more_vert_rounded),
+                    onSelected: (action) {
+                      switch (action) {
+                        case _SalesOverflowAction.debts:
+                          context.go('/debts');
+                        case _SalesOverflowAction.writeOff:
+                          context.go('/sales/write-off');
+                      }
+                    },
+                    itemBuilder: (menuCtx) => const [
+                      PopupMenuItem(
+                        value: _SalesOverflowAction.debts,
+                        child: Row(
+                          children: [
+                            Icon(Icons.menu_book_outlined, size: 18),
+                            SizedBox(width: 10),
+                            Text('Nasiya daftari'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: _SalesOverflowAction.writeOff,
+                        child: Row(
+                          children: [
+                            Icon(Icons.remove_shopping_cart_outlined, size: 18),
+                            SizedBox(width: 10),
+                            Text(AppStringsUz.writeOffTitle),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               SizedBox(
-                height: 36,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _SalesPeriod.values.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, idx) {
-                    final p = _SalesPeriod.values[idx];
-                    final selected = _period == p;
-                    final label =
-                        p == _SalesPeriod.custom && _customRange != null
-                            ? '${DateFormat('dd.MM').format(_customRange!.start)} – ${DateFormat('dd.MM').format(_customRange!.end)}'
-                            : p.label;
-                    return ChoiceChip(
-                      label: Text(label),
-                      selected: selected,
-                      showCheckmark: false,
-                      selectedColor: AppColors.brandSlate,
-                      labelStyle: TextStyle(
-                        color: selected ? Colors.white : AppColors.inkSecondary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12.5,
-                      ),
-                      onSelected: (_) => unawaited(_selectPeriod(p)),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _searchController,
-                onChanged: _onSearchChanged,
-                decoration: InputDecoration(
-                  hintText: 'Mijoz ismi, izoh yoki chek #...',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon:
-                      _searchQuery.isEmpty
-                          ? null
-                          : IconButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              _onSearchChanged('');
-                            },
-                            icon: const Icon(Icons.clear_rounded),
-                          ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 36,
+                height: 40,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
-                    ChoiceChip(
-                      label: const Text('Barchasi'),
-                      selected: _paymentFilter == null,
-                      onSelected: (_) {
-                        setState(() => _paymentFilter = null);
-                        unawaited(_loadRemote(reset: true));
-                      },
-                    ),
-                    ...PaymentType.values.map(
-                      (p) => Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: ChoiceChip(
-                          label: Text(p.labelUz),
-                          selected: _paymentFilter == p.value,
-                          onSelected: (_) {
-                            setState(() => _paymentFilter = p.value);
-                            unawaited(_loadRemote(reset: true));
-                          },
+                    // Active payment filter leads the row so it is always
+                    // visible and removable at a glance.
+                    if (_paymentFilter != null) ...[
+                      InputChip(
+                        label: Text(_paymentLabel(_paymentFilter!)),
+                        onDeleted: () => unawaited(_clearPaymentFilter()),
+                        backgroundColor: AppColors.emeraldBg,
+                        side: const BorderSide(color: AppColors.emeraldBorder),
+                        labelStyle: const TextStyle(
+                          color: AppColors.emeraldInk,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
                         ),
+                        deleteIconColor: AppColors.emeraldInk,
+                        visualDensity: VisualDensity.compact,
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                    ],
+                    for (final p in _SalesPeriod.values) ...[
+                      if (p != _SalesPeriod.values.first)
+                        const SizedBox(width: 8),
+                      _periodChip(p),
+                    ],
                   ],
                 ),
               ),
@@ -445,18 +530,39 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
               final merged = _mergeSales(localSales);
               var periodTotal = Decimal.zero;
               var periodCost = Decimal.zero;
-              var hasAnyCost = false;
+              final byPayment = <String, Decimal>{};
+              // Profit is only shown when every receipt in the period has a
+              // known cost snapshot; otherwise it would silently overstate.
+              var allCostsKnown = merged.isNotEmpty;
               for (final s in merged) {
                 periodTotal += s.totalAmount;
-                if (s.totalCost != null) {
-                  periodCost += s.totalCost!;
-                  hasAnyCost = true;
+                byPayment[s.paymentType] =
+                    (byPayment[s.paymentType] ?? Decimal.zero) + s.totalAmount;
+                final cost = s.totalCost;
+                if (cost == null) {
+                  allCostsKnown = false;
+                } else {
+                  periodCost += cost;
                 }
               }
               periodTotal = DecimalUtils.roundMoney(periodTotal);
               final periodProfit = DecimalUtils.roundMoney(
                 periodTotal - periodCost,
               );
+              final showProfit = isOwner && allCostsKnown;
+              final periodLabel =
+                  _period == _SalesPeriod.custom && _customRange != null
+                  ? '${DateFormat('dd.MM').format(_customRange!.start)} – ${DateFormat('dd.MM').format(_customRange!.end)}'
+                  : _period.label;
+              final paymentBreakdown =
+                  _paymentFilter == null && byPayment.length >= 2
+                  ? byPayment.entries
+                        .map(
+                          (e) =>
+                              '${_paymentLabel(e.key)}: ${DecimalUtils.formatUzs(DecimalUtils.roundMoney(e.value), withSuffix: false)}',
+                        )
+                        .join(' • ')
+                  : null;
 
               final grouped = <String, List<SaleRecordSummary>>{};
               for (final sale in merged) {
@@ -481,11 +587,14 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                       const SizedBox(height: 8),
                     ],
                     if (_isOfflineFallback && _errorText != null) ...[
-                      AppAlertBanner(
-                        message:
-                            'Lokal cheklar ko\'rsatilmoqda (${_errorText!})',
-                        tone: AppAlertTone.warning,
-                        icon: Icons.offline_pin_outlined,
+                      Tooltip(
+                        message: _errorText!,
+                        child: const AppAlertBanner(
+                          message:
+                              'Internet yo\'q — oxirgi saqlangan cheklar ko\'rsatilmoqda',
+                          tone: AppAlertTone.warning,
+                          icon: Icons.offline_pin_outlined,
+                        ),
                       ),
                       const SizedBox(height: 10),
                     ],
@@ -496,40 +605,82 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                           color: AppColors.inkPrimary,
                           borderRadius: BorderRadius.circular(AppRadius.lg),
                         ),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${merged.length} ta chek',
-                                    style: const TextStyle(
-                                      color: Color(0xFF94A3B8),
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                    ),
+                            Text(
+                              '$periodLabel • ${merged.length} ta chek',
+                              style: const TextStyle(
+                                color: Color(0xFF94A3B8),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                DecimalUtils.formatUzs(periodTotal),
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    DecimalUtils.formatUzs(periodTotal),
-                                    style: AppTypography.tabular(
-                                      const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            if (paymentBreakdown != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                paymentBreakdown,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    color: Color(0xFFCBD5E1),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (showProfit) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Icon(
+                                    periodProfit >= Decimal.zero
+                                        ? Icons.trending_up_rounded
+                                        : Icons.trending_down_rounded,
+                                    size: 14,
+                                    color: periodProfit >= Decimal.zero
+                                        ? const Color(0xFF6EE7B7)
+                                        : const Color(0xFFFCA5A5),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      periodProfit >= Decimal.zero
+                                          ? 'Foyda: +${DecimalUtils.formatUzs(periodProfit)}'
+                                          : 'Foyda: ${DecimalUtils.formatUzs(periodProfit)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.tabular(
+                                        TextStyle(
+                                          color: periodProfit >= Decimal.zero
+                                              ? const Color(0xFF6EE7B7)
+                                              : const Color(0xFFFCA5A5),
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
-                            ),
-                            if (isOwner && hasAnyCost)
-                              StatusPill(
-                                label:
-                                    'Foyda: +${DecimalUtils.formatUzs(periodProfit)}',
-                                tone: StatusTone.success,
-                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -543,12 +694,12 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                           title: AppStringsUz.salesHistoryEmpty,
                           subtitle:
                               _paymentFilter != null || _searchQuery.isNotEmpty
-                                  ? 'Tanlangan filtr bo\'yicha chek topilmadi'
-                                  : 'Yakunlangan sotuvlar shu yerda ko\'rinadi',
+                              ? 'Tanlangan filtr bo\'yicha chek topilmadi'
+                              : 'Yakunlangan sotuvlar shu yerda ko\'rinadi',
                           actionLabel:
                               _paymentFilter != null || _searchQuery.isNotEmpty
-                                  ? 'Filtrlarni tozalash'
-                                  : AppStringsUz.writeOffTitle,
+                              ? 'Filtrlarni tozalash'
+                              : 'Sotuvga o\'tish',
                           onAction: () {
                             if (_paymentFilter != null ||
                                 _searchQuery.isNotEmpty) {
@@ -559,7 +710,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                               });
                               unawaited(_loadRemote(reset: true));
                             } else {
-                              context.go('/sales/write-off');
+                              context.go('/pos');
                             }
                           },
                         ),
@@ -613,6 +764,9 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                                     horizontal: 14,
                                     vertical: 12,
                                   ),
+                                  borderColor: sale.isReturned
+                                      ? AppColors.crimsonBorder
+                                      : AppColors.border,
                                   onTap: () => context.go('/sales/${sale.id}'),
                                   child: Column(
                                     crossAxisAlignment:
@@ -620,15 +774,19 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                                     children: [
                                       Row(
                                         children: [
-                                          Text(
-                                            DecimalUtils.formatUzs(
-                                              sale.totalAmount,
-                                            ),
-                                            style: AppTypography.tabular(
-                                              const TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 16,
-                                                color: AppColors.inkPrimary,
+                                          Expanded(
+                                            child: Text(
+                                              DecimalUtils.formatUzs(
+                                                sale.totalAmount,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTypography.tabular(
+                                                const TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 16,
+                                                  color: AppColors.inkPrimary,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -638,52 +796,61 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                                               sale.paymentType,
                                             ),
                                           ),
-                                          const Spacer(),
-                                          if (sale.isReturned)
-                                            const Padding(
-                                              padding: EdgeInsets.only(
-                                                right: 6,
-                                              ),
-                                              child: StatusPill(
-                                                label: 'Qaytarilgan',
-                                                tone: StatusTone.danger,
-                                              ),
-                                            )
-                                          else if (sale.hasPartialReturn)
-                                            const Padding(
-                                              padding: EdgeInsets.only(
-                                                right: 6,
-                                              ),
-                                              child: StatusPill(
-                                                label: 'Qisman',
-                                                tone: StatusTone.warning,
-                                              ),
-                                            ),
+                                          const SizedBox(width: 6),
                                           _syncStatusIcon(sale.syncStatus),
                                         ],
                                       ),
-                                      const SizedBox(height: 5),
-                                      Text(
-                                        [
-                                          sale.shortId,
-                                          DateFormat(
-                                            'HH:mm',
-                                          ).format(sale.soldAt.toLocal()),
-                                          if (sale.cashierName != null)
-                                            sale.cashierName!,
-                                          if (sale.itemCount != null)
-                                            '${sale.itemCount} xil',
-                                          if (sale.note != null &&
-                                              sale.note!.isNotEmpty)
-                                            sale.note!,
-                                        ].join(' • '),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          color: AppColors.inkSecondary,
-                                        ),
+                                      const SizedBox(height: 6),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              [
+                                                DateFormat(
+                                                  'HH:mm',
+                                                ).format(sale.soldAt.toLocal()),
+                                                sale.shortId,
+                                                if (sale.cashierName != null)
+                                                  sale.cashierName!,
+                                                if (sale.itemCount != null)
+                                                  '${sale.itemCount} xil',
+                                              ].join(' • '),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                color: AppColors.inkSecondary,
+                                              ),
+                                            ),
+                                          ),
+                                          if (sale.isReturned) ...[
+                                            const SizedBox(width: 8),
+                                            const StatusPill(
+                                              label: 'Qaytarilgan',
+                                              tone: StatusTone.danger,
+                                            ),
+                                          ] else if (sale.hasPartialReturn) ...[
+                                            const SizedBox(width: 8),
+                                            const StatusPill(
+                                              label: 'Qisman',
+                                              tone: StatusTone.warning,
+                                            ),
+                                          ],
+                                        ],
                                       ),
+                                      if (sale.note != null &&
+                                          sale.note!.trim().isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          'Izoh: ${sale.note!.trim()}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.inkMuted,
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -695,20 +862,18 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                     if (_hasMore && !_isOfflineFallback) ...[
                       const SizedBox(height: 8),
                       OutlinedButton(
-                        onPressed:
-                            _loadingMore
-                                ? null
-                                : () => unawaited(_loadRemote(reset: false)),
-                        child:
-                            _loadingMore
-                                ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                                : const Text('Ko\'proq yuklash'),
+                        onPressed: _loadingMore
+                            ? null
+                            : () => unawaited(_loadRemote(reset: false)),
+                        child: _loadingMore
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('Ko\'proq yuklash'),
                       ),
                     ],
                   ],

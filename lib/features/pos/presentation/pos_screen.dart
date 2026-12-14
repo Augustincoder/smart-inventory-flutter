@@ -163,8 +163,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   Future<void> _onBarcodeScanned(String code) async {
     if (_scannerPaused) return;
-    final entry =
-        await ref.read(posControllerProvider.notifier).lookupByCode(code);
+    final entry = await ref
+        .read(posControllerProvider.notifier)
+        .lookupByCode(code);
     if (!mounted) return;
 
     if (entry == null) {
@@ -174,16 +175,14 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         SnackBar(
           content: Text('${AppStringsUz.scannerProductNotFound}: $code'),
           duration: const Duration(seconds: 3),
-          action:
-              isOwner
-                  ? SnackBarAction(
-                    label: "Qo'shish",
-                    onPressed:
-                        () => context.go(
-                          '/owner/products/new?barcode=${Uri.encodeComponent(code)}',
-                        ),
-                  )
-                  : null,
+          action: isOwner
+              ? SnackBarAction(
+                  label: "Qo'shish",
+                  onPressed: () => context.go(
+                    '/owner/products/new?barcode=${Uri.encodeComponent(code)}',
+                  ),
+                )
+              : null,
         ),
       );
       return;
@@ -204,20 +203,18 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   Future<void> _showPriceCheckSheet(ProductWithEffectiveStock entry) async {
     final p = entry.product;
-    final packName =
-        (p.packageName != null && p.packageName!.trim().isNotEmpty)
-            ? p.packageName!.trim()
-            : 'qadoq';
+    final packName = (p.packageName != null && p.packageName!.trim().isNotEmpty)
+        ? p.packageName!.trim()
+        : 'qadoq';
     String? packBreakdown;
     if (p.packageQty > Decimal.one && entry.effectiveStock >= p.packageQty) {
       final packs = (entry.effectiveStock / p.packageQty).toBigInt();
       final rem = DecimalUtils.roundQty(
         entry.effectiveStock - (Decimal.fromBigInt(packs) * p.packageQty),
       );
-      packBreakdown =
-          rem == Decimal.zero
-              ? '$packs $packName'
-              : '$packs $packName + ${DecimalUtils.formatQty(rem, unitType: p.unitType)}';
+      packBreakdown = rem == Decimal.zero
+          ? '$packs $packName'
+          : '$packs $packName + ${DecimalUtils.formatQty(rem, unitType: p.unitType)}';
     }
 
     final addToCart = await showModalBottomSheet<bool>(
@@ -245,10 +242,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                         entry.effectiveStock,
                         unitType: p.unitType,
                       ),
-                      tone:
-                          isNeg
-                              ? StatusTone.danger
-                              : (isLow ? StatusTone.warning : StatusTone.success),
+                      tone: isNeg
+                          ? StatusTone.danger
+                          : (isLow ? StatusTone.warning : StatusTone.success),
                     ),
                   ],
                 ),
@@ -305,7 +301,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                           ),
                         ),
                       ),
-                      if (p.packageQty > Decimal.one || packBreakdown != null) ...[
+                      if (p.packageQty > Decimal.one ||
+                          packBreakdown != null) ...[
                         const SizedBox(height: 6),
                         Text(
                           [
@@ -378,12 +375,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
     final changeSuffix =
         result.changeDue != null && result.changeDue! > Decimal.zero
-            ? ' • Qaytim: ${DecimalUtils.formatUzs(result.changeDue!)}'
-            : '';
-    final warningSuffix =
-        result.negativeStockProductNames.isEmpty
-            ? ''
-            : ' • Manfiy qoldiq: ${result.negativeStockProductNames.join(', ')}';
+        ? ' • Qaytim: ${DecimalUtils.formatUzs(result.changeDue!)}'
+        : '';
+    final warningSuffix = result.negativeStockProductNames.isEmpty
+        ? ''
+        : ' • Manfiy qoldiq: ${result.negativeStockProductNames.join(', ')}';
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -405,6 +401,13 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     final posState = ref.watch(posControllerProvider);
     final quickPicksAsync = ref.watch(posQuickPicksProvider);
     final searchResultsAsync = ref.watch(posSearchResultsProvider);
+    // Cashiers already reach receipts through the bottom "Cheklar" tab; only
+    // owners (whose Sotuv tab has no history destination) need the shortcut.
+    final isOwner = ref.watch(
+      authControllerProvider.select(
+        (state) => state.user?.role == UserRole.owner,
+      ),
+    );
 
     return Column(
       children: [
@@ -415,11 +418,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
             children: [
               if (_scannerExpanded) ...[
                 SegmentedButton<bool>(
+                  showSelectedIcon: false,
                   segments: const [
                     ButtonSegment<bool>(
                       value: false,
                       icon: Icon(Icons.point_of_sale_rounded, size: 16),
-                      label: Text('Sotuv rejimi'),
+                      label: Text('Sotuv'),
                     ),
                     ButtonSegment<bool>(
                       value: true,
@@ -428,21 +432,30 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     ),
                   ],
                   selected: <bool>{_priceCheckMode},
-                  onSelectionChanged:
-                      (sel) => setState(() => _priceCheckMode = sel.first),
+                  onSelectionChanged: (sel) =>
+                      setState(() => _priceCheckMode = sel.first),
                 ),
                 const SizedBox(height: 8),
-                SizedBox(
+                Container(
                   height: 196,
+                  decoration: _priceCheckMode
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadius.md),
+                          border: Border.all(
+                            color: AppColors.brandSlate,
+                            width: 2,
+                          ),
+                        )
+                      : null,
+                  clipBehavior: _priceCheckMode ? Clip.antiAlias : Clip.none,
                   child: AndroidCameraScanner(
                     mode: ScannerMode.continuous,
-                    onCodeDetected:
-                        (code) => unawaited(_onBarcodeScanned(code)),
-                    onClose:
-                        () => setState(() {
-                          _scannerExpanded = false;
-                          _priceCheckMode = false;
-                        }),
+                    onCodeDetected: (code) =>
+                        unawaited(_onBarcodeScanned(code)),
+                    onClose: () => setState(() {
+                      _scannerExpanded = false;
+                      _priceCheckMode = false;
+                    }),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -452,67 +465,62 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   Expanded(
                     child: TextField(
                       controller: _searchController,
-                      onChanged:
-                          (val) => ref
-                              .read(posControllerProvider.notifier)
-                              .setSearchQuery(val),
+                      onChanged: (val) => ref
+                          .read(posControllerProvider.notifier)
+                          .setSearchQuery(val),
                       decoration: InputDecoration(
                         hintText: AppStringsUz.searchProductHint,
                         prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon:
-                            posState.searchQuery.isEmpty
-                                ? null
-                                : IconButton(
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    ref
-                                        .read(posControllerProvider.notifier)
-                                        .setSearchQuery('');
-                                  },
-                                  icon: const Icon(Icons.clear_rounded),
-                                ),
+                        suffixIcon: posState.searchQuery.isEmpty
+                            ? null
+                            : IconButton(
+                                onPressed: () {
+                                  _searchController.clear();
+                                  ref
+                                      .read(posControllerProvider.notifier)
+                                      .setSearchQuery('');
+                                },
+                                icon: const Icon(Icons.clear_rounded),
+                              ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor:
-                          _scannerExpanded
-                              ? AppColors.brandSlate
-                              : AppColors.surfaceSubtle,
-                      foregroundColor:
-                          _scannerExpanded
-                              ? Colors.white
-                              : AppColors.inkPrimary,
+                  IconButton.filledTonal(
+                    tooltip: _scannerExpanded
+                        ? AppStringsUz.scannerClose
+                        : AppStringsUz.scannerOpen,
+                    style: IconButton.styleFrom(
+                      backgroundColor: _scannerExpanded
+                          ? AppColors.brandSlate
+                          : AppColors.surfaceSubtle,
+                      foregroundColor: _scannerExpanded
+                          ? Colors.white
+                          : AppColors.inkPrimary,
                       side: const BorderSide(color: AppColors.border),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      minimumSize: const Size(48, 48),
                     ),
-                    onPressed:
-                        () => setState(() {
-                          _scannerExpanded = !_scannerExpanded;
-                          if (!_scannerExpanded) {
-                            _priceCheckMode = false;
-                          }
-                        }),
+                    onPressed: () => setState(() {
+                      _scannerExpanded = !_scannerExpanded;
+                      if (!_scannerExpanded) {
+                        _priceCheckMode = false;
+                      }
+                    }),
                     icon: Icon(
                       _scannerExpanded
                           ? Icons.videocam_off_outlined
                           : Icons.qr_code_scanner_rounded,
                       size: 20,
                     ),
-                    label: Text(
-                      _scannerExpanded
-                          ? AppStringsUz.scannerClose
-                          : AppStringsUz.scannerOpen,
+                  ),
+                  if (isOwner) ...[
+                    const SizedBox(width: 6),
+                    IconButton.outlined(
+                      tooltip: AppStringsUz.tabHistory,
+                      onPressed: () => context.go('/sales'),
+                      icon: const Icon(Icons.receipt_long_rounded, size: 20),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton.outlined(
-                    tooltip: AppStringsUz.tabHistory,
-                    onPressed: () => context.go('/sales'),
-                    icon: const Icon(Icons.receipt_long_rounded, size: 20),
-                  ),
+                  ],
                 ],
               ),
               if (posState.items.isNotEmpty)
@@ -522,7 +530,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     return Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: SizedBox(
-                        height: 38,
+                        height: 42,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           itemCount: picks.length,
@@ -547,8 +555,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                   ),
                                 ),
                               ),
-                              onPressed:
-                                  () => unawaited(_onProductSelected(entry)),
+                              onPressed: () =>
+                                  unawaited(_onProductSelected(entry)),
                             );
                           },
                         ),
@@ -561,7 +569,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               if (posState.heldCarts.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 SizedBox(
-                  height: 36,
+                  height: 42,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: posState.heldCarts.length,
@@ -592,20 +600,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                               .read(posControllerProvider.notifier)
                               .resumeHeldCart(held.id);
                         },
-                        onDeleted:
-                            () => unawaited(_confirmDiscardHeldCart(held, idx)),
+                        onDeleted: () =>
+                            unawaited(_confirmDiscardHeldCart(held, idx)),
                         deleteIconColor: AppColors.amberInk,
                       );
                     },
                   ),
-                ),
-              ],
-              if (_lastScannedLabel != null) ...[
-                const SizedBox(height: 8),
-                AppAlertBanner(
-                  message: _lastScannedLabel!,
-                  tone: AppAlertTone.success,
-                  icon: Icons.check_circle_outline_rounded,
                 ),
               ],
             ],
@@ -631,7 +631,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
                     final entry = results[index];
-                    final isLow = entry.effectiveStock <= Decimal.zero;
+                    final isOut = entry.effectiveStock <= Decimal.zero;
+                    final isLow =
+                        entry.effectiveStock <= entry.product.minStock;
                     return AppSurfaceCard(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -652,6 +654,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                               children: [
                                 Text(
                                   entry.product.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.inkPrimary,
@@ -659,9 +663,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
-                                  DecimalUtils.formatUzs(
-                                    entry.product.sellingPrice,
-                                  ),
+                                  entry.product.unitType == 'kg'
+                                      ? '${DecimalUtils.formatUzs(entry.product.sellingPrice)} / kg'
+                                      : DecimalUtils.formatUzs(
+                                          entry.product.sellingPrice,
+                                        ),
                                   style: AppTypography.tabular(
                                     const TextStyle(
                                       color: AppColors.emeraldInk,
@@ -670,16 +676,33 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                     ),
                                   ),
                                 ),
+                                if (entry.product.shortCode != null &&
+                                    entry.product.shortCode!
+                                        .trim()
+                                        .isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'PLU: ${entry.product.shortCode!.trim()}',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.inkMuted,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
                           StatusPill(
+                            icon: Icons.inventory_2_outlined,
                             label: DecimalUtils.formatQty(
                               entry.effectiveStock,
                               unitType: entry.product.unitType,
                             ),
-                            tone:
-                                isLow ? StatusTone.warning : StatusTone.neutral,
+                            tone: isOut
+                                ? StatusTone.danger
+                                : (isLow
+                                      ? StatusTone.warning
+                                      : StatusTone.neutral),
                           ),
                           const SizedBox(width: 8),
                           const Icon(
@@ -697,10 +720,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           )
         else
           Expanded(
-            child:
-                posState.items.isEmpty
-                    ? (quickPicksAsync.value?.isNotEmpty ?? false)
-                        ? Column(
+            child: posState.items.isEmpty
+                ? (quickPicksAsync.value?.isNotEmpty ?? false)
+                      ? Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Padding(
@@ -724,22 +746,28 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                   const Spacer(),
                                   if (!_scannerExpanded)
                                     TextButton.icon(
-                                      onPressed:
-                                          () => setState(
-                                            () => _scannerExpanded = true,
-                                          ),
+                                      onPressed: () => setState(
+                                        () => _scannerExpanded = true,
+                                      ),
                                       icon: const Icon(
                                         Icons.qr_code_scanner_rounded,
                                         size: 16,
                                       ),
-                                      label: const Text(AppStringsUz.scannerOpen),
+                                      label: const Text(
+                                        AppStringsUz.scannerOpen,
+                                      ),
                                     ),
                                 ],
                               ),
                             ),
                             Expanded(
                               child: GridView.builder(
-                                padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  4,
+                                  12,
+                                  16,
+                                ),
                                 gridDelegate:
                                     const SliverGridDelegateWithFixedCrossAxisCount(
                                       crossAxisCount: 2,
@@ -751,16 +779,20 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                 itemBuilder: (context, idx) {
                                   final entry = quickPicksAsync.value![idx];
                                   final p = entry.product;
+                                  final isOut =
+                                      entry.effectiveStock <= Decimal.zero;
                                   final isLow =
                                       entry.effectiveStock <= p.minStock;
-                                  final isNeg =
-                                      entry.effectiveStock < Decimal.zero;
+                                  final priceText = p.unitType == 'kg'
+                                      ? '${DecimalUtils.formatUzs(p.sellingPrice, withSuffix: false)}/kg'
+                                      : DecimalUtils.formatUzs(
+                                          p.sellingPrice,
+                                          withSuffix: false,
+                                        );
                                   return AppSurfaceCard(
                                     padding: const EdgeInsets.all(12),
-                                    onTap:
-                                        () => unawaited(
-                                          _onProductSelected(entry),
-                                        ),
+                                    onTap: () =>
+                                        unawaited(_onProductSelected(entry)),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -781,10 +813,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                           children: [
                                             Expanded(
                                               child: Text(
-                                                DecimalUtils.formatUzs(
-                                                  p.sellingPrice,
-                                                  withSuffix: false,
-                                                ),
+                                                priceText,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
                                                 style: AppTypography.tabular(
                                                   const TextStyle(
                                                     fontWeight: FontWeight.w800,
@@ -794,19 +825,20 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                                 ),
                                               ),
                                             ),
-                                            if (p.unitType == 'kg')
+                                            if (isOut)
+                                              const StatusPill(
+                                                label: 'Tugagan',
+                                                tone: StatusTone.danger,
+                                              )
+                                            else if (isLow)
+                                              const StatusPill(
+                                                label: 'Kam',
+                                                tone: StatusTone.warning,
+                                              )
+                                            else if (p.unitType == 'kg')
                                               const StatusPill(
                                                 label: 'kg',
                                                 tone: StatusTone.neutral,
-                                              )
-                                            else if (isNeg || isLow)
-                                              Icon(
-                                                Icons.circle,
-                                                size: 8,
-                                                color:
-                                                    isNeg
-                                                        ? AppColors.crimson
-                                                        : AppColors.amber,
                                               ),
                                           ],
                                         ),
@@ -818,187 +850,279 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                             ),
                           ],
                         )
-                        : AppEmptyState(
+                      : AppEmptyState(
                           icon: Icons.shopping_cart_outlined,
                           title: 'Savat bo\'sh',
                           subtitle:
                               'Shtrix-kod skanerlang yoki yuqoridan tovar qidiring',
-                          actionLabel:
-                              _scannerExpanded ? null : AppStringsUz.scannerOpen,
-                          onAction:
-                              _scannerExpanded
-                                  ? null
-                                  : () => setState(() => _scannerExpanded = true),
+                          actionLabel: _scannerExpanded
+                              ? null
+                              : AppStringsUz.scannerOpen,
+                          onAction: _scannerExpanded
+                              ? null
+                              : () => setState(() => _scannerExpanded = true),
                         )
-                    : ListView.separated(
-                      controller: _cartScrollController,
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      itemCount: posState.items.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final item = posState.items[index];
-                        final willGoNegative =
-                            item.effectiveStock - item.quantity < Decimal.zero;
-                        return AppSurfaceCard(
-                          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-                          borderColor:
-                              willGoNegative
+                : Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 12, 4),
+                        child: Row(
+                          children: [
+                            Text(
+                              'Savat • ${posState.totalLineCount} xil',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.inkSecondary,
+                              ),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              tooltip: 'Savatni kechiktirish',
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              onPressed: posState.heldCarts.length >= 3
+                                  ? null
+                                  : () {
+                                      final ok = ref
+                                          .read(posControllerProvider.notifier)
+                                          .holdCurrentCart();
+                                      if (ok) {
+                                        unawaited(HapticFeedback.lightImpact());
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Savat kutishga olindi',
+                                            ),
+                                            duration: Duration(seconds: 2),
+                                          ),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(
+                                Icons.pause_circle_outline_rounded,
+                                size: 20,
+                                color: AppColors.inkSecondary,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Savatni tozalash',
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              onPressed: _confirmClearCart,
+                              icon: const Icon(
+                                Icons.delete_sweep_outlined,
+                                size: 20,
+                                color: AppColors.crimson,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView.separated(
+                          controller: _cartScrollController,
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            4,
+                            AppSpacing.md,
+                            AppSpacing.md,
+                          ),
+                          itemCount: posState.items.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final item = posState.items[index];
+                            final willGoNegative =
+                                item.effectiveStock - item.quantity <
+                                Decimal.zero;
+                            final step = item.product.unitType == 'kg'
+                                ? Decimal.parse('0.500')
+                                : Decimal.one;
+                            final willRemove = item.quantity <= step;
+                            return AppSurfaceCard(
+                              padding: const EdgeInsets.fromLTRB(
+                                14,
+                                12,
+                                10,
+                                12,
+                              ),
+                              borderColor: willGoNegative
                                   ? AppColors.amberBorder
                                   : AppColors.border,
-                          onTap:
-                              item.product.unitType == 'kg'
-                                  ? () => unawaited(_editCartItemQuantity(item))
-                                  : null,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            item.product.name,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 15,
-                                              color: AppColors.inkPrimary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      '${DecimalUtils.formatQty(item.quantity, unitType: item.product.unitType)} × '
-                                      '${DecimalUtils.formatUzs(item.unitPrice)}',
-                                      style: AppTypography.tabular(
-                                        const TextStyle(
-                                          fontSize: 12.5,
-                                          color: AppColors.inkSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Row(
+                              onTap: () =>
+                                  unawaited(_editCartItemQuantity(item)),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          DecimalUtils.formatUzs(
-                                            item.lineTotal,
+                                          item.product.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 15,
+                                            color: AppColors.inkPrimary,
                                           ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${DecimalUtils.formatQty(item.quantity, unitType: item.product.unitType)} × '
+                                          '${DecimalUtils.formatUzs(item.unitPrice)}',
                                           style: AppTypography.tabular(
                                             const TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 15,
-                                              color: AppColors.inkPrimary,
+                                              fontSize: 12.5,
+                                              color: AppColors.inkSecondary,
                                             ),
                                           ),
                                         ),
-                                        if (willGoNegative) ...[
-                                          const SizedBox(width: 8),
-                                          const StatusPill(
-                                            label: 'Manfiy',
-                                            tone: StatusTone.warning,
-                                            icon: Icons.warning_amber_rounded,
-                                          ),
-                                        ],
+                                        const SizedBox(height: 4),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              DecimalUtils.formatUzs(
+                                                item.lineTotal,
+                                              ),
+                                              style: AppTypography.tabular(
+                                                const TextStyle(
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 15,
+                                                  color: AppColors.inkPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            if (willGoNegative)
+                                              const StatusPill(
+                                                label: 'Manfiy',
+                                                tone: StatusTone.warning,
+                                                icon:
+                                                    Icons.warning_amber_rounded,
+                                              ),
+                                          ],
+                                        ),
                                       ],
                                     ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: AppColors.surfaceSubtle,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
                                   ),
-                                  border: Border.all(color: AppColors.border),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      constraints: const BoxConstraints(
-                                        minWidth: 40,
-                                        minHeight: 40,
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surfaceSubtle,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
                                       ),
-                                      onPressed:
-                                          () => ref
+                                      border: Border.all(
+                                        color: AppColors.border,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          constraints: const BoxConstraints(
+                                            minWidth: 44,
+                                            minHeight: 44,
+                                          ),
+                                          onPressed: () => ref
                                               .read(
                                                 posControllerProvider.notifier,
                                               )
                                               .decrementLine(item.lineKey),
-                                      icon: Icon(
-                                        item.quantity <= Decimal.one &&
-                                                item.product.unitType != 'kg'
-                                            ? Icons.delete_outline_rounded
-                                            : Icons.remove_rounded,
-                                        size: 18,
-                                        color: AppColors.inkPrimary,
-                                      ),
-                                    ),
-                                    InkWell(
-                                      borderRadius: BorderRadius.circular(
-                                        AppRadius.sm,
-                                      ),
-                                      onTap:
-                                          () => unawaited(
+                                          icon: Icon(
+                                            willRemove
+                                                ? Icons.delete_outline_rounded
+                                                : Icons.remove_rounded,
+                                            size: 18,
+                                            color: willRemove
+                                                ? AppColors.crimson
+                                                : AppColors.inkPrimary,
+                                          ),
+                                        ),
+                                        InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            AppRadius.sm,
+                                          ),
+                                          onTap: () => unawaited(
                                             _editCartItemQuantity(item),
                                           ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 6,
-                                        ),
-                                        child: Text(
-                                          DecimalUtils.formatQty(item.quantity),
-                                          style: AppTypography.tabular(
-                                            const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                              fontSize: 13.5,
-                                              decoration:
-                                                  TextDecoration.underline,
-                                              decorationStyle:
-                                                  TextDecorationStyle.dotted,
+                                          child: Container(
+                                            constraints: const BoxConstraints(
+                                              minWidth: 34,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.surface,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    AppRadius.sm,
+                                                  ),
+                                              border: Border.all(
+                                                color: AppColors.border,
+                                              ),
+                                            ),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              DecimalUtils.formatQty(
+                                                item.quantity,
+                                              ),
+                                              style: AppTypography.tabular(
+                                                const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 13.5,
+                                                  color: AppColors.inkPrimary,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      constraints: const BoxConstraints(
-                                        minWidth: 40,
-                                        minHeight: 40,
-                                      ),
-                                      onPressed:
-                                          () => ref
+                                        IconButton(
+                                          constraints: const BoxConstraints(
+                                            minWidth: 44,
+                                            minHeight: 44,
+                                          ),
+                                          onPressed: () => ref
                                               .read(
                                                 posControllerProvider.notifier,
                                               )
                                               .incrementLine(item.lineKey),
-                                      icon: const Icon(
-                                        Icons.add_rounded,
-                                        size: 18,
-                                        color: AppColors.emerald,
-                                      ),
+                                          icon: const Icon(
+                                            Icons.add_rounded,
+                                            size: 18,
+                                            color: AppColors.emerald,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          decoration: const BoxDecoration(
-            color: AppColors.inkPrimary,
-          ),
+          decoration: const BoxDecoration(color: AppColors.inkPrimary),
           child: Row(
             children: [
               Expanded(
@@ -1006,65 +1130,77 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      '${posState.totalLineCount} ta mahsulot',
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                    SizedBox(
+                      height: 16,
+                      child: AnimatedSwitcher(
+                        duration: AppMotion.fast,
+                        switchInCurve: AppMotion.easeOut,
+                        child: _lastScannedLabel != null
+                            ? Row(
+                                key: const ValueKey('scan-feedback'),
+                                children: [
+                                  const Icon(
+                                    Icons.check_circle_rounded,
+                                    size: 13,
+                                    color: Color(0xFF6EE7B7),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      _lastScannedLabel!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Color(0xFF6EE7B7),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Text(
+                                '${posState.totalLineCount} xil mahsulot',
+                                key: const ValueKey('cart-count'),
+                                style: const TextStyle(
+                                  color: Color(0xFF94A3B8),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
                       ),
                     ),
-                    Text(
-                      DecimalUtils.formatUzs(posState.totalAmount),
-                      style: AppTypography.tabular(
-                        const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        DecimalUtils.formatUzs(posState.totalAmount),
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
-              if (posState.items.isNotEmpty) ...[
-                IconButton(
-                  tooltip: 'Savatni kechiktirish',
-                  onPressed:
-                      posState.heldCarts.length >= 3
-                          ? null
-                          : () {
-                            final ok = ref
-                                .read(posControllerProvider.notifier)
-                                .holdCurrentCart();
-                            if (ok) {
-                              unawaited(HapticFeedback.lightImpact());
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Savat kutishga olindi'),
-                                  duration: Duration(seconds: 2),
-                                ),
-                              );
-                            }
-                          },
-                  icon: const Icon(
-                    Icons.pause_circle_outline_rounded,
-                    color: Color(0xFF94A3B8),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Savatni tozalash',
-                  onPressed: _confirmClearCart,
-                  icon: const Icon(
-                    Icons.delete_sweep_outlined,
-                    color: Color(0xFF94A3B8),
-                  ),
-                ),
-                const SizedBox(width: 4),
-              ],
+              const SizedBox(width: 12),
               TactilePress(
                 enabled: posState.items.isNotEmpty,
                 child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    // Inside the dark cart bar the default disabled colors
+                    // (dark ink on dark ink) would make the CTA disappear.
+                    disabledBackgroundColor: Colors.white.withValues(
+                      alpha: 0.10,
+                    ),
+                    disabledForegroundColor: Colors.white.withValues(
+                      alpha: 0.45,
+                    ),
+                  ),
                   onPressed: posState.items.isEmpty ? null : _openCheckout,
                   icon: const Icon(Icons.payments_rounded),
                   label: const Text(AppStringsUz.checkoutButton),
@@ -1126,90 +1262,102 @@ class _EditQtyDialogState extends State<_EditQtyDialog> {
   Widget build(BuildContext context) {
     final p = widget.item.product;
     final parsed = DecimalUtils.tryParse(_controller.text);
-    final previewTotal =
-        parsed != null && parsed > Decimal.zero
-            ? DecimalUtils.roundMoney(parsed * widget.item.unitPrice)
-            : null;
+    final previewTotal = parsed != null && parsed > Decimal.zero
+        ? DecimalUtils.roundMoney(parsed * widget.item.unitPrice)
+        : null;
     final hasPack = p.packageQty > Decimal.one;
-    final packName =
-        (p.packageName != null && p.packageName!.trim().isNotEmpty)
-            ? p.packageName!.trim()
-            : 'qadoq';
+    final packName = (p.packageName != null && p.packageName!.trim().isNotEmpty)
+        ? p.packageName!.trim()
+        : 'qadoq';
 
     return AlertDialog(
-      title: Text(p.name),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      title: Row(
         children: [
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            textInputAction: TextInputAction.done,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            style: AppTypography.tabular(
-              const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: 'Miqdor (${p.unitType})',
+          Expanded(
+            child: Text(
+              p.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final q in [2, 3, 5, 10])
-                ActionChip(
-                  label: Text('$q'),
-                  onPressed: () => _applyQuickQty(Decimal.fromInt(q)),
-                ),
-              if (hasPack) ...[
-                ActionChip(
-                  label: Text(
-                    '1 $packName (${DecimalUtils.formatQty(p.packageQty)})',
-                  ),
-                  onPressed: () => _applyQuickQty(p.packageQty),
-                ),
-                ActionChip(
-                  label: Text('2 $packName'),
-                  onPressed:
-                      () => _applyQuickQty(p.packageQty * Decimal.fromInt(2)),
-                ),
-              ],
-            ],
-          ),
-          if (previewTotal != null) ...[
-            const SizedBox(height: 10),
-            Text(
-              'Jami: ${DecimalUtils.formatUzs(previewTotal)}',
-              style: AppTypography.tabular(
-                const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.emeraldInk,
-                ),
-              ),
+          IconButton(
+            tooltip: AppStringsUz.deleteEvent,
+            onPressed: () => Navigator.of(context).pop(Decimal.zero),
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              color: AppColors.crimson,
             ),
-          ],
+          ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(Decimal.zero),
-          style: TextButton.styleFrom(foregroundColor: AppColors.crimson),
-          child: const Text(AppStringsUz.deleteEvent),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: AppTypography.tabular(
+                const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: 'Miqdor (${DecimalUtils.unitLabel(p.unitType)})',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final q in [2, 3, 5, 10])
+                  ActionChip(
+                    label: Text('$q'),
+                    onPressed: () => _applyQuickQty(Decimal.fromInt(q)),
+                  ),
+                if (hasPack) ...[
+                  ActionChip(
+                    label: Text(
+                      '1 $packName (${DecimalUtils.formatQty(p.packageQty)})',
+                    ),
+                    onPressed: () => _applyQuickQty(p.packageQty),
+                  ),
+                  ActionChip(
+                    label: Text('2 $packName'),
+                    onPressed: () =>
+                        _applyQuickQty(p.packageQty * Decimal.fromInt(2)),
+                  ),
+                ],
+              ],
+            ),
+            if (previewTotal != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Jami: ${DecimalUtils.formatUzs(previewTotal)}',
+                style: AppTypography.tabular(
+                  const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.emeraldInk,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
+      ),
+      actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text(AppStringsUz.cancel),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text(AppStringsUz.save),
-        ),
+        FilledButton(onPressed: _submit, child: const Text(AppStringsUz.save)),
       ],
     );
   }

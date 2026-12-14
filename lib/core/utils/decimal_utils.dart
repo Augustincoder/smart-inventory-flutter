@@ -155,6 +155,16 @@ abstract final class DecimalUtils {
     return withSuffix ? "$numberText so'm" : numberText;
   }
 
+  /// Returns the localized Uzbek unit label for a product `unitType`.
+  static String unitLabel(String unitType) {
+    return switch (unitType) {
+      'pcs' => 'dona',
+      'kg' => 'kg',
+      'l' => 'litr',
+      _ => unitType,
+    };
+  }
+
   /// Formats quantity cleanly by stripping trailing zeros (e.g. `"6"` or `"0.448 kg"`).
   static String formatQty(Decimal value, {String? unitType}) {
     final rounded = roundQty(value);
@@ -167,13 +177,13 @@ abstract final class DecimalUtils {
     if (unitType == null || unitType.isEmpty) {
       return text;
     }
-    final unitLabel = switch (unitType) {
+    final shortUnit = switch (unitType) {
       'pcs' => 'dona',
       'kg' => 'kg',
       'l' => 'l',
       _ => unitType,
     };
-    return '$text $unitLabel';
+    return '$text $shortUnit';
   }
 
   /// Suggests up to 4 realistic UZS cash payment amounts (exact total + next bills).
