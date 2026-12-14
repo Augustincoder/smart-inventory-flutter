@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +26,47 @@ class _FakeAppUpdateApi extends AppUpdateApi {
 }
 
 class _FakeAppUpdaterChannel extends AppUpdaterChannel {
+  final StreamController<UpdateDownloadEvent> events =
+      StreamController<UpdateDownloadEvent>.broadcast();
+
+  int startCalls = 0;
+  String? lastUrl;
+  String? lastFallbackUrl;
+  String? lastFileName;
+  int? lastVersionCode;
+  UpdateDownloadEvent startResult = const UpdateDownloadEvent(
+    stage: BackgroundDownloadStage.downloading,
+  );
+
+  @override
+  Stream<UpdateDownloadEvent> get downloadEvents => events.stream;
+
+  @override
+  Future<UpdateDownloadEvent> getDownloadState() async =>
+      const UpdateDownloadEvent.idle();
+
+  @override
+  Future<UpdateDownloadEvent> startBackgroundDownload({
+    required String url,
+    required String fileName,
+    required int versionCode,
+    String? fallbackUrl,
+    String? sha256,
+  }) async {
+    startCalls++;
+    lastUrl = url;
+    lastFallbackUrl = fallbackUrl;
+    lastFileName = fileName;
+    lastVersionCode = versionCode;
+    return startResult;
+  }
+
+  @override
+  Future<void> cancelBackgroundDownload() async {}
+
+  @override
+  Future<bool> canRequestPackageInstalls() async => true;
+
   @override
   Future<InstalledAppInfo> getAppInfo() async {
     return const InstalledAppInfo(
@@ -149,6 +192,107 @@ void main() {
       expect(state.dismissedForSession, isFalse);
       expect(state.promptNonce, firstNonce + 1);
     });
+
+    test(
+      'a completed background download survives a silent resume check',
+      () async {
+        final channel = _FakeAppUpdaterChannel();
+        final container = ProviderContainer(
+          overrides: [
+            appUpdaterChannelProvider.overrideWithValue(channel),
+            appUpdateApiProvider.overrideWithValue(
+              _FakeAppUpdateApi(
+                const AppUpdateCheckDto(
+                  updateAvailable: true,
+                  forceUpdate: false,
+                  latestVersionCode: 2,
+                  latestVersionName: '1.1.0',
+                  minSupportedVersionCode: 1,
+                  releaseNotes: 'Fix',
+                  downloadUrl:
+                      '/api/v1/app/update/download/arm64-v8a?version_code=2',
+                ),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        addTearDown(channel.events.close);
+
+        final notifier = container.read(updateControllerProvider.notifier);
+        await notifier.checkForUpdate();
+        final before = container.read(updateControllerProvider).promptNonce;
+
+        channel.events.add(
+          const UpdateDownloadEvent(
+            stage: BackgroundDownloadStage.completed,
+            downloadedBytes: 100,
+            totalBytes: 100,
+            versionCode: 2,
+            path: '/tmp/smart_ombor_v2.apk',
+          ),
+        );
+        await pumpEventQueue();
+
+        final downloaded = container.read(updateControllerProvider);
+        expect(downloaded.stage, UpdateDownloadStage.downloaded);
+        expect(downloaded.isDownloadedReady, isTrue);
+        expect(downloaded.promptNonce, greaterThan(before));
+
+        // Returning to the app must not reset the dialog to "download again".
+        await notifier.checkForUpdate(silent: true, forcePrompt: true);
+        final resumed = container.read(updateControllerProvider);
+        expect(resumed.stage, UpdateDownloadStage.downloaded);
+        expect(resumed.downloadPath, '/tmp/smart_ombor_v2.apk');
+        expect(resumed.downloadedVersionCode, 2);
+        expect(channel.startCalls, 0);
+      },
+    );
+
+    test(
+      'downloadAndInstall prefers the direct url with proxy fallback',
+      () async {
+        final channel = _FakeAppUpdaterChannel();
+        final container = ProviderContainer(
+          overrides: [
+            appUpdaterChannelProvider.overrideWithValue(channel),
+            appUpdateApiProvider.overrideWithValue(
+              _FakeAppUpdateApi(
+                const AppUpdateCheckDto(
+                  updateAvailable: true,
+                  forceUpdate: false,
+                  latestVersionCode: 2,
+                  latestVersionName: '1.1.0',
+                  minSupportedVersionCode: 1,
+                  releaseNotes: 'Fix',
+                  downloadUrl:
+                      '/api/v1/app/update/download/arm64-v8a?version_code=2',
+                  directDownloadUrl: 'https://cdn.example.com/app-arm64.apk',
+                ),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        addTearDown(channel.events.close);
+
+        final notifier = container.read(updateControllerProvider.notifier);
+        await notifier.checkForUpdate();
+        await notifier.downloadAndInstall();
+
+        expect(channel.startCalls, 1);
+        expect(channel.lastUrl, 'https://cdn.example.com/app-arm64.apk');
+        expect(
+          channel.lastFallbackUrl,
+          '/api/v1/app/update/download/arm64-v8a?version_code=2',
+        );
+        expect(channel.lastVersionCode, 2);
+        expect(
+          container.read(updateControllerProvider).stage,
+          UpdateDownloadStage.downloading,
+        );
+      },
+    );
   });
 
   group('SyncStatusBanner visibility', () {

@@ -17,6 +17,7 @@ class AppUpdateCheckDto {
     required this.minSupportedVersionCode,
     required this.releaseNotes,
     this.downloadUrl,
+    this.directDownloadUrl,
     this.sha256,
     this.fileSizeBytes,
   });
@@ -28,6 +29,7 @@ class AppUpdateCheckDto {
   final int minSupportedVersionCode;
   final String releaseNotes;
   final String? downloadUrl;
+  final String? directDownloadUrl;
   final String? sha256;
   final int? fileSizeBytes;
 
@@ -41,6 +43,7 @@ class AppUpdateCheckDto {
           (json['min_supported_version_code'] as num?)?.toInt() ?? 1,
       releaseNotes: json['release_notes'] as String? ?? '',
       downloadUrl: json['download_url'] as String?,
+      directDownloadUrl: json['direct_download_url'] as String?,
       sha256: json['sha256'] as String?,
       fileSizeBytes: (json['file_size_bytes'] as num?)?.toInt(),
     );
@@ -79,8 +82,8 @@ class AppUpdateApi {
     try {
       final resolvedUrl =
           url.startsWith('http://') || url.startsWith('https://')
-              ? url
-              : '${_dio.options.baseUrl.replaceAll(RegExp(r'/+$'), '')}$url';
+          ? url
+          : '${_dio.options.baseUrl.replaceAll(RegExp(r'/+$'), '')}$url';
 
       await _dio.download(
         resolvedUrl,

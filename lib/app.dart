@@ -49,11 +49,9 @@ class _SmartInventoryAppState extends ConsumerState<SmartInventoryApp>
     if (ref.read(authControllerProvider).status != AuthStatus.authenticated) {
       return;
     }
-    unawaited(
-      ref
-          .read(updateControllerProvider.notifier)
-          .checkForUpdate(silent: true, forcePrompt: true),
-    );
+    // Restores any background DownloadManager download first, then checks the
+    // backend so the update dialog can reflect "downloaded" after a restart.
+    unawaited(ref.read(updateControllerProvider.notifier).checkOnEntry());
   }
 
   @override

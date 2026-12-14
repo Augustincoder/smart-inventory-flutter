@@ -54,6 +54,7 @@ class _AppUpdateDialog extends ConsumerWidget {
 
   Widget _buildProgress(UpdateState state) {
     final isDownloading = state.stage == UpdateDownloadStage.downloading;
+    final isReady = state.stage == UpdateDownloadStage.downloaded;
     final percent = (state.progress * 100).round().clamp(0, 100);
     final totalKnown = state.totalBytes > 0;
     final downloadedText = totalKnown
@@ -69,6 +70,10 @@ class _AppUpdateDialog extends ConsumerWidget {
       UpdateDownloadStage.verifying => (
         Icons.verified_user_outlined,
         'Fayl tekshirilmoqda',
+      ),
+      UpdateDownloadStage.downloaded => (
+        Icons.check_circle_outline_rounded,
+        'Yuklab olindi',
       ),
       UpdateDownloadStage.installing => (
         Icons.install_mobile_rounded,
@@ -101,7 +106,7 @@ class _AppUpdateDialog extends ConsumerWidget {
                   ),
                 ),
               ),
-              if (isDownloading)
+              if (isDownloading || isReady)
                 Text(
                   '$percent%',
                   style: AppTypography.tabular(
@@ -120,13 +125,24 @@ class _AppUpdateDialog extends ConsumerWidget {
             child: LinearProgressIndicator(
               value: isDownloading
                   ? (state.progress > 0 ? state.progress : null)
-                  : null,
+                  : (isReady ? 1 : null),
               minHeight: 8,
               color: AppColors.emerald,
               backgroundColor: AppColors.border,
             ),
           ),
-          if (isDownloading) ...[
+          if (isReady) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Fayl fonda to\'liq yuklandi. O\'rnatish uchun pastdagi tugmani bosing — ilova yangilanadi va qayta ochiladi.',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.emeraldInk,
+                height: 1.35,
+              ),
+            ),
+          ] else if (isDownloading) ...[
             const SizedBox(height: 10),
             Row(
               children: [
@@ -181,13 +197,28 @@ class _AppUpdateDialog extends ConsumerWidget {
     final state = ref.watch(updateControllerProvider);
     final update = state.availableUpdate;
     if (update == null) {
-      return const SizedBox.shrink();
+      // The release can disappear while the dialog is open (e.g. the server
+      // withdrew it). Never leave an invisible, non-dismissible modal behind.
+      return AlertDialog(
+        content: const Text('Yangilanish ma\'lumoti o\'zgardi.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Yopish'),
+          ),
+        ],
+      );
     }
 
-    final isBusy =
+    final isActive =
         state.stage == UpdateDownloadStage.downloading ||
         state.stage == UpdateDownloadStage.verifying ||
         state.stage == UpdateDownloadStage.installing;
+    final isDownloading = state.stage == UpdateDownloadStage.downloading;
+    final isBusy =
+        state.stage == UpdateDownloadStage.verifying ||
+        state.stage == UpdateDownloadStage.installing;
+    final isReady = state.stage == UpdateDownloadStage.downloaded;
     final sizeText = _formatSizeMb(update.fileSizeBytes);
 
     return PopScope(
@@ -257,7 +288,7 @@ class _AppUpdateDialog extends ConsumerWidget {
                     color: AppColors.inkSecondary,
                   ),
                 ),
-              if (isBusy) ...[
+              if (isActive || isReady) ...[
                 const SizedBox(height: 16),
                 _buildProgress(state),
               ],
@@ -296,7 +327,7 @@ class _AppUpdateDialog extends ConsumerWidget {
           ),
         ),
         actions: [
-          if (!update.forceUpdate && !isBusy)
+          if (!update.forceUpdate && !isBusy && !isDownloading)
             TextButton(
               onPressed: () {
                 ref.read(updateControllerProvider.notifier).dismissForSession();
@@ -314,7 +345,21 @@ class _AppUpdateDialog extends ConsumerWidget {
               child: const Text('Sozlamani ochish'),
             ),
           FilledButton(
-            onPressed: isBusy
+            onPressed: state.needsInstallPermission
+                ? () => unawaited(
+                    ref
+                        .read(updateControllerProvider.notifier)
+                        .downloadAndInstall(),
+                  )
+                : isReady
+                ? () => unawaited(
+                    ref
+                        .read(updateControllerProvider.notifier)
+                        .installDownloaded(),
+                  )
+                : state.stage == UpdateDownloadStage.downloading
+                ? () => Navigator.of(context).pop()
+                : isBusy
                 ? null
                 : () => unawaited(
                     ref
@@ -324,7 +369,15 @@ class _AppUpdateDialog extends ConsumerWidget {
             child: Text(
               state.needsInstallPermission
                   ? 'Qayta urinish'
-                  : (isBusy ? 'Yuklanmoqda...' : 'Yangilash'),
+                  : isReady
+                  ? 'O\'rnatish va yangilash'
+                  : state.stage == UpdateDownloadStage.downloading
+                  ? 'Fonda davom etsin'
+                  : isBusy
+                  ? (state.stage == UpdateDownloadStage.verifying
+                        ? 'Tekshirilmoqda...'
+                        : 'O\'rnatilmoqda...')
+                  : 'Yangilash',
             ),
           ),
         ],

@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../features/auth/domain/user_model.dart';
 import '../config/app_config.dart';
 import '../security/token_storage.dart';
+import 'offline_cache.dart';
 
 /// Callback invoked when refresh token fails or user becomes inactive.
 final sessionExpiredCallbackProvider = Provider<VoidCallback>((ref) {
@@ -49,6 +50,12 @@ final dioProvider = Provider<Dio>((ref) {
       refreshDio: refreshDio,
       onSessionExpired: () => ref.read(sessionExpiredCallbackProvider)(),
     ),
+  );
+
+  // Offline-first reads: successful GETs are persisted and replayed only when
+  // the network request itself fails, so online users always see fresh data.
+  dio.interceptors.add(
+    OfflineCacheInterceptor(ref.watch(sharedPreferencesProvider)),
   );
 
   ref.onDispose(() {
@@ -112,10 +119,9 @@ class AuthQueuedInterceptor extends QueuedInterceptor {
 
     final currentToken = await _tokenStorage.getAccessToken();
     final usedHeader = options.headers['Authorization'] as String?;
-    final usedToken =
-        usedHeader != null && usedHeader.startsWith('Bearer ')
-            ? usedHeader.substring(7)
-            : null;
+    final usedToken = usedHeader != null && usedHeader.startsWith('Bearer ')
+        ? usedHeader.substring(7)
+        : null;
 
     // Another queued request already refreshed the token: retry with the fresh one.
     if (currentToken != null &&
@@ -142,7 +148,9 @@ class AuthQueuedInterceptor extends QueuedInterceptor {
       final refreshResponse = await _refreshDio.post<Map<String, dynamic>>(
         '/api/v1/auth/refresh',
         data: <String, dynamic>{'refresh_token': refreshToken},
-        options: Options(headers: <String, String>{'X-Request-ID': const Uuid().v4()}),
+        options: Options(
+          headers: <String, String>{'X-Request-ID': const Uuid().v4()},
+        ),
       );
 
       final body = refreshResponse.data;
@@ -178,10 +186,7 @@ class AuthQueuedInterceptor extends QueuedInterceptor {
       ..[_retriedExtra] = true;
 
     return _mainDio.fetch<dynamic>(
-      options.copyWith(
-        headers: headers,
-        extra: extra,
-      ),
+      options.copyWith(headers: headers, extra: extra),
     );
   }
 }
