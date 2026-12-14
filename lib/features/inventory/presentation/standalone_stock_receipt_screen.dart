@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
-import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/draft_form_mixin.dart';
 import '../../../core/utils/money_input_formatter.dart';
@@ -23,6 +22,7 @@ import '../../../sync/sync_engine.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../products/domain/unit_presets.dart';
+import '../../products/presentation/widgets/package_editor.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import '../domain/receipt_models.dart';
 import 'inventory_controller.dart';
@@ -808,10 +808,11 @@ class _QuickCreateProductSheetState
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _barcodeController;
-  final _packQtyController = TextEditingController(text: '1');
+  final _packNameController = TextEditingController();
+  final _packQtyController = TextEditingController();
   final _sellingPriceController = TextEditingController();
   String _unitType = 'pcs';
-  String? _selectedPackName;
+  bool _hasPackage = false;
   bool _saving = false;
   String? _errorText;
 
@@ -828,16 +829,45 @@ class _QuickCreateProductSheetState
   void dispose() {
     _nameController.dispose();
     _barcodeController.dispose();
+    _packNameController.dispose();
     _packQtyController.dispose();
     _sellingPriceController.dispose();
     super.dispose();
   }
 
+  void _onUnitChanged(String next) {
+    if (next == _unitType) return;
+    setState(() {
+      _unitType = next;
+      _errorText = null;
+      // Presets belong to one unit (`qop 50 kg`), so a unit switch must not
+      // leave a `blok` package on a kilogram product.
+      if (_hasPackage &&
+          (_packNameController.text.trim().isEmpty ||
+              UnitSpec.isPresetPackName(_packNameController.text))) {
+        _packNameController.clear();
+        _packQtyController.clear();
+      }
+    });
+  }
+
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final sellingPrice = DecimalUtils.tryParse(_sellingPriceController.text);
-    final packQty =
-        DecimalUtils.tryParse(_packQtyController.text) ?? Decimal.one;
+    final spec = UnitSpec.forType(_unitType);
+    final pack = ResolvedPackage.resolve(
+      spec: spec,
+      hasPackage: _hasPackage,
+      rawName: _packNameController.text,
+      rawQty: _packQtyController.text,
+    );
+    if (pack == null) {
+      setState(
+        () => _errorText =
+            'Qadoq ichidagi miqdor 1 dan katta bo\'lishi kerak (yoki qadoqni o\'chiring)',
+      );
+      return;
+    }
     if (sellingPrice == null || sellingPrice < Decimal.zero) {
       setState(() => _errorText = 'Sotuv narxini to\'g\'ri kiriting');
       return;
@@ -849,7 +879,6 @@ class _QuickCreateProductSheetState
     });
 
     try {
-      final spec = UnitSpec.forType(_unitType);
       final created = await ref
           .read(catalogApiProvider)
           .createProduct(
@@ -858,10 +887,8 @@ class _QuickCreateProductSheetState
               shortCode: '',
               name: _nameController.text,
               unitType: _unitType,
-              packageName: packQty > Decimal.one
-                  ? (_selectedPackName ?? spec.defaultPackageName)
-                  : '',
-              packageQty: packQty > Decimal.zero ? packQty : Decimal.one,
+              packageName: pack.name,
+              packageQty: pack.qty,
               costPrice: Decimal.zero,
               sellingPrice: sellingPrice,
               minStock: Decimal.zero,
@@ -942,71 +969,30 @@ class _QuickCreateProductSheetState
                   ButtonSegment<String>(value: 'l', label: Text('Litr')),
                 ],
                 selected: <String>{_unitType},
-                onSelectionChanged: (sel) {
+              onSelectionChanged: (sel) => _onUnitChanged(sel.first),
+            ),
+            const SizedBox(height: 4),
+            PackageEditor(
+                unitType: _unitType,
+                hasPackage: _hasPackage,
+                onHasPackageChanged: (val) {
                   setState(() {
-                    _unitType = sel.first;
-                    _selectedPackName = null;
-                    _packQtyController.text = '1';
+                    _hasPackage = val;
+                    _errorText = null;
                   });
+                },
+                nameController: _packNameController,
+                qtyController: _packQtyController,
+                onChanged: () {
+                  if (mounted) setState(() => _errorText = null);
                 },
               ),
               const SizedBox(height: 6),
-              Text(
-                spec.descriptionUz,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: AppColors.inkSecondary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: spec.presets
-                    .take(4)
-                    .map((preset) {
-                      return ActionChip(
-                        label: Text(preset.chipLabel(spec.shortLabel)),
-                        onPressed: () {
-                          setState(() {
-                            _selectedPackName = preset.name;
-                            _packQtyController.text = DecimalUtils.formatQty(
-                              preset.qty,
-                            );
-                          });
-                        },
-                      );
-                    })
-                    .toList(growable: false),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _packQtyController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      inputFormatters: [
-                        DecimalTextInputFormatter(decimalRange: 3),
-                      ],
-                      decoration: InputDecoration(
-                        labelText: spec.qtyInsideLabel(_selectedPackName),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: MoneyField(
-                      controller: _sellingPriceController,
-                      labelText: '1 ${spec.shortLabel} sotuv narxi *',
-                      validator: (v) => DecimalUtils.tryParse(v) == null
-                          ? 'Narx kiriting'
-                          : null,
-                    ),
-                  ),
-                ],
+              MoneyField(
+                controller: _sellingPriceController,
+                labelText: '1 ${spec.shortLabel} sotuv narxi *',
+                validator: (v) =>
+                    DecimalUtils.tryParse(v) == null ? 'Narx kiriting' : null,
               ),
               if (_errorText != null) ...[
                 const SizedBox(height: 10),

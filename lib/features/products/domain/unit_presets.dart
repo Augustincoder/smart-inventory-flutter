@@ -1,5 +1,7 @@
 import 'package:decimal/decimal.dart';
 
+import '../../../core/utils/decimal_utils.dart';
+
 class PackagePreset {
   const PackagePreset({required this.name, required this.qtyValue});
 
@@ -120,5 +122,39 @@ class UnitSpec {
       }
     }
     return false;
+  }
+}
+
+/// Packaging values ready for a create/update product request.
+///
+/// A product sold without a package keeps `qty = 1` and an empty `name`,
+/// which is exactly what the API expects, so every screen writes the same
+/// shape (`blok/qop ⇄ dona/kg`) no matter where the product was created.
+class ResolvedPackage {
+  const ResolvedPackage._({required this.qty, required this.name});
+
+  final Decimal qty;
+  final String name;
+
+  bool get hasPackage => qty > Decimal.one;
+
+  /// Returns `null` when a package was requested but its size is unusable
+  /// (must be more than one base unit).
+  static ResolvedPackage? resolve({
+    required UnitSpec spec,
+    required bool hasPackage,
+    required String rawName,
+    required String rawQty,
+  }) {
+    if (!hasPackage) {
+      return ResolvedPackage._(qty: Decimal.one, name: '');
+    }
+    final parsed = DecimalUtils.tryParse(rawQty);
+    if (parsed == null || parsed <= Decimal.one) return null;
+    final name = rawName.trim();
+    return ResolvedPackage._(
+      qty: DecimalUtils.roundQty(parsed),
+      name: name.isEmpty ? spec.defaultPackageName : name,
+    );
   }
 }

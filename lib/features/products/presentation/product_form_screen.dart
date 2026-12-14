@@ -22,6 +22,7 @@ import '../../inventory/domain/receipt_models.dart';
 import '../../inventory/presentation/inventory_controller.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import '../domain/unit_presets.dart';
+import 'widgets/package_editor.dart';
 
 class ProductFormScreen extends ConsumerStatefulWidget {
   const ProductFormScreen({this.productId, this.initialBarcode, super.key});
@@ -631,121 +632,25 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                               _onUnitTypeChanged(sel.first),
                         ),
                         const SizedBox(height: 6),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          value: _hasPackage,
-                          onChanged: (val) {
+                        PackageEditor(
+                          unitType: _unitType,
+                          hasPackage: _hasPackage,
+                          onHasPackageChanged: (val) {
                             setState(() {
                               _hasPackage = val;
-                              if (val) {
-                                final curQty = _packageQtyController.text
-                                    .trim();
-                                if (curQty == '1' || curQty.isEmpty) {
-                                  _packageQtyController.clear();
-                                }
-                              } else {
-                                _initialStockByPackage = false;
-                              }
+                              if (!val) _initialStockByPackage = false;
                               _errorText = null;
                             });
                             scheduleDraftSave();
                           },
-                          title: Text(
-                            spec.packageToggleTitle,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                          nameController: _packageNameController,
+                          qtyController: _packageQtyController,
+                          onChanged: () {
+                            if (!mounted) return;
+                            setState(() => _errorText = null);
+                            scheduleDraftSave();
+                          },
                         ),
-                        if (_hasPackage) ...[
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: spec.presets
-                                .map((preset) {
-                                  final selected =
-                                      _packageNameController.text
-                                              .trim()
-                                              .toLowerCase() ==
-                                          preset.name.toLowerCase() &&
-                                      parsedPackQty == preset.qty;
-                                  return ChoiceChip(
-                                    label: Text(
-                                      preset.chipLabel(spec.shortLabel),
-                                    ),
-                                    selected: selected,
-                                    onSelected: (_) {
-                                      setState(() {
-                                        _packageNameController.text =
-                                            preset.name;
-                                        _packageQtyController.text =
-                                            DecimalUtils.formatQty(preset.qty);
-                                        _errorText = null;
-                                      });
-                                      scheduleDraftSave();
-                                    },
-                                  );
-                                })
-                                .toList(growable: false),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _packageNameController,
-                                  onChanged: (_) {
-                                    setState(() {});
-                                    scheduleDraftSave();
-                                  },
-                                  decoration: InputDecoration(
-                                    labelText: 'Qadoq nomi',
-                                    hintText: spec.packageNameHint,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextFormField(
-                                  controller: _packageQtyController,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                  inputFormatters: [
-                                    DecimalTextInputFormatter(decimalRange: 3),
-                                  ],
-                                  onChanged: (_) {
-                                    setState(() => _errorText = null);
-                                    scheduleDraftSave();
-                                  },
-                                  decoration: InputDecoration(
-                                    labelText: spec.qtyInsideLabel(
-                                      _packageNameController.text,
-                                    ),
-                                    hintText: '${spec.presets.first.qtyValue}',
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (parsedPackQty != null &&
-                              parsedPackQty > Decimal.one) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              '1 $packNameDisplay = ${DecimalUtils.formatQty(parsedPackQty, unitType: _unitType)}',
-                              style: AppTypography.tabular(
-                                const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.emeraldInk,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
                       ],
                     ),
                   ),

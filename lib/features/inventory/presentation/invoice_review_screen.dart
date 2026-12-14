@@ -19,6 +19,8 @@ import '../../../data/local/daos/product_dao.dart';
 import '../../../data/remote/catalog_api.dart';
 import '../../../data/remote/inventory_api.dart';
 import '../../../sync/sync_engine.dart';
+import '../../products/domain/unit_presets.dart';
+import '../../products/presentation/widgets/package_editor.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import '../domain/invoice_review_models.dart';
 import '../domain/receipt_models.dart';
@@ -1121,17 +1123,34 @@ class _QuickCreateProductSheet extends ConsumerStatefulWidget {
 class _QuickCreateProductSheetState
     extends ConsumerState<_QuickCreateProductSheet> {
   late final TextEditingController _nameController;
+  final _barcodeController = TextEditingController();
+  final _packNameController = TextEditingController();
+  final _packQtyController = TextEditingController();
   late final TextEditingController _costController;
   late final TextEditingController _sellingController;
-  String _unitType = 'pcs';
+  late String _unitType;
+  bool _hasPackage = false;
   bool _submitting = false;
   String? _errorText;
 
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.initialLine.rawName);
-    final baseCost = widget.initialLine.resolvedUnitCost;
+    final line = widget.initialLine;
+    _nameController = TextEditingController(text: line.rawName);
+    _unitType =
+        (line.unitType == 'kg' || line.unitType == 'l') ? line.unitType : 'pcs';
+
+    final packQty = line.packageQtyOverride ?? line.packageQty;
+    if (line.inputMode == ReceiptInputMode.package) {
+      _hasPackage = true;
+      _packNameController.text = line.packageName ?? '';
+      if (packQty > Decimal.one) {
+        _packQtyController.text = DecimalUtils.formatQty(packQty);
+      }
+    }
+
+    final baseCost = line.resolvedUnitCost;
     _costController = TextEditingController(
       text: baseCost > Decimal.zero
           ? DecimalUtils.toApiMoneyString(baseCost)
@@ -1166,18 +1185,49 @@ class _QuickCreateProductSheetState
   @override
   void dispose() {
     _nameController.dispose();
+    _barcodeController.dispose();
+    _packNameController.dispose();
+    _packQtyController.dispose();
     _costController.dispose();
     _sellingController.dispose();
     super.dispose();
+  }
+
+  void _onUnitChanged(String next) {
+    if (next == _unitType) return;
+    setState(() {
+      _unitType = next;
+      _errorText = null;
+      if (_hasPackage &&
+          (_packNameController.text.trim().isEmpty ||
+              UnitSpec.isPresetPackName(_packNameController.text))) {
+        _packNameController.clear();
+        _packQtyController.clear();
+      }
+    });
   }
 
   Future<void> _save() async {
     final name = _nameController.text.trim();
     final cost = DecimalUtils.tryParse(_costController.text) ?? Decimal.zero;
     final selling = DecimalUtils.tryParse(_sellingController.text);
+    final spec = UnitSpec.forType(_unitType);
+    final pack = ResolvedPackage.resolve(
+      spec: spec,
+      hasPackage: _hasPackage,
+      rawName: _packNameController.text,
+      rawQty: _packQtyController.text,
+    );
 
     if (name.isEmpty) {
       setState(() => _errorText = 'Mahsulot nomini kiriting');
+      return;
+    }
+    if (pack == null) {
+      setState(
+        () => _errorText =
+            'Qadoq ichidagi miqdor 1 dan katta bo\'lishi kerak (yoki qadoqni o\'chiring)',
+      );
       return;
     }
     if (selling == null || selling < Decimal.zero) {
@@ -1195,9 +1245,11 @@ class _QuickCreateProductSheetState
           .read(catalogApiProvider)
           .createProduct(
             ProductUpsertRequest(
+              barcode: _barcodeController.text,
               name: name,
               unitType: _unitType,
-              packageQty: Decimal.one,
+              packageName: pack.name,
+              packageQty: pack.qty,
               costPrice: cost,
               sellingPrice: selling,
               minStock: Decimal.zero,
@@ -1240,6 +1292,7 @@ class _QuickCreateProductSheetState
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final spec = UnitSpec.forType(_unitType);
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
       child: SingleChildScrollView(
@@ -1258,6 +1311,13 @@ class _QuickCreateProductSheetState
               controller: _nameController,
               decoration: const InputDecoration(labelText: 'Mahsulot nomi *'),
             ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _barcodeController,
+              decoration: const InputDecoration(
+                labelText: 'Shtrix-kod (ixtiyoriy)',
+              ),
+            ),
             const SizedBox(height: AppSpacing.md),
             SegmentedButton<String>(
               segments: const [
@@ -1266,8 +1326,23 @@ class _QuickCreateProductSheetState
                 ButtonSegment<String>(value: 'l', label: Text('Litr')),
               ],
               selected: <String>{_unitType},
-              onSelectionChanged: (sel) =>
-                  setState(() => _unitType = sel.first),
+              onSelectionChanged: (sel) => _onUnitChanged(sel.first),
+            ),
+            const SizedBox(height: 4),
+            PackageEditor(
+              unitType: _unitType,
+              hasPackage: _hasPackage,
+              onHasPackageChanged: (val) {
+                setState(() {
+                  _hasPackage = val;
+                  _errorText = null;
+                });
+              },
+              nameController: _packNameController,
+              qtyController: _packQtyController,
+              onChanged: () {
+                if (mounted) setState(() => _errorText = null);
+              },
             ),
             const SizedBox(height: AppSpacing.md),
             Row(
@@ -1275,14 +1350,14 @@ class _QuickCreateProductSheetState
                 Expanded(
                   child: MoneyField(
                     controller: _costController,
-                    labelText: 'Tannarx (so\'m)',
+                    labelText: '1 ${spec.shortLabel} tannarxi',
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: MoneyField(
                     controller: _sellingController,
-                    labelText: 'Sotuv narxi *',
+                    labelText: '1 ${spec.shortLabel} sotuv narxi *',
                   ),
                 ),
               ],

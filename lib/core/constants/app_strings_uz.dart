@@ -152,8 +152,7 @@ abstract final class AppStringsUz {
   static const String estimatedBudgetLabel = 'Taxminiy summa';
   static const String pickedTotalLabel = 'Olingan summa';
   static const String markPickedButton = 'Olindi';
-  static String convertToReceiptButton(int count) =>
-      'Omborga kirim ($count ta)';
+  static String convertToReceiptShort(int count) => 'Kirim ($count)';
   static const String receiptTitle = 'Kirim';
   static const String supplierNoteHint = 'Postavshik / bozor (ixtiyoriy)';
   static const String receiptSavedSuccess = 'Kirim saqlandi!';
