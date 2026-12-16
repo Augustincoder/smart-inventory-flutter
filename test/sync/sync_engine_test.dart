@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:decimal/decimal.dart';
+import 'package:drift/drift.dart' as drift show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -472,6 +473,127 @@ void main() {
         expect(outbox.first.eventId, 'evt-corrupt');
         expect(outbox.first.status, 'failed');
         expect(outbox.first.lastErrorCode, 'LOCAL_PAYLOAD_ERROR');
+      },
+    );
+
+    test(
+      'full sync removes locally cached deleted products and findByCode handles barcode/shortCode collisions',
+      () async {
+        final serverTime = DateTime.utc(2026, 12, 11, 20, 0);
+        await db.productDao.upsertProducts([
+          LocalProductsCompanion.insert(
+            id: 'prod-deleted',
+            name: 'OldDeleted',
+            unitType: 'pcs',
+            packageQty: Decimal.one,
+            sellingPrice: Decimal.parse('5000.00'),
+            minStock: Decimal.one,
+            serverStock: Decimal.ten,
+            updatedAt: serverTime,
+          ),
+          LocalProductsCompanion.insert(
+            id: 'prod-a',
+            name: 'Product A',
+            barcode: const drift.Value('1234'),
+            unitType: 'pcs',
+            packageQty: Decimal.one,
+            sellingPrice: Decimal.parse('5000.00'),
+            minStock: Decimal.one,
+            serverStock: Decimal.ten,
+            updatedAt: serverTime,
+          ),
+          LocalProductsCompanion.insert(
+            id: 'prod-b',
+            name: 'Product B',
+            shortCode: const drift.Value('1234'),
+            unitType: 'pcs',
+            packageQty: Decimal.one,
+            sellingPrice: Decimal.parse('6000.00'),
+            minStock: Decimal.one,
+            serverStock: Decimal.ten,
+            updatedAt: serverTime,
+          ),
+        ]);
+
+        // Must not throw StateError when barcode of A == shortCode of B.
+        final found = await db.productDao.findByCode('1234');
+        expect(found?.product.id, 'prod-a');
+
+        when(() => mockSyncApi.pull(since: any(named: 'since'))).thenAnswer(
+          (_) async => SyncPullResponseDto(
+            serverTime: serverTime,
+            categories: const [],
+            products: [
+              SyncProductDto(
+                id: 'prod-a',
+                name: 'Product A',
+                barcode: '1234',
+                unitType: 'pcs',
+                packageQty: Decimal.one,
+                sellingPrice: Decimal.parse('5000.00'),
+                minStock: Decimal.one,
+                currentStock: Decimal.ten,
+                isQuickPick: false,
+                version: 1,
+                updatedAt: serverTime,
+              ),
+            ],
+          ),
+        );
+
+        final container = await createAuthenticatedContainer();
+        addTearDown(container.dispose);
+
+        await container.read(syncEngineProvider.notifier).forceFullSync();
+
+        final active = await db.productDao.watchActiveProducts().first;
+        expect(active.map((p) => p.product.id), ['prod-a']);
+      },
+    );
+
+    test(
+      'aborts in-flight pull write when user logs out before pull completes',
+      () async {
+        final serverTime = DateTime.utc(2026, 12, 11, 21, 0);
+        final pullCompleter = Completer<SyncPullResponseDto>();
+        when(
+          () => mockSyncApi.pull(since: any(named: 'since')),
+        ).thenAnswer((_) => pullCompleter.future);
+
+        final container = await createAuthenticatedContainer();
+        addTearDown(container.dispose);
+
+        final syncFuture =
+            container.read(syncEngineProvider.notifier).syncNow();
+        await Future<void>.delayed(Duration.zero);
+
+        await container.read(authControllerProvider.notifier).logout();
+
+        pullCompleter.complete(
+          SyncPullResponseDto(
+            serverTime: serverTime,
+            categories: const [],
+            products: [
+              SyncProductDto(
+                id: 'owner-secret-prod',
+                name: 'Secret',
+                unitType: 'pcs',
+                packageQty: Decimal.one,
+                sellingPrice: Decimal.parse('10000.00'),
+                costPrice: Decimal.parse('7000.00'),
+                minStock: Decimal.one,
+                currentStock: Decimal.ten,
+                isQuickPick: false,
+                version: 1,
+                updatedAt: serverTime,
+              ),
+            ],
+          ),
+        );
+        await syncFuture;
+
+        final products = await db.productDao.watchActiveProducts().first;
+        expect(products, isEmpty);
       },
     );
   });

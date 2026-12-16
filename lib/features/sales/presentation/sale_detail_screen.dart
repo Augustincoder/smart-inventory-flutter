@@ -107,6 +107,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
   Future<void> _openReturnSheet({
     required List<_ReturnTargetItem> items,
     required bool isRemoteOnly,
+    required Decimal saleTotalAmount,
   }) async {
     final returnable = items
         .where((i) => i.remaining > Decimal.zero)
@@ -120,6 +121,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
         saleId: widget.saleId,
         items: returnable,
         isRemoteOnly: isRemoteOnly,
+        saleTotalAmount: saleTotalAmount,
       ),
     );
 
@@ -213,6 +215,43 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
 
           return _buildDetailBody(
             totalAmount: remote.totalAmount,
+            discountAmount: remote.discountAmount,
+            totalCost: remote.totalCost,
+            paymentType: remote.paymentType,
+            soldAt: remote.soldAt,
+            note: remote.note,
+            cashierName: remote.cashierName,
+            deviceId: remote.deviceId,
+            syncStatus: 'synced',
+            items: remoteItems,
+            isRemoteOnly: true,
+            showProfit: showProfit,
+          );
+        }
+
+        // For synced local sales, prefer authoritative remote items when loaded
+        // so server sale_item_id and cross-device returns stay accurate.
+        final remote = _remoteSale;
+        if (localSale.syncStatus == 'synced' && remote != null) {
+          final remoteItems = remote.items
+              .map(
+                (i) => _ReturnTargetItem(
+                  saleItemId: i.id,
+                  productId: i.productId,
+                  name: i.productName ?? 'Tovar',
+                  unitType: i.unitType ?? 'pcs',
+                  quantity: i.quantity,
+                  returnedQuantity: i.returnedQuantity,
+                  unitPrice: i.unitPrice,
+                  lineTotal: i.lineTotal,
+                  unitCostSnapshot: i.unitCostSnapshot,
+                ),
+              )
+              .toList(growable: false);
+
+          return _buildDetailBody(
+            totalAmount: remote.totalAmount,
+            discountAmount: remote.discountAmount,
             totalCost: remote.totalCost,
             paymentType: remote.paymentType,
             soldAt: remote.soldAt,
@@ -272,6 +311,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
 
   Widget _buildDetailBody({
     required Decimal totalAmount,
+    Decimal? discountAmount,
     Decimal? totalCost,
     required String paymentType,
     required DateTime soldAt,
@@ -283,9 +323,11 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     required bool isRemoteOnly,
     required bool showProfit,
   }) {
-    final hasReturnable = items.any((i) => i.remaining > Decimal.zero);
+    final hasReturnable =
+        syncStatus != 'failed' && items.any((i) => i.remaining > Decimal.zero);
     final hasAnyReturn = items.any((i) => i.returnedQuantity > Decimal.zero);
-    final isFullyReturned = !hasReturnable && items.isNotEmpty;
+    final isFullyReturned =
+        !items.any((i) => i.remaining > Decimal.zero) && items.isNotEmpty;
     final shortId = widget.saleId.length >= 6
         ? '#${widget.saleId.substring(0, 6).toUpperCase()}'
         : '#${widget.saleId}';
@@ -422,7 +464,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                           ],
                         ),
                       ],
-                      if (showProfit && profit != null) ...[
+                      if (showProfit && profit != null && !isFullyReturned) ...[
                         const SizedBox(height: 10),
                         Wrap(
                           spacing: 8,
@@ -619,6 +661,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                               _openReturnSheet(
                                 items: items,
                                 isRemoteOnly: isRemoteOnly,
+                                saleTotalAmount: totalAmount,
                               ),
                             )
                           : null,
@@ -644,11 +687,13 @@ class _ReturnSheet extends ConsumerStatefulWidget {
     required this.saleId,
     required this.items,
     required this.isRemoteOnly,
+    required this.saleTotalAmount,
   });
 
   final String saleId;
   final List<_ReturnTargetItem> items;
   final bool isRemoteOnly;
+  final Decimal saleTotalAmount;
 
   @override
   ConsumerState<_ReturnSheet> createState() => _ReturnSheetState();
@@ -798,7 +843,12 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
       if (parsed == null || parsed <= Decimal.zero) continue;
       total += DecimalUtils.roundMoney(parsed * item.unitPrice);
     }
-    return DecimalUtils.roundMoney(total);
+    final rounded = DecimalUtils.roundMoney(total);
+    if (widget.saleTotalAmount > Decimal.zero &&
+        rounded > widget.saleTotalAmount) {
+      return widget.saleTotalAmount;
+    }
+    return rounded;
   }
 
   @override
@@ -895,6 +945,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
               }),
               TextField(
                 controller: _noteController,
+                maxLength: 255,
                 decoration: const InputDecoration(
                   labelText: AppStringsUz.returnNoteHint,
                 ),

@@ -119,26 +119,30 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
     final trimmed = code.trim();
     if (trimmed.isEmpty) return null;
 
-    final product =
-        await (select(localProducts)..where(
-              (t) =>
-                  t.deletedAt.isNull() &
-                  (t.barcode.equals(trimmed) | t.shortCode.equals(trimmed)),
-            ))
+    var product =
+        await (select(localProducts)
+              ..where((t) => t.deletedAt.isNull() & t.barcode.equals(trimmed))
+              ..limit(1))
             .getSingleOrNull();
-    if (product == null) return null;
+    product ??=
+        await (select(localProducts)
+              ..where((t) => t.deletedAt.isNull() & t.shortCode.equals(trimmed))
+              ..limit(1))
+            .getSingleOrNull();
+    final matchedProduct = product;
+    if (matchedProduct == null) return null;
 
     final deltas =
         await (select(pendingStockDeltas)
-              ..where((t) => t.productId.equals(product.id)))
+              ..where((t) => t.productId.equals(matchedProduct.id)))
             .get();
     var deltaSum = Decimal.zero;
     for (final d in deltas) {
       deltaSum += d.delta;
     }
     return ProductWithEffectiveStock(
-      product: product,
-      effectiveStock: product.serverStock + deltaSum,
+      product: matchedProduct,
+      effectiveStock: matchedProduct.serverStock + deltaSum,
     );
   }
 

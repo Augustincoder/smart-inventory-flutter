@@ -2,6 +2,7 @@ import 'package:decimal/decimal.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_inventory_app/core/config/app_config.dart';
@@ -12,6 +13,7 @@ import 'package:smart_inventory_app/data/remote/sales_api.dart';
 import 'package:smart_inventory_app/features/auth/domain/user_model.dart';
 import 'package:smart_inventory_app/features/auth/presentation/auth_controller.dart';
 import 'package:smart_inventory_app/features/sales/presentation/sale_detail_screen.dart';
+import 'package:smart_inventory_app/features/sales/presentation/sales_controller.dart';
 import 'package:smart_inventory_app/features/sales/presentation/sales_history_screen.dart';
 import 'package:smart_inventory_app/features/sales/presentation/write_off_screen.dart';
 
@@ -46,6 +48,8 @@ class _FakeSalesApi implements SalesApi {
 
   final List<RemoteSaleDto> rows;
   String? lastPaymentType;
+  DateTime? lastDateFrom;
+  DateTime? lastDateTo;
 
   @override
   Future<List<RemoteSaleDto>> listSales({
@@ -56,6 +60,8 @@ class _FakeSalesApi implements SalesApi {
     int limit = 50,
     int offset = 0,
   }) async {
+    lastDateFrom = dateFrom;
+    lastDateTo = dateTo;
     lastPaymentType = paymentType;
     if (paymentType == null) return rows;
     return rows.where((r) => r.paymentType == paymentType).toList();
@@ -387,6 +393,116 @@ void main() {
       container.dispose();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
+    },
+  );
+
+  testWidgets(
+    'returning from SaleDetailScreen preserves selected past period and custom range',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final api = _FakeSalesApi([
+        _sale(
+          id: 'aaaa112222',
+          payment: 'cash',
+          amount: '125000',
+          cost: '80000',
+        ),
+      ]);
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          appDatabaseProvider.overrideWithValue(db),
+          salesApiProvider.overrideWithValue(api),
+          authControllerProvider.overrideWith(_FakeOwnerAuth.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final router = GoRouter(
+        initialLocation: '/sales',
+        routes: [
+          GoRoute(
+            path: '/sales',
+            builder: (context, state) => Scaffold(
+              body: SalesHistoryScreen(
+                initialPayment: state.uri.queryParameters['payment'],
+                initialPeriod: state.uri.queryParameters['period'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/sales/:saleId',
+            builder: (context, state) => Scaffold(
+              body: SaleDetailScreen(
+                saleId: state.pathParameters['saleId']!,
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: AppTheme.light(),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Kecha (yesterday)
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Kecha'));
+      await tester.pumpAndSettle();
+
+      final now = DateTime.now();
+      final yesterday = DateTime(now.year, now.month, now.day)
+          .subtract(const Duration(days: 1));
+      expect(api.lastDateFrom, yesterday);
+      expect(api.lastDateTo, yesterday);
+      expect(find.textContaining('Kecha • 1 ta chek'), findsOneWidget);
+
+      // Open receipt detail -> disposes SalesHistoryScreen
+      await tester.tap(find.textContaining('#AAAA11'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chek #AAAA11'), findsOneWidget);
+
+      // Tap back -> returns to SalesHistoryScreen and keeps Kecha
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+
+      expect(api.lastDateFrom, yesterday);
+      expect(api.lastDateTo, yesterday);
+      expect(find.textContaining('Kecha • 1 ta chek'), findsOneWidget);
+
+      // Also verify custom date range survives detail round-trip
+      final customStart = DateTime(now.year, now.month, now.day)
+          .subtract(const Duration(days: 5));
+      final customEnd = DateTime(now.year, now.month, now.day)
+          .subtract(const Duration(days: 3));
+      container.read(salesHistoryFilterProvider.notifier).setPeriod(
+            SalesPeriod.custom,
+            customFrom: customStart,
+            customTo: customEnd,
+          );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('#AAAA11'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+
+      expect(api.lastDateFrom, customStart);
+      expect(api.lastDateTo, customEnd);
+      expect(container.read(salesHistoryFilterProvider).period, SalesPeriod.custom);
+      expect(tester.takeException(), isNull);
     },
   );
 }

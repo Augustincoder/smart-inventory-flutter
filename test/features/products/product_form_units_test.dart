@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:decimal/decimal.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -107,6 +109,11 @@ void main() {
     testWidgets(
       'switching units updates UI dynamically, package preset + initial stock records ledger receipt',
       (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 3.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
         final now = DateTime.now().toUtc();
         final mockCatalogApi = _MockCatalogApi();
         final mockSyncApi = _MockSyncApi();
@@ -238,12 +245,12 @@ void main() {
         // Toggle initial stock to blok mode and enter 1 -> +6 dona preview
         final blokSegment = find.text('blok (6 dona)');
         await tester.scrollUntilVisible(
-          blokSegment,
-          250,
+          find.widgetWithText(FilledButton, 'Saqlash'),
+          200,
           scrollable: find.byType(Scrollable).first,
         );
         await tester.ensureVisible(blokSegment);
-        await tester.pumpAndSettle();
+        await tester.pump();
         await tester.tap(blokSegment);
         await tester.pump();
 
@@ -293,6 +300,179 @@ void main() {
         expect(deltas, hasLength(1));
         expect(deltas!.first.productId, 'new-prod-1');
         expect(deltas.first.delta, Decimal.fromInt(6));
+      },
+    );
+
+    testWidgets(
+      'optional expiry date (srok) validates initial stock, can be cleared, and attaches expiry_date to receipt outbox',
+      (tester) async {
+        final now = DateTime.now().toUtc();
+        final mockCatalogApi = _MockCatalogApi();
+        final mockSyncApi = _MockSyncApi();
+
+        when(() => mockCatalogApi.createProduct(any())).thenAnswer(
+          (_) async => <String, dynamic>{'id': 'new-prod-srok', 'name': 'Sut 1L'},
+        );
+
+        final session = TokenResponseModel(
+          accessToken: 'tok',
+          refreshToken: 'ref',
+          tokenType: 'bearer',
+          expiresIn: 1800,
+          user: UserModel(
+            id: 'owner-1',
+            username: 'owner',
+            fullName: 'Ega',
+            role: UserRole.owner,
+            isActive: true,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            tokenStorageProvider.overrideWithValue(_FakeTokenStorage(session)),
+            appDatabaseProvider.overrideWithValue(db),
+            catalogApiProvider.overrideWithValue(mockCatalogApi),
+            syncApiProvider.overrideWithValue(mockSyncApi),
+            connectivityWatcherProvider.overrideWithValue(
+              _FakeOfflineConnectivity(),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.read(authControllerProvider);
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+
+        final router = GoRouter(
+          initialLocation: '/owner/products/new',
+          routes: [
+            GoRoute(
+              path: '/owner/products/new',
+              builder: (_, _) => const Scaffold(body: ProductFormScreen()),
+            ),
+            GoRoute(
+              path: '/owner/inventory',
+              builder: (_, _) => const Scaffold(body: Text('CatalogPage')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              theme: AppTheme.light(),
+              routerConfig: router,
+            ),
+          ),
+        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump();
+
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Mahsulot nomi *'),
+          'Sut 1L',
+        );
+        final sellingFinder = find.widgetWithText(
+          TextFormField,
+          "1 dona sotuv narxi (so'm) *",
+        );
+        await tester.scrollUntilVisible(
+          sellingFinder,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.enterText(sellingFinder, '12000');
+
+        // Scroll to optional expiry date button and pick a date without initial stock
+        final expiryBtn = find.text('Yaroqlilik muddati — srok (ixtiyoriy)');
+        await tester.scrollUntilVisible(
+          expiryBtn,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(expiryBtn);
+        await tester.pumpAndSettle();
+
+        // Confirm default date (now + 30 days) in DatePicker
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+
+        final expectedDate = DateTime.now().add(const Duration(days: 30));
+        final expectedStr =
+            '${expectedDate.year.toString().padLeft(4, '0')}-'
+            '${expectedDate.month.toString().padLeft(2, '0')}-'
+            '${expectedDate.day.toString().padLeft(2, '0')}';
+        expect(find.text('Srok: $expectedStr'), findsOneWidget);
+        expect(
+          find.textContaining("Srok saqlanishi uchun boshlang'ich qoldiqni ham kiriting"),
+          findsOneWidget,
+        );
+
+        // Saving without initial stock should fail validation without calling API
+        final saveBtn = find.widgetWithText(FilledButton, 'Saqlash');
+        await tester.scrollUntilVisible(
+          saveBtn,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(saveBtn);
+        await tester.pump();
+        expect(
+          find.text("Srok ko'rsatilganda boshlang'ich qoldiq 0 dan katta bo'lishi kerak"),
+          findsOneWidget,
+        );
+        verifyNever(() => mockCatalogApi.createProduct(any()));
+
+        // Clear expiry date -> clears cleanly, then re-pick and add initial stock
+        await tester.scrollUntilVisible(
+          find.byTooltip('Srokni tozalash'),
+          -150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.byTooltip('Srokni tozalash'));
+        await tester.pump();
+        expect(find.text('Yaroqlilik muddati — srok (ixtiyoriy)'), findsOneWidget);
+
+        await tester.tap(find.text('Yaroqlilik muddati — srok (ixtiyoriy)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+
+        final fiveChip = find.widgetWithText(ActionChip, '5 dona');
+        await tester.scrollUntilVisible(
+          fiveChip,
+          -150,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(fiveChip);
+        await tester.pump();
+
+        expect(
+          find.textContaining("Omborga darhol qo'shiladi: +5 dona • Srok: $expectedStr"),
+          findsOneWidget,
+        );
+
+        await tester.scrollUntilVisible(
+          saveBtn,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(saveBtn);
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump();
+
+        verify(() => mockCatalogApi.createProduct(any())).called(1);
+        final outbox = await tester.runAsync(() => db.syncDao.getPendingBatch());
+        expect(outbox, hasLength(1));
+        final payload = jsonDecode(outbox!.first.payloadJson) as Map<String, dynamic>;
+        final items = payload['items'] as List<dynamic>;
+        expect((items.first as Map<String, dynamic>)['expiry_date'], expectedStr);
       },
     );
   });

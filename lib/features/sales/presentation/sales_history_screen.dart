@@ -18,17 +18,6 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../pos/domain/pos_models.dart';
 import 'sales_controller.dart';
 
-enum _SalesPeriod {
-  today('Bugun'),
-  yesterday('Kecha'),
-  days7('7 kun'),
-  days30('30 kun'),
-  custom('Ixtiyoriy');
-
-  const _SalesPeriod(this.label);
-  final String label;
-}
-
 enum _SalesOverflowAction { debts, writeOff }
 
 class _PaymentFilterSelection {
@@ -57,10 +46,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   final _searchController = TextEditingController();
   Timer? _searchDebounce;
 
-  _SalesPeriod _period = _SalesPeriod.today;
-  DateTimeRange? _customRange;
-  String? _paymentFilter;
-  String _searchQuery = '';
+  int _requestSeq = 0;
 
   bool _loadingRemote = true;
   bool _loadingMore = false;
@@ -69,39 +55,42 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   String? _errorText;
   List<SaleRecordSummary> _remoteSales = <SaleRecordSummary>[];
 
-  _SalesPeriod _parsePeriod(String? raw) {
-    for (final p in _SalesPeriod.values) {
-      if (p.name == raw) return p;
-    }
-    return _SalesPeriod.today;
-  }
-
   @override
   void initState() {
     super.initState();
-    _paymentFilter =
-        widget.initialPayment != null && widget.initialPayment!.isNotEmpty
-        ? widget.initialPayment
-        : null;
-    _period = _parsePeriod(widget.initialPeriod);
+    _searchController.text = ref.read(salesHistoryFilterProvider).searchQuery;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_loadRemote(reset: true));
+      if (!mounted) return;
+      if (widget.initialPeriod != null || widget.initialPayment != null) {
+        ref
+            .read(salesHistoryFilterProvider.notifier)
+            .applyInitialRouteFilters(
+              initialPeriod: widget.initialPeriod,
+              initialPayment: widget.initialPayment,
+            );
+        _searchController.clear();
+      }
+      unawaited(_loadRemote(reset: true));
     });
   }
 
   @override
   void didUpdateWidget(covariant SalesHistoryScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.initialPayment != widget.initialPayment ||
-        oldWidget.initialPeriod != widget.initialPeriod) {
-      setState(() {
-        _paymentFilter =
-            widget.initialPayment != null && widget.initialPayment!.isNotEmpty
-            ? widget.initialPayment
-            : null;
-        _period = _parsePeriod(widget.initialPeriod);
+    if ((oldWidget.initialPayment != widget.initialPayment ||
+            oldWidget.initialPeriod != widget.initialPeriod) &&
+        (widget.initialPayment != null || widget.initialPeriod != null)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref
+            .read(salesHistoryFilterProvider.notifier)
+            .applyInitialRouteFilters(
+              initialPeriod: widget.initialPeriod,
+              initialPayment: widget.initialPayment,
+            );
+        _searchController.clear();
+        unawaited(_loadRemote(reset: true));
       });
-      unawaited(_loadRemote(reset: true));
     }
   }
 
@@ -112,20 +101,20 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     super.dispose();
   }
 
-  (DateTime, DateTime) _resolveRange() {
+  (DateTime, DateTime) _resolveRange(SalesHistoryFilterState filter) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    return switch (_period) {
-      _SalesPeriod.today => (today, today),
-      _SalesPeriod.yesterday => (
+    return switch (filter.period) {
+      SalesPeriod.today => (today, today),
+      SalesPeriod.yesterday => (
         today.subtract(const Duration(days: 1)),
         today.subtract(const Duration(days: 1)),
       ),
-      _SalesPeriod.days7 => (today.subtract(const Duration(days: 6)), today),
-      _SalesPeriod.days30 => (today.subtract(const Duration(days: 29)), today),
-      _SalesPeriod.custom => (
-        _customRange?.start ?? today,
-        _customRange?.end ?? today,
+      SalesPeriod.days7 => (today.subtract(const Duration(days: 6)), today),
+      SalesPeriod.days30 => (today.subtract(const Duration(days: 29)), today),
+      SalesPeriod.custom => (
+        filter.customFrom ?? today,
+        filter.customTo ?? today,
       ),
     };
   }
@@ -140,7 +129,9 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
       setState(() => _loadingMore = true);
     }
 
-    final (from, to) = _resolveRange();
+    final seq = ++_requestSeq;
+    final filter = ref.read(salesHistoryFilterProvider);
+    final (from, to) = _resolveRange(filter);
     final offset = reset ? 0 : _remoteSales.length;
 
     try {
@@ -149,12 +140,12 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
           .listSales(
             dateFrom: from,
             dateTo: to,
-            paymentType: _paymentFilter,
-            search: _searchQuery,
+            paymentType: filter.paymentFilter,
+            search: filter.searchQuery,
             limit: _pageSize,
             offset: offset,
           );
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
       final mapped = rows
           .map(SaleRecordSummary.fromRemote)
           .toList(growable: false);
@@ -167,7 +158,14 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
         _errorText = null;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
+      if (!reset) {
+        setState(() => _loadingMore = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+        return;
+      }
       setState(() {
         _isOfflineFallback = true;
         _errorText = e.message;
@@ -175,7 +173,14 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
         _loadingMore = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || seq != _requestSeq) return;
+      if (!reset) {
+        setState(() => _loadingMore = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(AppStringsUz.networkError)),
+        );
+        return;
+      }
       setState(() {
         _isOfflineFallback = true;
         _errorText = AppStringsUz.networkError;
@@ -185,24 +190,34 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     }
   }
 
-  Future<void> _selectPeriod(_SalesPeriod period) async {
-    if (period == _SalesPeriod.custom) {
+  Future<void> _selectPeriod(SalesPeriod period) async {
+    final filter = ref.read(salesHistoryFilterProvider);
+    DateTime? customFrom;
+    DateTime? customTo;
+    if (period == SalesPeriod.custom) {
       final now = DateTime.now();
+      final initialRange =
+          filter.customFrom != null && filter.customTo != null
+          ? DateTimeRange(start: filter.customFrom!, end: filter.customTo!)
+          : null;
       final picked = await showDateRangePicker(
         context: context,
         firstDate: DateTime(now.year - 2),
         lastDate: now,
-        initialDateRange: _customRange,
+        initialDateRange: initialRange,
       );
       if (picked == null || !mounted) return;
-      _customRange = picked;
+      customFrom = picked.start;
+      customTo = picked.end;
     }
-    setState(() => _period = period);
+    ref
+        .read(salesHistoryFilterProvider.notifier)
+        .setPeriod(period, customFrom: customFrom, customTo: customTo);
     await _loadRemote(reset: true);
   }
 
   void _onSearchChanged(String val) {
-    setState(() => _searchQuery = val);
+    ref.read(salesHistoryFilterProvider.notifier).setSearchQuery(val);
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 350), () {
       if (mounted) unawaited(_loadRemote(reset: true));
@@ -210,6 +225,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   }
 
   Future<void> _openPaymentFilter() async {
+    final currentPayment = ref.read(salesHistoryFilterProvider).paymentFilter;
     final picked = await showModalBottomSheet<_PaymentFilterSelection>(
       context: context,
       builder: (sheetCtx) {
@@ -246,11 +262,11 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                       .map(
                         (p) => ChoiceChip(
                           label: Text(p.labelUz),
-                          selected: _paymentFilter == p.value,
+                          selected: currentPayment == p.value,
                           showCheckmark: false,
                           selectedColor: AppColors.brandSlate,
                           labelStyle: TextStyle(
-                            color: _paymentFilter == p.value
+                            color: currentPayment == p.value
                                 ? Colors.white
                                 : AppColors.inkSecondary,
                             fontWeight: FontWeight.w600,
@@ -270,20 +286,25 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     );
 
     if (picked == null || !mounted) return;
-    if (picked.value == _paymentFilter) return;
-    setState(() => _paymentFilter = picked.value);
+    if (picked.value == currentPayment) return;
+    ref
+        .read(salesHistoryFilterProvider.notifier)
+        .setPaymentFilter(picked.value);
     await _loadRemote(reset: true);
   }
 
   Future<void> _clearPaymentFilter() async {
-    setState(() => _paymentFilter = null);
+    ref.read(salesHistoryFilterProvider.notifier).setPaymentFilter(null);
     await _loadRemote(reset: true);
   }
 
-  Widget _periodChip(_SalesPeriod p) {
-    final selected = _period == p;
-    final label = p == _SalesPeriod.custom && _customRange != null
-        ? '${DateFormat('dd.MM').format(_customRange!.start)} – ${DateFormat('dd.MM').format(_customRange!.end)}'
+  Widget _periodChip(SalesPeriod p, SalesHistoryFilterState filter) {
+    final selected = filter.period == p;
+    final label =
+        p == SalesPeriod.custom &&
+            filter.customFrom != null &&
+            filter.customTo != null
+        ? '${DateFormat('dd.MM').format(filter.customFrom!)} – ${DateFormat('dd.MM').format(filter.customTo!)}'
         : p.label;
     return ChoiceChip(
       label: Text(label),
@@ -337,14 +358,18 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     };
   }
 
-  List<SaleRecordSummary> _mergeSales(List<LocalSale> localSales) {
-    final (from, to) = _resolveRange();
+  List<SaleRecordSummary> _mergeSales(
+    List<LocalSale> localSales,
+    SalesHistoryFilterState filter,
+  ) {
+    final (from, to) = _resolveRange(filter);
     final startLocal = DateTime(from.year, from.month, from.day);
     final endLocal = DateTime(to.year, to.month, to.day, 23, 59, 59, 999);
-    final q = _searchQuery.trim().toLowerCase();
+    final q = filter.searchQuery.trim().toLowerCase();
 
     bool matchesLocalFilter(LocalSale s) {
-      if (_paymentFilter != null && s.paymentType != _paymentFilter) {
+      if (filter.paymentFilter != null &&
+          s.paymentType != filter.paymentFilter) {
         return false;
       }
       final localTime = s.soldAt.toLocal();
@@ -383,6 +408,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final localSalesAsync = ref.watch(recentSalesProvider);
+    final filter = ref.watch(salesHistoryFilterProvider);
     final isOwner =
         ref.watch(authControllerProvider).user?.role == UserRole.owner;
 
@@ -404,7 +430,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                         isDense: true,
                         hintText: 'Mijoz, izoh yoki chek raqami...',
                         prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                        suffixIcon: _searchQuery.isEmpty
+                        suffixIcon: filter.searchQuery.isEmpty
                             ? null
                             : IconButton(
                                 onPressed: () {
@@ -418,12 +444,12 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                   ),
                   const SizedBox(width: 8),
                   Badge(
-                    isLabelVisible: _paymentFilter != null,
+                    isLabelVisible: filter.paymentFilter != null,
                     backgroundColor: AppColors.emerald,
                     smallSize: 9,
                     child: IconButton.outlined(
                       tooltip: 'To\'lov turi bo\'yicha filtr',
-                      style: _paymentFilter != null
+                      style: filter.paymentFilter != null
                           ? IconButton.styleFrom(
                               backgroundColor: AppColors.emeraldBg,
                               foregroundColor: AppColors.emeraldInk,
@@ -481,9 +507,9 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                   children: [
                     // Active payment filter leads the row so it is always
                     // visible and removable at a glance.
-                    if (_paymentFilter != null) ...[
+                    if (filter.paymentFilter != null) ...[
                       InputChip(
-                        label: Text(_paymentLabel(_paymentFilter!)),
+                        label: Text(_paymentLabel(filter.paymentFilter!)),
                         onDeleted: () => unawaited(_clearPaymentFilter()),
                         backgroundColor: AppColors.emeraldBg,
                         side: const BorderSide(color: AppColors.emeraldBorder),
@@ -497,10 +523,10 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                       ),
                       const SizedBox(width: 8),
                     ],
-                    for (final p in _SalesPeriod.values) ...[
-                      if (p != _SalesPeriod.values.first)
+                    for (final p in SalesPeriod.values) ...[
+                      if (p != SalesPeriod.values.first)
                         const SizedBox(width: 8),
-                      _periodChip(p),
+                      _periodChip(p, filter),
                     ],
                   ],
                 ),
@@ -527,14 +553,15 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                 );
               }
 
-              final merged = _mergeSales(localSales);
+              final merged = _mergeSales(localSales, filter);
               var periodTotal = Decimal.zero;
               var periodCost = Decimal.zero;
               final byPayment = <String, Decimal>{};
               // Profit is only shown when every receipt in the period has a
               // known cost snapshot; otherwise it would silently overstate.
-              var allCostsKnown = merged.isNotEmpty;
+              var allCostsKnown = merged.any((s) => !s.isReturned);
               for (final s in merged) {
+                if (s.isReturned) continue;
                 periodTotal += s.totalAmount;
                 byPayment[s.paymentType] =
                     (byPayment[s.paymentType] ?? Decimal.zero) + s.totalAmount;
@@ -551,11 +578,13 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
               );
               final showProfit = isOwner && allCostsKnown;
               final periodLabel =
-                  _period == _SalesPeriod.custom && _customRange != null
-                  ? '${DateFormat('dd.MM').format(_customRange!.start)} – ${DateFormat('dd.MM').format(_customRange!.end)}'
-                  : _period.label;
+                  filter.period == SalesPeriod.custom &&
+                      filter.customFrom != null &&
+                      filter.customTo != null
+                  ? '${DateFormat('dd.MM').format(filter.customFrom!)} – ${DateFormat('dd.MM').format(filter.customTo!)}'
+                  : filter.period.label;
               final paymentBreakdown =
-                  _paymentFilter == null && byPayment.length >= 2
+                  filter.paymentFilter == null && byPayment.length >= 2
                   ? byPayment.entries
                         .map(
                           (e) =>
@@ -693,21 +722,22 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                           icon: Icons.receipt_long_outlined,
                           title: AppStringsUz.salesHistoryEmpty,
                           subtitle:
-                              _paymentFilter != null || _searchQuery.isNotEmpty
+                              filter.paymentFilter != null ||
+                                  filter.searchQuery.isNotEmpty
                               ? 'Tanlangan filtr bo\'yicha chek topilmadi'
                               : 'Yakunlangan sotuvlar shu yerda ko\'rinadi',
                           actionLabel:
-                              _paymentFilter != null || _searchQuery.isNotEmpty
+                              filter.paymentFilter != null ||
+                                  filter.searchQuery.isNotEmpty
                               ? 'Filtrlarni tozalash'
                               : 'Sotuvga o\'tish',
                           onAction: () {
-                            if (_paymentFilter != null ||
-                                _searchQuery.isNotEmpty) {
+                            if (filter.paymentFilter != null ||
+                                filter.searchQuery.isNotEmpty) {
                               _searchController.clear();
-                              setState(() {
-                                _paymentFilter = null;
-                                _searchQuery = '';
-                              });
+                              ref
+                                  .read(salesHistoryFilterProvider.notifier)
+                                  .clearFilters();
                               unawaited(_loadRemote(reset: true));
                             } else {
                               context.go('/pos');
@@ -719,7 +749,9 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                       ...entries.map((group) {
                         var dayTotal = Decimal.zero;
                         for (final sale in group.value) {
-                          dayTotal += sale.totalAmount;
+                          if (!sale.isReturned) {
+                            dayTotal += sale.totalAmount;
+                          }
                         }
                         dayTotal = DecimalUtils.roundMoney(dayTotal);
                         return Column(

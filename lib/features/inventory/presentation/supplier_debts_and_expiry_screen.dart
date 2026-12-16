@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/money_input_formatter.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
 import '../../../data/remote/finance_api.dart';
@@ -90,6 +93,7 @@ class _ExpiringBatchesTab extends ConsumerStatefulWidget {
 
 class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
   int _days = 14;
+  int _loadSeq = 0;
   bool _loading = true;
   String? _error;
   List<ExpiringBatchDto> _items = const [];
@@ -101,6 +105,8 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -109,15 +115,15 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
       final list = await ref
           .read(financeApiProvider)
           .getExpiringBatches(days: _days);
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _items = list;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
-        _error = e.toString();
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
         _loading = false;
       });
     }
@@ -317,6 +323,7 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -331,97 +338,19 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
         _loading = false;
       });
     }
   }
 
   Future<void> _showPayDialog(SupplierDebtReceiptDto receipt) async {
-    final ctrl = TextEditingController(
-      text: DecimalUtils.toApiMoneyString(receipt.remainingDebt),
-    );
     final paid = await showDialog<bool>(
       context: context,
-      builder: (ctx) {
-        bool saving = false;
-        String? localErr;
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              title: Text(
-                receipt.supplierNote?.isNotEmpty == true
-                    ? receipt.supplierNote!
-                    : 'Postavshik to\'lovi',
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Qolgan qarz: ${DecimalUtils.formatUzs(receipt.remainingDebt)}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 10),
-                  MoneyField(
-                    controller: ctrl,
-                    labelText: 'To\'lov summasi',
-                    suffixText: "so'm",
-                  ),
-                  if (localErr != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      localErr!,
-                      style: const TextStyle(color: AppColors.crimson),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
-                  child: const Text('Bekor qilish'),
-                ),
-                FilledButton(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          final amount = DecimalUtils.tryParse(ctrl.text);
-                          if (amount == null || amount <= Decimal.zero) {
-                            setDialogState(
-                              () => localErr = 'To\'g\'ri summa kiriting',
-                            );
-                            return;
-                          }
-                          setDialogState(() {
-                            saving = true;
-                            localErr = null;
-                          });
-                          try {
-                            await ref
-                                .read(financeApiProvider)
-                                .paySupplierReceipt(
-                                  receiptId: receipt.receiptId,
-                                  amount: amount,
-                                );
-                            if (ctx.mounted) Navigator.of(ctx).pop(true);
-                          } catch (e) {
-                            setDialogState(() {
-                              saving = false;
-                              localErr = e.toString();
-                            });
-                          }
-                        },
-                  child: Text(saving ? 'Saqlanmoqda...' : 'To\'lash'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      barrierDismissible: false,
+      builder: (_) => _PaySupplierDebtDialog(receipt: receipt),
     );
-    ctrl.dispose();
-
+    if (!mounted) return;
     if (paid == true) {
       await _load();
     }
@@ -467,7 +396,10 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
-              ? Center(child: Text('Xatolik: $_error'))
+              ? Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: AppErrorState(message: _error!, onRetry: _load),
+                )
               : items.isEmpty
               ? const Center(
                   child: Text(
@@ -535,6 +467,118 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _PaySupplierDebtDialog extends ConsumerStatefulWidget {
+  const _PaySupplierDebtDialog({required this.receipt});
+
+  final SupplierDebtReceiptDto receipt;
+
+  @override
+  ConsumerState<_PaySupplierDebtDialog> createState() =>
+      _PaySupplierDebtDialogState();
+}
+
+class _PaySupplierDebtDialogState
+    extends ConsumerState<_PaySupplierDebtDialog> {
+  late final TextEditingController _ctrl;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(
+      text: MoneyInputFormatter.format(
+        DecimalUtils.toInputMoneyString(widget.receipt.remainingDebt),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    final amount = DecimalUtils.tryParse(_ctrl.text);
+    if (amount == null || amount <= Decimal.zero) {
+      setState(() => _error = 'To\'g\'ri summa kiriting');
+      return;
+    }
+    if (amount > widget.receipt.remainingDebt) {
+      setState(
+        () => _error =
+            'To\'lov qolgan qarzdan (${DecimalUtils.formatUzs(widget.receipt.remainingDebt)}) oshmasligi kerak',
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(financeApiProvider)
+          .paySupplierReceipt(
+            receiptId: widget.receipt.receiptId,
+            amount: amount,
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: Text(
+          widget.receipt.supplierNote?.isNotEmpty == true
+              ? widget.receipt.supplierNote!
+              : 'Postavshik to\'lovi',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Qolgan qarz: ${DecimalUtils.formatUzs(widget.receipt.remainingDebt)}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            MoneyField(
+              controller: _ctrl,
+              labelText: 'To\'lov summasi',
+              suffixText: "so'm",
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(_error!, style: const TextStyle(color: AppColors.crimson)),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _submit,
+            child: Text(_saving ? 'Saqlanmoqda...' : 'To\'lash'),
+          ),
+        ],
+      ),
     );
   }
 }

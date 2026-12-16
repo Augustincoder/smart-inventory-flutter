@@ -67,21 +67,23 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
     });
   }
 
+  int _loadSeq = 0;
+
   (DateTime, DateTime) _resolveRange() {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+    final t = DateTime.now().toUtc().add(const Duration(hours: 5));
+    final today = DateTime(t.year, t.month, t.day);
     return switch (_period) {
       _DashboardPeriod.today => (today, today),
       _DashboardPeriod.yesterday => (
-        today.subtract(const Duration(days: 1)),
-        today.subtract(const Duration(days: 1)),
+        DateTime(today.year, today.month, today.day - 1),
+        DateTime(today.year, today.month, today.day - 1),
       ),
       _DashboardPeriod.days7 => (
-        today.subtract(const Duration(days: 6)),
+        DateTime(today.year, today.month, today.day - 6),
         today,
       ),
       _DashboardPeriod.days30 => (
-        today.subtract(const Duration(days: 29)),
+        DateTime(today.year, today.month, today.day - 29),
         today,
       ),
       _DashboardPeriod.custom => (
@@ -92,6 +94,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
   }
 
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _errorText = null;
@@ -102,21 +105,21 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
       final resp = await ref
           .read(reportsApiProvider)
           .getSummary(dateFrom: from, dateTo: to);
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _report = resp;
           _loading = false;
         });
       }
     } on ApiException catch (e) {
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _errorText = e.message;
           _loading = false;
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _errorText = AppStringsUz.unknownError;
           _loading = false;
@@ -885,10 +888,14 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                                 ),
                               ),
                               Text(
-                                '+${DecimalUtils.formatUzs(item.grossProfit)}',
+                                item.grossProfit >= Decimal.zero
+                                    ? '+${DecimalUtils.formatUzs(item.grossProfit)}'
+                                    : DecimalUtils.formatUzs(item.grossProfit),
                                 style: AppTypography.tabular(
-                                  const TextStyle(
-                                    color: AppColors.emeraldInk,
+                                  TextStyle(
+                                    color: item.grossProfit >= Decimal.zero
+                                        ? AppColors.emeraldInk
+                                        : AppColors.crimsonInk,
                                     fontWeight: FontWeight.w700,
                                     fontSize: 13.5,
                                   ),
@@ -1023,7 +1030,9 @@ class _ExecutiveFinancialCard extends StatelessWidget {
               if (marginLabel != null)
                 StatusPill(
                   label: marginLabel!,
-                  tone: StatusTone.success,
+                  tone: report.grossProfit >= Decimal.zero
+                      ? StatusTone.success
+                      : StatusTone.danger,
                 ),
             ],
           ),

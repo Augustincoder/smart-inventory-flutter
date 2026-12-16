@@ -19,12 +19,51 @@ class OfflineCacheInterceptor extends Interceptor {
 
   final SharedPreferences _prefs;
 
+  /// Clears all cached offline HTTP responses across all accounts.
+  static Future<void> clearAll(SharedPreferences prefs) async {
+    final keys = prefs
+        .getKeys()
+        .where((key) => key.startsWith(_prefix))
+        .toList(growable: false);
+    for (final key in keys) {
+      await prefs.remove(key);
+    }
+  }
+
+  bool _allowsLatestFallback(RequestOptions options) {
+    final path = _resolveUri(options)?.path ?? options.path;
+    return path == '/api/v1/reports/summary' ||
+        path == '/api/v1/reports/shopping-list';
+  }
+
+  Future<void> _invalidateScope(RequestOptions options) async {
+    final scopePrefix = '$_prefix${_scope(options)}';
+    final keys = _prefs
+        .getKeys()
+        .where((key) => key.startsWith(scopePrefix))
+        .toList(growable: false);
+    for (final key in keys) {
+      await _prefs.remove(key);
+    }
+  }
+
   @override
   Future<void> onResponse(
     Response<dynamic> response,
     ResponseInterceptorHandler handler,
   ) async {
-    if (response.statusCode == 200 &&
+    final method = response.requestOptions.method.toUpperCase();
+    final status = response.statusCode ?? 0;
+    if (status >= 200 &&
+        status < 300 &&
+        (method == 'POST' ||
+            method == 'PUT' ||
+            method == 'PATCH' ||
+            method == 'DELETE')) {
+      try {
+        await _invalidateScope(response.requestOptions);
+      } catch (_) {}
+    } else if (status == 200 &&
         _isCacheable(response.requestOptions) &&
         response.data != null) {
       try {
@@ -33,10 +72,9 @@ class OfflineCacheInterceptor extends Interceptor {
           'data': response.data,
         });
         await _prefs.setString(_exactKey(response.requestOptions), payload);
-        // Reports/sales use date filters. If tomorrow's exact query has never
-        // been cached, fall back to the last successful response of the same
-        // endpoint so the user still sees meaningful historical data.
-        await _prefs.setString(_latestKey(response.requestOptions), payload);
+        if (_allowsLatestFallback(response.requestOptions)) {
+          await _prefs.setString(_latestKey(response.requestOptions), payload);
+        }
         await _prune();
       } catch (_) {
         // Caching must never break a successful request.
@@ -81,7 +119,11 @@ class OfflineCacheInterceptor extends Interceptor {
   }
 
   dynamic _readCached(RequestOptions options) {
-    for (final key in <String>[_exactKey(options), _latestKey(options)]) {
+    final keys = <String>[
+      _exactKey(options),
+      if (_allowsLatestFallback(options)) _latestKey(options),
+    ];
+    for (final key in keys) {
       final raw = _prefs.getString(key);
       if (raw == null || raw.isEmpty) continue;
       try {

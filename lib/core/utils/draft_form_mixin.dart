@@ -13,6 +13,8 @@ import 'debounced_saver.dart';
 mixin DraftFormMixin<W extends ConsumerStatefulWidget> on ConsumerState<W> {
   DebouncedSaver? _draftSaver;
   bool _draftRestored = false;
+  bool _userEdited = false;
+  int _draftOpSeq = 0;
 
   /// Unique key for this form instance (include the entity id when relevant).
   String get draftKey;
@@ -29,10 +31,23 @@ mixin DraftFormMixin<W extends ConsumerStatefulWidget> on ConsumerState<W> {
 
   Future<void> restoreDraft() async {
     if (!draftEnabled) return;
-    final data = await ref.read(draftStoreProvider).load(draftKey);
-    if (!mounted || data == null) return;
-    applyDraft(data);
-    setState(() => _draftRestored = true);
+    final seqAtStart = _draftOpSeq;
+    Map<String, dynamic>? data;
+    try {
+      data = await ref.read(draftStoreProvider).load(draftKey);
+    } catch (_) {
+      await _deleteDraft();
+      return;
+    }
+    if (!mounted || data == null || _userEdited || seqAtStart != _draftOpSeq) {
+      return;
+    }
+    try {
+      applyDraft(data);
+      setState(() => _draftRestored = true);
+    } catch (_) {
+      await _deleteDraft();
+    }
   }
 
   void dismissDraftBanner() {
@@ -42,23 +57,31 @@ mixin DraftFormMixin<W extends ConsumerStatefulWidget> on ConsumerState<W> {
 
   /// Call from every field's `onChanged` (and toggles) to persist changes.
   void scheduleDraftSave() {
+    _userEdited = true;
     if (!draftEnabled) return;
     _draftSaver ??= DebouncedSaver(() => _persistDraft());
     _draftSaver!.schedule();
   }
 
   Future<void> _persistDraft() async {
-    if (!draftEnabled) return;
+    if (!draftEnabled || !mounted) return;
+    final seq = ++_draftOpSeq;
     final payload = collectDraft();
-    if (_isBlank(payload)) {
-      await _deleteDraft();
-      return;
+    try {
+      if (_isBlank(payload)) {
+        await _deleteDraft();
+        return;
+      }
+      if (seq != _draftOpSeq || !mounted) return;
+      await ref.read(draftStoreProvider).save(draftKey, payload);
+    } catch (_) {
+      // Draft persistence is best-effort.
     }
-    await ref.read(draftStoreProvider).save(draftKey, payload);
   }
 
   /// Removes the stored draft, e.g. after a successful save.
   Future<void> clearDraft() async {
+    _draftOpSeq++;
     _draftSaver?.dispose();
     _draftSaver = null;
     _draftRestored = false;

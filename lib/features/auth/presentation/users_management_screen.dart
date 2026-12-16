@@ -34,6 +34,7 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _errorText = null;
@@ -66,6 +67,7 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
   Future<void> _toggleActive(UserModel user, bool active) async {
     try {
       await ref.read(authApiProvider).updateUser(user.id, isActive: active);
+      if (!mounted) return;
       await _load();
     } on ApiException catch (e) {
       if (mounted) {
@@ -98,6 +100,7 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
             password: result.password,
             role: UserRole.cashier,
           );
+      if (!mounted) return;
       await _load();
     } on ApiException catch (e) {
       if (mounted) {

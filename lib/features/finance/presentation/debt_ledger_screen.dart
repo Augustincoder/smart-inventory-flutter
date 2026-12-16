@@ -5,8 +5,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/money_input_formatter.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
 import '../../../data/remote/finance_api.dart';
@@ -61,141 +64,36 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
         _loading = false;
       });
     }
   }
 
   Future<void> _showCreateCustomerDialog() async {
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    final openingCtrl = TextEditingController();
-
     final created = await showDialog<bool>(
       context: context,
-      builder: (ctx) {
-        bool saving = false;
-        String? localErr;
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              title: const Text('Yangi nasiya mijoz'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Mijoz ismi *',
-                        hintText: 'Masalan: Alisher aka',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: phoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                        labelText: 'Telefon (ixtiyoriy)',
-                        hintText: '+998 90 123 45 67',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    MoneyField(
-                      controller: openingCtrl,
-                      labelText: 'Eski qarz qoldig\'i (ixtiyoriy)',
-                      suffixText: "so'm",
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: noteCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Izoh (ixtiyoriy)',
-                      ),
-                    ),
-                    if (localErr != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        localErr!,
-                        style: const TextStyle(color: AppColors.crimson),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
-                  child: const Text('Bekor qilish'),
-                ),
-                FilledButton(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          final name = nameCtrl.text.trim();
-                          if (name.isEmpty) {
-                            setDialogState(
-                              () => localErr = 'Mijoz ismini kiriting',
-                            );
-                            return;
-                          }
-                          final opening = DecimalUtils.tryParse(
-                            openingCtrl.text,
-                          );
-                          setDialogState(() {
-                            saving = true;
-                            localErr = null;
-                          });
-                          try {
-                            await ref
-                                .read(financeApiProvider)
-                                .createDebtCustomer(
-                                  fullName: name,
-                                  phone: phoneCtrl.text.trim().isEmpty
-                                      ? null
-                                      : phoneCtrl.text.trim(),
-                                  note: noteCtrl.text.trim().isEmpty
-                                      ? null
-                                      : noteCtrl.text.trim(),
-                                  openingBalance: opening,
-                                );
-                            if (ctx.mounted) Navigator.of(ctx).pop(true);
-                          } catch (e) {
-                            setDialogState(() {
-                              saving = false;
-                              localErr = e.toString();
-                            });
-                          }
-                        },
-                  child: Text(saving ? 'Saqlanmoqda...' : 'Saqlash'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      barrierDismissible: false,
+      builder: (_) => const _CreateDebtCustomerDialog(),
     );
-
-    nameCtrl.dispose();
-    phoneCtrl.dispose();
-    noteCtrl.dispose();
-    openingCtrl.dispose();
-
+    if (!mounted) return;
     if (created == true) {
       await _load();
     }
   }
 
   Future<void> _openCustomerDetail(DebtCustomerDto customer) async {
+    var mutated = false;
     final changed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _DebtCustomerDetailSheet(customer: customer),
+      builder: (_) => _DebtCustomerDetailSheet(
+        customer: customer,
+        onMutated: () => mutated = true,
+      ),
     );
-    if (changed == true) {
+    if (!mounted) return;
+    if (changed == true || mutated) {
       await _load();
     }
   }
@@ -319,6 +217,7 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                 Expanded(
                   child: TextField(
                     controller: _searchController,
+                    onChanged: (_) => setState(() {}),
                     onSubmitted: (_) => _load(),
                     decoration: InputDecoration(
                       hintText: 'Ism yoki telefon bo\'yicha qidirish',
@@ -517,9 +416,13 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
 }
 
 class _DebtCustomerDetailSheet extends ConsumerStatefulWidget {
-  const _DebtCustomerDetailSheet({required this.customer});
+  const _DebtCustomerDetailSheet({
+    required this.customer,
+    this.onMutated,
+  });
 
   final DebtCustomerDto customer;
+  final VoidCallback? onMutated;
 
   @override
   ConsumerState<_DebtCustomerDetailSheet> createState() =>
@@ -556,7 +459,7 @@ class _DebtCustomerDetailSheetState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
         _loading = false;
       });
     }
@@ -577,146 +480,15 @@ class _DebtCustomerDetailSheetState
   }
 
   Future<void> _showPayDialog(DebtCustomerDto customer) async {
-    final amountCtrl = TextEditingController(
-      text: DecimalUtils.toApiMoneyString(customer.currentBalance),
-    );
-    final noteCtrl = TextEditingController();
-    String method = 'cash';
-    final idempotencyKey = const Uuid().v4();
-
     final paid = await showDialog<bool>(
       context: context,
-      builder: (ctx) {
-        bool saving = false;
-        String? localErr;
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            final half = DecimalUtils.divideAndRound(
-              customer.currentBalance,
-              Decimal.fromInt(2),
-              2,
-            );
-            return AlertDialog(
-              title: Text('${customer.fullName} — To\'lov qabul qilish'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Joriy qarz: ${DecimalUtils.formatUzs(customer.currentBalance)}',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        ActionChip(
-                          label: const Text('Yarmi'),
-                          onPressed: () {
-                            amountCtrl.text = DecimalUtils.toApiMoneyString(
-                              half,
-                            );
-                          },
-                        ),
-                        ActionChip(
-                          label: const Text('To\'liq'),
-                          onPressed: () {
-                            amountCtrl.text = DecimalUtils.toApiMoneyString(
-                              customer.currentBalance,
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    MoneyField(
-                      controller: amountCtrl,
-                      labelText: 'To\'lov summasi',
-                      suffixText: "so'm",
-                    ),
-                    const SizedBox(height: 10),
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'cash', label: Text('Naqd')),
-                        ButtonSegment(value: 'card', label: Text('Karta')),
-                      ],
-                      selected: {method},
-                      onSelectionChanged: (s) {
-                        setDialogState(() => method = s.first);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: noteCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Izoh (ixtiyoriy)',
-                      ),
-                    ),
-                    if (localErr != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        localErr!,
-                        style: const TextStyle(color: AppColors.crimson),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
-                  child: const Text('Bekor qilish'),
-                ),
-                FilledButton(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          final amount = DecimalUtils.tryParse(amountCtrl.text);
-                          if (amount == null || amount <= Decimal.zero) {
-                            setDialogState(
-                              () => localErr = 'To\'g\'ri summa kiriting',
-                            );
-                            return;
-                          }
-                          setDialogState(() {
-                            saving = true;
-                            localErr = null;
-                          });
-                          try {
-                            await ref
-                                .read(financeApiProvider)
-                                .payDebt(
-                                  customerId: customer.id,
-                                  idempotencyKey: idempotencyKey,
-                                  amount: amount,
-                                  paymentMethod: method,
-                                  note: noteCtrl.text.trim().isEmpty
-                                      ? null
-                                      : noteCtrl.text.trim(),
-                                );
-                            if (ctx.mounted) Navigator.of(ctx).pop(true);
-                          } catch (e) {
-                            setDialogState(() {
-                              saving = false;
-                              localErr = e.toString();
-                            });
-                          }
-                        },
-                  child: Text(saving ? 'Saqlanmoqda...' : 'Tasdiqlash'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      barrierDismissible: false,
+      builder: (_) => _PayDebtDialog(customer: customer),
     );
-
-    amountCtrl.dispose();
-    noteCtrl.dispose();
-
+    if (!mounted) return;
     if (paid == true) {
       _mutated = true;
+      widget.onMutated?.call();
       await _load();
     }
   }
@@ -812,7 +584,20 @@ class _DebtCustomerDetailSheetState
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final e = entries[index];
-                          final isPayment = e.entryType == 'payment';
+                          final isReduction = e.amountDelta < Decimal.zero;
+                          final entryTitle = switch (e.entryType) {
+                            'payment' =>
+                              'To\'lov (${e.paymentMethod == 'card' ? 'Karta' : 'Naqd'})',
+                            'charge' => 'Nasiya qo\'shildi',
+                            'adjustment' =>
+                              isReduction
+                                  ? 'Qaytarish (Vozvrat)'
+                                  : 'Boshlang\'ich qarz / Tuzatish',
+                            _ =>
+                              isReduction
+                                  ? 'Kamaytirish'
+                                  : 'Nasiya qo\'shildi',
+                          };
                           return Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
@@ -823,10 +608,10 @@ class _DebtCustomerDetailSheetState
                             child: Row(
                               children: [
                                 Icon(
-                                  isPayment
+                                  isReduction
                                       ? Icons.arrow_downward_rounded
                                       : Icons.arrow_upward_rounded,
-                                  color: isPayment
+                                  color: isReduction
                                       ? AppColors.emerald
                                       : AppColors.amberInk,
                                   size: 20,
@@ -838,9 +623,7 @@ class _DebtCustomerDetailSheetState
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        isPayment
-                                            ? 'To\'lov (${e.paymentMethod == 'card' ? 'Karta' : 'Naqd'})'
-                                            : 'Nasiya qo\'shildi',
+                                        entryTitle,
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 13,
@@ -869,10 +652,10 @@ class _DebtCustomerDetailSheetState
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
                                     Text(
-                                      '${isPayment ? '-' : '+'}${DecimalUtils.formatUzs(e.amountDelta.abs())}',
+                                      '${isReduction ? '-' : '+'}${DecimalUtils.formatUzs(e.amountDelta.abs())}',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w800,
-                                        color: isPayment
+                                        color: isReduction
                                             ? AppColors.emerald
                                             : AppColors.amberInk,
                                       ),
@@ -895,6 +678,287 @@ class _DebtCustomerDetailSheetState
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _CreateDebtCustomerDialog extends ConsumerStatefulWidget {
+  const _CreateDebtCustomerDialog();
+
+  @override
+  ConsumerState<_CreateDebtCustomerDialog> createState() =>
+      _CreateDebtCustomerDialogState();
+}
+
+class _CreateDebtCustomerDialogState
+    extends ConsumerState<_CreateDebtCustomerDialog> {
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+  final _openingCtrl = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _noteCtrl.dispose();
+    _openingCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Mijoz ismini kiriting');
+      return;
+    }
+    final opening = DecimalUtils.tryParse(_openingCtrl.text);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(financeApiProvider)
+          .createDebtCustomer(
+            fullName: name,
+            phone: _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+            note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+            openingBalance: opening,
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: const Text('Yangi nasiya mijoz'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _nameCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Mijoz ismi *',
+                  hintText: 'Masalan: Alisher aka',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Telefon (ixtiyoriy)',
+                  hintText: '+998 90 123 45 67',
+                ),
+              ),
+              const SizedBox(height: 10),
+              MoneyField(
+                controller: _openingCtrl,
+                labelText: 'Eski qarz qoldig\'i (ixtiyoriy)',
+                suffixText: "so'm",
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _noteCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Izoh (ixtiyoriy)',
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: const TextStyle(color: AppColors.crimson)),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Saqlanmoqda...' : 'Saqlash'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PayDebtDialog extends ConsumerStatefulWidget {
+  const _PayDebtDialog({required this.customer});
+
+  final DebtCustomerDto customer;
+
+  @override
+  ConsumerState<_PayDebtDialog> createState() => _PayDebtDialogState();
+}
+
+class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
+  late final TextEditingController _amountCtrl;
+  final _noteCtrl = TextEditingController();
+  final _idempotencyKey = const Uuid().v4();
+  String _method = 'cash';
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _amountCtrl = TextEditingController(
+      text: MoneyInputFormatter.format(
+        DecimalUtils.toInputMoneyString(widget.customer.currentBalance),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    final amount = DecimalUtils.tryParse(_amountCtrl.text);
+    if (amount == null || amount <= Decimal.zero) {
+      setState(() => _error = 'To\'g\'ri summa kiriting');
+      return;
+    }
+    if (amount > widget.customer.currentBalance) {
+      setState(
+        () => _error =
+            'To\'lov joriy qarzdan (${DecimalUtils.formatUzs(widget.customer.currentBalance)}) oshmasligi kerak',
+      );
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(financeApiProvider)
+          .payDebt(
+            customerId: widget.customer.id,
+            idempotencyKey: _idempotencyKey,
+            amount: amount,
+            paymentMethod: _method,
+            note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final half = DecimalUtils.divideAndRound(
+      widget.customer.currentBalance,
+      Decimal.fromInt(2),
+      2,
+    );
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: Text('${widget.customer.fullName} — To\'lov qabul qilish'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Joriy qarz: ${DecimalUtils.formatUzs(widget.customer.currentBalance)}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ActionChip(
+                    label: const Text('Yarmi'),
+                    onPressed: () {
+                      _amountCtrl.text = MoneyInputFormatter.format(
+                        DecimalUtils.toInputMoneyString(half),
+                      );
+                    },
+                  ),
+                  ActionChip(
+                    label: const Text('To\'liq'),
+                    onPressed: () {
+                      _amountCtrl.text = MoneyInputFormatter.format(
+                        DecimalUtils.toInputMoneyString(
+                          widget.customer.currentBalance,
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              MoneyField(
+                controller: _amountCtrl,
+                labelText: 'To\'lov summasi',
+                suffixText: "so'm",
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'cash', label: Text('Naqd')),
+                  ButtonSegment(value: 'card', label: Text('Karta')),
+                ],
+                selected: {_method},
+                onSelectionChanged: (s) {
+                  setState(() => _method = s.first);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _noteCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Izoh (ixtiyoriy)',
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: const TextStyle(color: AppColors.crimson)),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _submit,
+            child: Text(_saving ? 'Saqlanmoqda...' : 'Tasdiqlash'),
+          ),
+        ],
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/draft_form_mixin.dart';
@@ -49,23 +50,37 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
   List<String> _recentDebtNotes = const <String>[];
   List<DebtCustomerDto> _debtCustomers = const <DebtCustomerDto>[];
   DebtCustomerDto? _selectedDebtCustomer;
+  String? _draftDebtCustomerId;
+  bool _submitting = false;
 
   @override
   String get draftKey => 'checkout:draft';
 
   @override
   Map<String, dynamic> collectDraft() => {
+    'cartSubtotal': DecimalUtils.toApiMoneyString(
+      ref.read(posControllerProvider).totalAmount,
+    ),
     'paymentType': _paymentType.value,
     'discount': _discountController.text,
     'cash': _cashController.text,
     'mixedCard': _mixedCardController.text,
     'mixedCash': _mixedCashController.text,
     'note': _noteController.text,
+    'debtCustomerId': _selectedDebtCustomer?.id ?? _draftDebtCustomerId,
     'showDiscountInput': _showDiscountInput,
   };
 
   @override
   void applyDraft(Map<String, dynamic> data) {
+    final currentSubtotal = DecimalUtils.toApiMoneyString(
+      ref.read(posControllerProvider).totalAmount,
+    );
+    final savedSubtotal = data['cartSubtotal'] as String?;
+    if (savedSubtotal != null && savedSubtotal != currentSubtotal) {
+      unawaited(clearDraft());
+      return;
+    }
     final type = data['paymentType'] as String?;
     if (type != null) {
       _paymentType = PaymentType.values.firstWhere(
@@ -80,7 +95,30 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
     _mixedCardController.text = money('mixedCard');
     _mixedCashController.text = money('mixedCash');
     _noteController.text = (data['note'] as String?) ?? '';
+    _draftDebtCustomerId = data['debtCustomerId'] as String?;
     _showDiscountInput = (data['showDiscountInput'] as bool?) ?? false;
+    _tryMatchDebtCustomer();
+  }
+
+  void _tryMatchDebtCustomer() {
+    if (_selectedDebtCustomer != null || _debtCustomers.isEmpty) return;
+    if (_draftDebtCustomerId != null) {
+      for (final c in _debtCustomers) {
+        if (c.id == _draftDebtCustomerId) {
+          _selectedDebtCustomer = c;
+          return;
+        }
+      }
+    }
+    final note = _noteController.text.trim().toLowerCase();
+    if (note.isNotEmpty) {
+      for (final c in _debtCustomers) {
+        if (c.fullName.trim().toLowerCase() == note) {
+          _selectedDebtCustomer = c;
+          return;
+        }
+      }
+    }
   }
 
   @override
@@ -104,7 +142,10 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
     try {
       final res = await ref.read(financeApiProvider).listDebtCustomers();
       if (mounted && res.customers.isNotEmpty) {
-        setState(() => _debtCustomers = res.customers);
+        setState(() {
+          _debtCustomers = res.customers;
+          _tryMatchDebtCustomer();
+        });
       }
     } catch (_) {}
   }
@@ -144,14 +185,10 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
         ref.read(authControllerProvider).user?.role == UserRole.cashier;
     if (isCashier) {
       final maxUzs = Decimal.fromInt(10000);
-      final pct = subtotal > Decimal.zero
-          ? DecimalUtils.divideAndRound(
-              discount * Decimal.fromInt(100),
-              subtotal,
-              2,
-            )
-          : Decimal.fromInt(100);
-      if (discount > maxUzs || pct > Decimal.fromInt(10)) {
+      final exceedsPct =
+          subtotal <= Decimal.zero ||
+          (discount * Decimal.fromInt(100)) > (subtotal * Decimal.fromInt(10));
+      if (discount > maxUzs || exceedsPct) {
         return 'Sotuvchi uchun maks. chegirma: 10% va 10 000 so\'m';
       }
     }
@@ -225,6 +262,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
   }
 
   Future<void> _submit() async {
+    if (_submitting || ref.read(posControllerProvider).isCheckingOut) return;
     final subtotal = ref.read(posControllerProvider).totalAmount;
     final discount = _parsedDiscount(subtotal);
     final discErr = _validateDiscount(subtotal, discount);
@@ -250,32 +288,30 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
     }
 
     if (_paymentType == PaymentType.mixed) {
-      final hasCard = _mixedCardController.text.trim().isNotEmpty;
-      final hasCash = _mixedCashController.text.trim().isNotEmpty;
-      if (hasCard || hasCash) {
-        final cardAmt =
-            DecimalUtils.tryParse(_mixedCardController.text) ?? Decimal.zero;
-        final cashAmt =
-            DecimalUtils.tryParse(_mixedCashController.text) ?? Decimal.zero;
-        if (cardAmt <= Decimal.zero ||
-            cashAmt <= Decimal.zero ||
-            DecimalUtils.roundMoney(cardAmt + cashAmt) != finalTotal) {
-          setState(
-            () => _mixedError =
-                'Karta va naqd summasi jami summaga teng bo\'lishi kerak',
-          );
-          return;
-        }
-        final splitNote =
-            'Karta: ${DecimalUtils.formatUzs(cardAmt)}, Naqd: ${DecimalUtils.formatUzs(cashAmt)}';
-        finalNote = finalNote.isEmpty ? splitNote : '$splitNote • $finalNote';
+      final cardAmt =
+          DecimalUtils.tryParse(_mixedCardController.text) ?? Decimal.zero;
+      final cashAmt =
+          DecimalUtils.tryParse(_mixedCashController.text) ?? Decimal.zero;
+      if (finalTotal <= Decimal.zero ||
+          cardAmt <= Decimal.zero ||
+          cashAmt <= Decimal.zero ||
+          DecimalUtils.roundMoney(cardAmt + cashAmt) != finalTotal) {
+        setState(
+          () => _mixedError =
+              'Karta va naqd summasi 0 dan katta va jami summaga teng bo\'lishi kerak',
+        );
+        return;
       }
+      final splitNote =
+          'Karta: ${DecimalUtils.formatUzs(cardAmt)}, Naqd: ${DecimalUtils.formatUzs(cashAmt)}';
+      finalNote = finalNote.isEmpty ? splitNote : '$splitNote • $finalNote';
     }
 
     final cashReceived = _paymentType == PaymentType.cash
         ? DecimalUtils.tryParse(_cashController.text)
         : null;
 
+    setState(() => _submitting = true);
     try {
       final result = await ref
           .read(posControllerProvider.notifier)
@@ -294,6 +330,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
       }
     } catch (_) {
       if (mounted) {
+        setState(() => _submitting = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text(AppStringsUz.unknownError)),
         );
@@ -507,7 +544,9 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                   controller: _cashController,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) {
-                    if (!posState.isCheckingOut && !cashInsufficient) {
+                    if (!_submitting &&
+                        !posState.isCheckingOut &&
+                        !cashInsufficient) {
                       unawaited(_submit());
                     }
                   },
@@ -711,9 +750,12 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                 ],
                 TextField(
                   controller: _noteController,
+                  maxLength: 190,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) {
-                    if (!posState.isCheckingOut) unawaited(_submit());
+                    if (!_submitting && !posState.isCheckingOut) {
+                      unawaited(_submit());
+                    }
                   },
                   onChanged: (val) {
                     setState(() {
@@ -869,17 +911,19 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
               const SizedBox(height: AppSpacing.xl),
               TactilePress(
                 enabled:
+                    !_submitting &&
                     !posState.isCheckingOut &&
                     !cashInsufficient &&
                     discErr == null,
                 child: FilledButton(
                   onPressed:
-                      posState.isCheckingOut ||
+                      _submitting ||
+                          posState.isCheckingOut ||
                           cashInsufficient ||
                           discErr != null
                       ? null
                       : _submit,
-                  child: posState.isCheckingOut
+                  child: _submitting || posState.isCheckingOut
                       ? const SizedBox(
                           width: 20,
                           height: 20,
@@ -993,10 +1037,17 @@ class _QuickDebtCustomerDialogState
           .read(financeApiProvider)
           .createDebtCustomer(fullName: name, phone: _phoneCtrl.text);
       if (mounted) Navigator.of(context).pop(created);
-    } catch (e) {
+    } on ApiException catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = e.message;
+          _saving = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = AppStringsUz.unknownError;
           _saving = false;
         });
       }

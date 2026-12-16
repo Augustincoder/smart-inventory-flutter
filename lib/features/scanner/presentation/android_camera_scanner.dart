@@ -7,24 +7,6 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../domain/barcode_debouncer.dart';
 import '../domain/barcode_payload.dart';
 
-/// 1D retail symbologies only. 2D codes (`qrCode`, `aztec`, `pdf417`,
-/// `dataMatrix`) carry marketing text and links on many Uzbek labels, and
-/// feeding those into product lookup only produces "tovar topilmadi".
-const List<BarcodeFormat> retailBarcodeFormats = <BarcodeFormat>[
-  BarcodeFormat.ean13,
-  BarcodeFormat.ean8,
-  BarcodeFormat.upcA,
-  BarcodeFormat.upcE,
-  BarcodeFormat.code128,
-  BarcodeFormat.code39,
-  BarcodeFormat.code93,
-  BarcodeFormat.codabar,
-  BarcodeFormat.itf2of5WithChecksum,
-  BarcodeFormat.itf14,
-  BarcodeFormat.dataBar,
-  BarcodeFormat.dataBarExpanded,
-];
-
 enum ScannerMode { continuous, single }
 
 /// Reusable Android camera barcode scanner with torch toggle and 1500ms debounce.
@@ -32,12 +14,14 @@ class AndroidCameraScanner extends StatefulWidget {
   const AndroidCameraScanner({
     required this.onCodeDetected,
     this.mode = ScannerMode.continuous,
+    this.paused = false,
     this.onClose,
     super.key,
   });
 
   final ValueChanged<String> onCodeDetected;
   final ScannerMode mode;
+  final bool paused;
   final VoidCallback? onClose;
 
   @override
@@ -46,7 +30,9 @@ class AndroidCameraScanner extends StatefulWidget {
 
 class _AndroidCameraScannerState extends State<AndroidCameraScanner>
     with WidgetsBindingObserver {
-  late MobileScannerController _controller;
+  final MobileScannerController _controller = MobileScannerController(
+    detectionSpeed: DetectionSpeed.normal,
+  );
   final BarcodeDebouncer _debouncer = BarcodeDebouncer();
 
   Timer? _flashTimer;
@@ -60,27 +46,15 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller = _createController(allowQr: _allowQr);
-  }
-
-  MobileScannerController _createController({required bool allowQr}) {
-    return MobileScannerController(
-      detectionSpeed: DetectionSpeed.normal,
-      formats: allowQr ? const <BarcodeFormat>[BarcodeFormat.all] : retailBarcodeFormats,
-    );
   }
 
   void _toggleQrMode() {
     if (widget.mode == ScannerMode.single && _singleHandled) return;
-    final nextAllowQr = !_allowQr;
-    final oldController = _controller;
-    _controller = _createController(allowQr: nextAllowQr);
     _hintTimer?.cancel();
     setState(() {
-      _allowQr = nextAllowQr;
+      _allowQr = !_allowQr;
       _hintText = null;
     });
-    unawaited(oldController.dispose());
   }
 
   @override
@@ -110,6 +84,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
   }
 
   void _handleDetect(BarcodeCapture capture) {
+    if (widget.paused) return;
     if (widget.mode == ScannerMode.single && _singleHandled) return;
 
     final decision = BarcodePayload.selectFromCandidates(
@@ -161,6 +136,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
   }
 
   void _showHint(String message) {
+    if (!mounted) return;
     _hintTimer?.cancel();
     if (_hintText != message) setState(() => _hintText = message);
     _hintTimer = Timer(const Duration(milliseconds: 2200), () {
@@ -169,6 +145,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
   }
 
   void _triggerFlash() {
+    if (!mounted) return;
     _flashTimer?.cancel();
     setState(() => _flashHighlight = true);
     _flashTimer = Timer(const Duration(milliseconds: 350), () {
@@ -186,7 +163,6 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
         fit: StackFit.expand,
         children: [
           MobileScanner(
-            key: ValueKey<bool>(_allowQr),
             controller: _controller,
             onDetect: _handleDetect,
             errorBuilder: (context, error) {

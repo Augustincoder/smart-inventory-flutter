@@ -552,8 +552,8 @@ class _QuickPriceUpdateSheetState
 
   Future<void> _save() async {
     final selling = DecimalUtils.tryParse(_sellingController.text);
-    if (selling == null || selling < Decimal.zero) {
-      setState(() => _errorText = 'Sotuv narxini to\'g\'ri kiriting');
+    if (selling == null || selling <= Decimal.zero) {
+      setState(() => _errorText = 'Sotuv narxi 0 dan katta bo\'lishi shart');
       return;
     }
 

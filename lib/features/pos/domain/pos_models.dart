@@ -35,13 +35,14 @@ class CartItem {
   final bool enteredByPrice;
 
   CartItem copyWith({
+    Decimal? effectiveStock,
     Decimal? quantity,
     Decimal? lineTotal,
   }) {
     return CartItem(
       lineKey: lineKey,
       product: product,
-      effectiveStock: effectiveStock,
+      effectiveStock: effectiveStock ?? this.effectiveStock,
       quantity: quantity ?? this.quantity,
       unitPrice: unitPrice,
       lineTotal: lineTotal ?? this.lineTotal,

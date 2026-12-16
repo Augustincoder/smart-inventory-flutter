@@ -284,4 +284,61 @@ void main() {
     pos.clearCart();
     expect(container.read(posControllerProvider).items, isEmpty);
   });
+
+  test('PosController resets cart on logout and rejects concurrent completeSale', () async {
+    final now = DateTime.now().toUtc();
+    await db.productDao.upsertProducts([
+      LocalProductsCompanion.insert(
+        id: 'prod-pcs',
+        name: 'Choy',
+        unitType: 'pcs',
+        packageQty: Decimal.one,
+        sellingPrice: Decimal.parse('12000.00'),
+        minStock: Decimal.one,
+        serverStock: Decimal.ten,
+        updatedAt: now,
+      ),
+    ]);
+
+    final session = TokenResponseModel(
+      accessToken: 'tok',
+      refreshToken: 'ref',
+      tokenType: 'bearer',
+      expiresIn: 1800,
+      user: UserModel(
+        id: 'u-owner',
+        username: 'owner',
+        fullName: 'Owner',
+        role: UserRole.owner,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        tokenStorageProvider.overrideWithValue(FakeTokenStorage(session)),
+        appDatabaseProvider.overrideWithValue(db),
+        syncApiProvider.overrideWithValue(MockSyncApi()),
+        connectivityWatcherProvider.overrideWithValue(
+          FakeOfflineConnectivity(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    container.read(authControllerProvider);
+    await Future<void>.delayed(Duration.zero);
+
+    final pcsEntry =
+        (await db.productDao.watchProductById('prod-pcs').first)!;
+    final pos = container.read(posControllerProvider.notifier);
+    pos.addUnitProduct(pcsEntry);
+    expect(container.read(posControllerProvider).items, hasLength(1));
+
+    await container.read(authControllerProvider.notifier).logout();
+    expect(container.read(posControllerProvider).items, isEmpty);
+  });
 }

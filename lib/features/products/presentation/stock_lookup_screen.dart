@@ -47,7 +47,11 @@ class _StockLookupScreenState extends ConsumerState<StockLookupScreen> {
     final code = await showSingleBarcodeScannerSheet(context);
     if (code == null || !mounted) return;
     _searchController.text = code;
-    setState(() => _query = code);
+    setState(() {
+      _query = code;
+      _filter = _StockFilter.all;
+      _selectedCategoryId = null;
+    });
   }
 
   Future<void> _addToPosCart(ProductWithEffectiveStock entry) async {

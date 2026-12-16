@@ -15,9 +15,12 @@ class InvoiceReviewLine {
     required this.packageQty,
     this.packageQtyOverride,
     this.sellingPrice,
+    this.matchedCostPrice,
     required this.inputMode,
     required this.inputQty,
     required this.inputCost,
+    this.expiryDate,
+    this.newSellingPrice,
     this.confidence = 'medium',
     this.warning,
     this.included = true,
@@ -32,9 +35,12 @@ class InvoiceReviewLine {
   final Decimal packageQty;
   final Decimal? packageQtyOverride;
   final Decimal? sellingPrice;
+  final Decimal? matchedCostPrice;
   final ReceiptInputMode inputMode;
   final Decimal inputQty;
   final Decimal inputCost;
+  final DateTime? expiryDate;
+  final Decimal? newSellingPrice;
   final String confidence;
   final String? warning;
   final bool included;
@@ -85,6 +91,8 @@ class InvoiceReviewLine {
       inputMode: inputMode,
       inputQty: inputQty,
       inputCost: inputCost,
+      expiryDate: expiryDate,
+      newSellingPrice: newSellingPrice,
     );
   }
 
@@ -96,10 +104,16 @@ class InvoiceReviewLine {
     String? packageName,
     Decimal? packageQty,
     Decimal? packageQtyOverride,
+    bool clearPackageQtyOverride = false,
     Decimal? sellingPrice,
+    Decimal? matchedCostPrice,
     ReceiptInputMode? inputMode,
     Decimal? inputQty,
     Decimal? inputCost,
+    DateTime? expiryDate,
+    bool clearExpiryDate = false,
+    Decimal? newSellingPrice,
+    bool clearNewSellingPrice = false,
     String? confidence,
     String? warning,
     bool clearWarning = false,
@@ -113,11 +127,18 @@ class InvoiceReviewLine {
       unitType: unitType ?? this.unitType,
       packageName: packageName ?? this.packageName,
       packageQty: packageQty ?? this.packageQty,
-      packageQtyOverride: packageQtyOverride ?? this.packageQtyOverride,
+      packageQtyOverride: clearPackageQtyOverride
+          ? null
+          : (packageQtyOverride ?? this.packageQtyOverride),
       sellingPrice: sellingPrice ?? this.sellingPrice,
+      matchedCostPrice: matchedCostPrice ?? this.matchedCostPrice,
       inputMode: inputMode ?? this.inputMode,
       inputQty: inputQty ?? this.inputQty,
       inputCost: inputCost ?? this.inputCost,
+      expiryDate: clearExpiryDate ? null : (expiryDate ?? this.expiryDate),
+      newSellingPrice: clearNewSellingPrice
+          ? null
+          : (newSellingPrice ?? this.newSellingPrice),
       confidence: confidence ?? this.confidence,
       warning: clearWarning ? null : (warning ?? this.warning),
       included: included ?? this.included,
@@ -143,6 +164,7 @@ class InvoiceReviewLine {
       packageQty: pkgQty > Decimal.zero ? pkgQty : Decimal.one,
       packageQtyOverride: override,
       sellingPrice: dto.matchedSellingPrice,
+      matchedCostPrice: dto.matchedCostPrice,
       inputMode: dto.inputMode,
       inputQty: dto.inputQty,
       inputCost: dto.inputCost,

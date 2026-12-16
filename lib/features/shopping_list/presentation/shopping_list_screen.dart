@@ -204,6 +204,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
   }
 
   Future<void> _convertToReceipt() async {
+    if (ref.read(shoppingListControllerProvider).isSubmitting) return;
     final supplierNote = await showDialog<String>(
       context: context,
       builder: (_) => const _SupplierNoteDialog(),
@@ -216,13 +217,32 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
           .read(shoppingListControllerProvider.notifier)
           .convertPickedToReceipt(supplierNote: supplierNote);
 
+      if (!mounted) return;
+      if (result.status == ReceiptSubmitStatus.syncError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.crimson,
+            content: Text(
+              result.errorMessage ?? 'Serverga sinxronlashda xatolik yuz berdi',
+            ),
+          ),
+        );
+        return;
+      }
+      final msg = result.status == ReceiptSubmitStatus.synced
+          ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
+          : AppStringsUz.receiptSavedSuccess;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(msg)));
+    } on InventoryOperationException catch (e) {
       if (mounted) {
-        final msg = result.status == ReceiptSubmitStatus.synced
-            ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
-            : AppStringsUz.receiptSavedSuccess;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(msg)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppColors.crimson,
+            content: Text(e.message),
+          ),
+        );
       }
     } catch (_) {
       if (mounted) {
@@ -270,8 +290,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         categories: categories,
         totalCount: resp.items.length,
         urgentCount: urgentCount,
-        remainingCount: resp.items.length - state.pickedCount,
-        pickedCount: state.pickedCount,
+        remainingCount: (resp.items.length - state.visiblePickedCount)
+            .clamp(0, resp.items.length),
+        pickedCount: state.visiblePickedCount,
       ),
     );
     if (result == null || !mounted) return;
@@ -547,7 +568,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                         children: [
                           TextSpan(
                             text:
-                                '${state.pickedCount}/${resp.items.length} olindi',
+                                '${state.visiblePickedCount}/${resp.items.length} olindi',
                             style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
@@ -648,7 +669,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
             ),
           if (hasItems)
             LinearProgressIndicator(
-              value: state.pickedCount / resp.items.length,
+              value: (state.visiblePickedCount / resp.items.length)
+                  .clamp(0.0, 1.0),
               minHeight: 3,
               backgroundColor: AppColors.border,
               color: AppColors.emerald,
@@ -813,26 +835,38 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
           const SizedBox(width: 10),
           Flexible(
             child: TactilePress(
+              enabled: !state.isSubmitting,
               child: FilledButton(
-                onPressed: _convertToReceipt,
+                onPressed: state.isSubmitting ? null : _convertToReceipt,
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(0, 46),
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.inventory_rounded, size: 18),
-                    const SizedBox(width: 7),
-                    Flexible(
-                      child: Text(
-                        AppStringsUz.convertToReceiptShort(state.pickedCount),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                child: state.isSubmitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.inventory_rounded, size: 18),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              AppStringsUz.convertToReceiptShort(
+                                state.pickedCount,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             ),
           ),

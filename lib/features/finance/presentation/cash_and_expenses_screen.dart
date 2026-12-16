@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
@@ -145,13 +147,14 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
         _loading = false;
       });
     }
   }
 
   Future<void> _submitClosure() async {
+    if (_submitting) return;
     final opening = DecimalUtils.tryParse(_openingCtrl.text) ?? Decimal.zero;
     final actual = DecimalUtils.tryParse(_actualCtrl.text);
     if (actual == null || actual < Decimal.zero) {
@@ -185,9 +188,10 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
       await _load();
     } catch (e) {
       if (!mounted) return;
+      final msg = e is ApiException ? e.message : AppStringsUz.unknownError;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Xatolik: $e'),
+          content: Text('Xatolik: $msg'),
           backgroundColor: AppColors.crimson,
         ),
       );
@@ -458,6 +462,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
   bool _loading = true;
   String? _error;
   ExpensesListDto? _data;
+  final Set<String> _deletingIds = <String>{};
 
   @override
   void initState() {
@@ -466,6 +471,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -480,151 +486,66 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
         _loading = false;
       });
     }
   }
 
   Future<void> _showAddExpenseDialog() async {
-    final amountCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    String category = 'supplies';
-    String paymentType = 'cash';
-
     final created = await showDialog<bool>(
       context: context,
-      builder: (ctx) {
-        bool saving = false;
-        String? localErr;
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              title: const Text('Yangi xarajat qo\'shish'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      initialValue: category,
-                      decoration: const InputDecoration(
-                        labelText: 'Kategoriya',
-                      ),
-                      items: _categoryLabels.entries
-                          .map(
-                            (e) => DropdownMenuItem(
-                              value: e.key,
-                              child: Text(e.value),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setDialogState(() => category = v);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    MoneyField(
-                      controller: amountCtrl,
-                      labelText: 'Summa *',
-                      suffixText: "so'm",
-                    ),
-                    const SizedBox(height: 10),
-                    SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(value: 'cash', label: Text('Naqd')),
-                        ButtonSegment(value: 'card', label: Text('Karta')),
-                      ],
-                      selected: {paymentType},
-                      onSelectionChanged: (s) {
-                        setDialogState(() => paymentType = s.first);
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: noteCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Izoh (ixtiyoriy)',
-                      ),
-                    ),
-                    if (localErr != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        localErr!,
-                        style: const TextStyle(color: AppColors.crimson),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: saving ? null : () => Navigator.of(ctx).pop(false),
-                  child: const Text('Bekor qilish'),
-                ),
-                FilledButton(
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          final amount = DecimalUtils.tryParse(amountCtrl.text);
-                          if (amount == null || amount <= Decimal.zero) {
-                            setDialogState(
-                              () => localErr = 'To\'g\'ri summa kiriting',
-                            );
-                            return;
-                          }
-                          setDialogState(() {
-                            saving = true;
-                            localErr = null;
-                          });
-                          try {
-                            await ref
-                                .read(financeApiProvider)
-                                .createExpense(
-                                  category: category,
-                                  amount: amount,
-                                  paymentType: paymentType,
-                                  note: noteCtrl.text.trim().isEmpty
-                                      ? null
-                                      : noteCtrl.text.trim(),
-                                );
-                            if (ctx.mounted) Navigator.of(ctx).pop(true);
-                          } catch (e) {
-                            setDialogState(() {
-                              saving = false;
-                              localErr = e.toString();
-                            });
-                          }
-                        },
-                  child: Text(saving ? 'Saqlanmoqda...' : 'Qo\'shish'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      barrierDismissible: false,
+      builder: (_) => const _AddExpenseDialog(categoryLabels: _categoryLabels),
     );
-
-    amountCtrl.dispose();
-    noteCtrl.dispose();
-
+    if (!mounted) return;
     if (created == true) {
       await _load();
     }
   }
 
   Future<void> _deleteExpense(StoreExpenseDto item) async {
+    if (_deletingIds.contains(item.id)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Xarajatni o\'chirish'),
+        content: Text(
+          '${_categoryLabels[item.category] ?? item.category} (${DecimalUtils.formatUzs(item.amount)}) o\'chirilsinmi?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text(AppStringsUz.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.crimson),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text(AppStringsUz.deleteEvent),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingIds.add(item.id));
     try {
       await ref.read(financeApiProvider).deleteExpense(item.id);
+      if (!mounted) return;
       await _load();
     } catch (e) {
       if (!mounted) return;
+      final msg = e is ApiException ? e.message : AppStringsUz.unknownError;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('O\'chirishda xatolik: $e'),
+          content: Text('O\'chirishda xatolik: $msg'),
           backgroundColor: AppColors.crimson,
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _deletingIds.remove(item.id));
+      }
     }
   }
 
@@ -682,7 +603,10 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
-              ? Center(child: Text('Xatolik: $_error'))
+              ? Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: AppErrorState(message: _error!, onRetry: _load),
+                )
               : items.isEmpty
               ? const Center(
                   child: Text(
@@ -748,7 +672,9 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                                 size: 20,
                                 color: AppColors.inkMuted,
                               ),
-                              onPressed: () => _deleteExpense(e),
+                              onPressed: _deletingIds.contains(e.id)
+                                  ? null
+                                  : () => _deleteExpense(e),
                             ),
                           ],
                         ),
@@ -758,6 +684,135 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _AddExpenseDialog extends ConsumerStatefulWidget {
+  const _AddExpenseDialog({required this.categoryLabels});
+
+  final Map<String, String> categoryLabels;
+
+  @override
+  ConsumerState<_AddExpenseDialog> createState() => _AddExpenseDialogState();
+}
+
+class _AddExpenseDialogState extends ConsumerState<_AddExpenseDialog> {
+  final _amountCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+  String _category = 'supplies';
+  String _paymentType = 'cash';
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final amount = DecimalUtils.tryParse(_amountCtrl.text);
+    if (amount == null || amount <= Decimal.zero) {
+      setState(() => _error = 'To\'g\'ri summa kiriting');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(financeApiProvider)
+          .createExpense(
+            category: _category,
+            amount: amount,
+            paymentType: _paymentType,
+            note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        title: const Text('Yangi xarajat qo\'shish'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: _category,
+                decoration: const InputDecoration(labelText: 'Kategoriya'),
+                items: widget.categoryLabels.entries
+                    .map(
+                      (e) => DropdownMenuItem(
+                        value: e.key,
+                        child: Text(e.value),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _category = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              MoneyField(
+                controller: _amountCtrl,
+                labelText: 'Summa *',
+                suffixText: "so'm",
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'cash', label: Text('Naqd')),
+                  ButtonSegment(value: 'card', label: Text('Karta')),
+                ],
+                selected: {_paymentType},
+                onSelectionChanged: (s) {
+                  setState(() => _paymentType = s.first);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _noteCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Izoh (ixtiyoriy)',
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: const TextStyle(color: AppColors.crimson),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Saqlanmoqda...' : 'Qo\'shish'),
+          ),
+        ],
+      ),
     );
   }
 }

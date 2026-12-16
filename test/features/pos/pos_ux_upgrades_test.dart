@@ -6,6 +6,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_inventory_app/core/config/app_config.dart';
@@ -18,9 +19,11 @@ import 'package:smart_inventory_app/data/local/daos/product_dao.dart';
 import 'package:smart_inventory_app/data/remote/finance_api.dart';
 import 'package:smart_inventory_app/data/remote/sync_api.dart';
 import 'package:smart_inventory_app/features/auth/domain/user_model.dart';
+import 'package:smart_inventory_app/features/auth/presentation/auth_controller.dart';
 import 'package:smart_inventory_app/features/pos/presentation/checkout_sheet.dart';
 import 'package:smart_inventory_app/features/pos/presentation/pos_controller.dart';
 import 'package:smart_inventory_app/features/pos/presentation/pos_screen.dart';
+import 'package:smart_inventory_app/features/scanner/presentation/android_camera_scanner.dart';
 import 'package:smart_inventory_app/sync/connectivity_watcher.dart';
 
 class _MockSyncApi extends Mock implements SyncApi {}
@@ -571,4 +574,115 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
   });
+
+  testWidgets(
+    'PosScreen keeps AndroidCameraScanner and MobileScanner mounted when toggling QR and Narx tekshirish',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = DateTime.utc(2026, 1, 1);
+      final session = TokenResponseModel(
+        accessToken: 'tok',
+        refreshToken: 'ref',
+        tokenType: 'bearer',
+        expiresIn: 1800,
+        user: UserModel(
+          id: 'cashier-1',
+          username: 'cashier',
+          fullName: 'Kassir',
+          role: UserRole.cashier,
+          isActive: true,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          tokenStorageProvider.overrideWithValue(_FakeTokenStorage(session)),
+          appDatabaseProvider.overrideWithValue(db),
+          syncApiProvider.overrideWithValue(_MockSyncApi()),
+          connectivityWatcherProvider.overrideWithValue(
+            _FakeOfflineConnectivity(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(authControllerProvider);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const Scaffold(body: PosScreen()),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byTooltip(AppStringsUz.scannerOpen));
+      await tester.pump();
+
+      expect(find.byType(AndroidCameraScanner), findsOneWidget);
+      expect(find.text('Faqat shtrix-kod'), findsOneWidget);
+
+      final scannerState = tester.state(find.byType(AndroidCameraScanner));
+      final mobileScannerState = tester.state(find.byType(MobileScanner));
+
+      // Enable QR mode: controller and MobileScanner state must stay identical.
+      await tester.tap(find.text('Faqat shtrix-kod'));
+      await tester.pump();
+
+      expect(find.text('QR ham yoqiq'), findsOneWidget);
+      expect(
+        identical(tester.state(find.byType(AndroidCameraScanner)), scannerState),
+        isTrue,
+      );
+      expect(
+        identical(tester.state(find.byType(MobileScanner)), mobileScannerState),
+        isTrue,
+      );
+
+      // Switch to Narx tekshirish: scanner must NOT unmount or lose QR mode.
+      await tester.tap(find.text('Narx tekshirish'));
+      await tester.pump();
+
+      expect(find.text('QR ham yoqiq'), findsOneWidget);
+      expect(
+        identical(tester.state(find.byType(AndroidCameraScanner)), scannerState),
+        isTrue,
+      );
+      expect(
+        identical(tester.state(find.byType(MobileScanner)), mobileScannerState),
+        isTrue,
+      );
+
+      // Switch back to Sotuv: scanner still stays mounted with QR enabled.
+      await tester.tap(find.text('Sotuv'));
+      await tester.pump();
+
+      expect(find.text('QR ham yoqiq'), findsOneWidget);
+      expect(
+        identical(tester.state(find.byType(AndroidCameraScanner)), scannerState),
+        isTrue,
+      );
+      expect(
+        identical(tester.state(find.byType(MobileScanner)), mobileScannerState),
+        isTrue,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    },
+  );
 }

@@ -51,6 +51,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
   String _unitType = 'pcs';
   bool _hasPackage = false;
   bool _initialStockByPackage = false;
+  DateTime? _expiryDate;
   Decimal? _existingStock;
   bool _isQuickPick = false;
   bool _loadingExisting = false;
@@ -63,7 +64,9 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
   String get draftKey => 'product_form:${widget.productId ?? 'new'}';
 
   @override
-  bool get draftEnabled => !_isEditing;
+  bool get draftEnabled =>
+      !_isEditing &&
+      (widget.initialBarcode == null || widget.initialBarcode!.trim().isEmpty);
 
   @override
   Map<String, dynamic> collectDraft() => {
@@ -71,15 +74,17 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
     'barcode': _barcodeController.text,
     'shortCode': _shortCodeController.text,
     'packageName': _packageNameController.text,
-    'packageQty': _packageQtyController.text,
+    if (_hasPackage || _packageQtyController.text != '1')
+      'packageQty': _packageQtyController.text,
     'costPrice': _costPriceController.text,
     'sellingPrice': _sellingPriceController.text,
-    'minStock': _minStockController.text,
+    if (_minStockController.text != '0') 'minStock': _minStockController.text,
     'initialStock': _initialStockController.text,
     'categoryId': _categoryId,
-    'unitType': _unitType,
+    if (_unitType != 'pcs') 'unitType': _unitType,
     'hasPackage': _hasPackage,
     'initialStockByPackage': _initialStockByPackage,
+    'expiryDate': _expiryDate?.toIso8601String(),
     'isQuickPick': _isQuickPick,
   };
 
@@ -103,7 +108,15 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
     _unitType = (data['unitType'] as String?) ?? 'pcs';
     _hasPackage = (data['hasPackage'] as bool?) ?? false;
     _initialStockByPackage = (data['initialStockByPackage'] as bool?) ?? false;
+    final rawExpiry = data['expiryDate'] as String?;
+    _expiryDate = rawExpiry == null ? null : DateTime.tryParse(rawExpiry);
     _isQuickPick = (data['isQuickPick'] as bool?) ?? false;
+  }
+
+  String _formatExpiryDate(DateTime d) {
+    return '${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
   }
 
   @override
@@ -205,6 +218,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       await ref.read(syncEngineProvider.notifier).syncNow();
       if (mounted) {
         setState(() => _categoryId = created['id'] as String?);
+        scheduleDraftSave();
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -222,6 +236,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
   }
 
   Future<void> _save() async {
+    if (_submitting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final spec = UnitSpec.forType(_unitType);
@@ -241,14 +256,27 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       packageName = rawName.isEmpty ? spec.defaultPackageName : rawName;
     }
 
-    final costPrice =
-        DecimalUtils.tryParse(_costPriceController.text) ?? Decimal.zero;
-    final sellingPrice = DecimalUtils.tryParse(_sellingPriceController.text);
-    final minStock =
-        DecimalUtils.tryParse(_minStockController.text) ?? Decimal.zero;
+    final rawCostText = _costPriceController.text.trim();
+    final costPrice = rawCostText.isEmpty
+        ? Decimal.zero
+        : DecimalUtils.tryParse(rawCostText);
+    if (costPrice == null || costPrice < Decimal.zero) {
+      setState(() => _errorText = 'Tannarxni to\'g\'ri kiriting');
+      return;
+    }
 
-    if (sellingPrice == null || sellingPrice < Decimal.zero) {
-      setState(() => _errorText = 'Sotuv narxi to\'g\'ri kiritilishi shart');
+    final sellingPrice = DecimalUtils.tryParse(_sellingPriceController.text);
+    final rawMinText = _minStockController.text.trim();
+    final minStock = rawMinText.isEmpty
+        ? Decimal.zero
+        : DecimalUtils.tryParse(rawMinText);
+    if (minStock == null || minStock < Decimal.zero) {
+      setState(() => _errorText = 'Kam qolish chegarasini to\'g\'ri kiriting');
+      return;
+    }
+
+    if (sellingPrice == null || sellingPrice <= Decimal.zero) {
+      setState(() => _errorText = 'Sotuv narxi 0 dan katta bo\'lishi shart');
       return;
     }
 
@@ -262,6 +290,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
         );
         return;
       }
+    }
+
+    if (!_isEditing &&
+        _expiryDate != null &&
+        (initialInputQty == null || initialInputQty <= Decimal.zero)) {
+      setState(
+        () => _errorText =
+            'Srok ko\'rsatilganda boshlang\'ich qoldiq 0 dan katta bo\'lishi kerak',
+      );
+      return;
     }
 
     setState(() {
@@ -318,25 +356,31 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
             inputCost: usePkgMode
                 ? DecimalUtils.roundMoney(costPrice * packageQty)
                 : DecimalUtils.roundMoney(costPrice),
+            expiryDate: _expiryDate,
           );
-          final receiptRes = await ref
-              .read(inventoryControllerProvider)
-              .submitOfflineReceipt(
-                lines: [draft],
-                supplierNote: "Boshlang'ich qoldiq",
-              );
-          final qtyLabel = DecimalUtils.formatQty(
-            draft.resolvedBaseQty,
-            unitType: _unitType,
-          );
-          snackMessage = switch (receiptRes.status) {
-            ReceiptSubmitStatus.synced =>
-              'Tovar qo\'shildi va +$qtyLabel omborga kirim qilindi!',
-            ReceiptSubmitStatus.queuedOffline =>
-              'Tovar qo\'shildi, boshlang\'ich qoldiq (+$qtyLabel) sinxron navbatiga qo\'shildi!',
-            ReceiptSubmitStatus.syncError =>
-              'Tovar qo\'shildi, lekin kirim sinxronlanmadi: ${receiptRes.errorMessage ?? 'xatolik'}',
-          };
+          try {
+            final receiptRes = await ref
+                .read(inventoryControllerProvider)
+                .submitOfflineReceipt(
+                  lines: [draft],
+                  supplierNote: "Boshlang'ich qoldiq",
+                );
+            final qtyLabel = DecimalUtils.formatQty(
+              draft.resolvedBaseQty,
+              unitType: _unitType,
+            );
+            snackMessage = switch (receiptRes.status) {
+              ReceiptSubmitStatus.synced =>
+                'Tovar qo\'shildi va +$qtyLabel omborga kirim qilindi!',
+              ReceiptSubmitStatus.queuedOffline =>
+                'Tovar qo\'shildi, boshlang\'ich qoldiq (+$qtyLabel) sinxron navbatiga qo\'shildi!',
+              ReceiptSubmitStatus.syncError =>
+                'Tovar qo\'shildi, lekin kirim sinxronlanmadi: ${receiptRes.errorMessage ?? 'xatolik'}',
+            };
+          } catch (_) {
+            snackMessage =
+                'Tovar qo\'shildi, lekin boshlang\'ich qoldiq kiritilmadi — Kirim sahifasidan qo\'shing';
+          }
         }
       }
 
@@ -364,6 +408,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
   }
 
   Future<void> _deleteProduct() async {
+    if (_submitting) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
@@ -433,6 +478,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       DecimalUtils.roundMoney(rounded100),
     );
     setState(() {});
+    scheduleDraftSave();
   }
 
   @override
@@ -683,10 +729,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                                 },
                                 labelText:
                                     '1 ${spec.shortLabel} sotuv narxi (so\'m) *',
-                                validator: (v) =>
-                                    DecimalUtils.tryParse(v) == null
-                                    ? 'Narx kiriting'
-                                    : null,
+                                validator: (v) {
+                                  final parsed = DecimalUtils.tryParse(v);
+                                  if (parsed == null || parsed <= Decimal.zero) {
+                                    return 'Narx kiriting (> 0)';
+                                  }
+                                  return null;
+                                },
                               ),
                             ),
                           ],
@@ -744,6 +793,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                           inputFormatters: [
                             DecimalTextInputFormatter(decimalRange: 3),
                           ],
+                          onChanged: (_) => scheduleDraftSave(),
                           decoration: InputDecoration(
                             labelText:
                                 'Kam qolish chegarasi (${spec.shortLabel})',
@@ -792,9 +842,12 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                                 ),
                               ],
                               selected: <bool>{_initialStockByPackage},
-                              onSelectionChanged: (sel) => setState(
-                                () => _initialStockByPackage = sel.first,
-                              ),
+                              onSelectionChanged: (sel) {
+                                setState(
+                                  () => _initialStockByPackage = sel.first,
+                                );
+                                scheduleDraftSave();
+                              },
                             ),
                           ],
                           const SizedBox(height: 10),
@@ -838,12 +891,78 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                                     )
                                     .toList(growable: false),
                           ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () async {
+                                    final now = DateTime.now();
+                                    final picked = await showDatePicker(
+                                      context: context,
+                                      initialDate:
+                                          _expiryDate ??
+                                          now.add(const Duration(days: 30)),
+                                      firstDate: now.subtract(
+                                        const Duration(days: 365),
+                                      ),
+                                      lastDate: now.add(
+                                        const Duration(days: 3650),
+                                      ),
+                                    );
+                                    if (picked != null && mounted) {
+                                      setState(() {
+                                        _expiryDate = DateTime(
+                                          picked.year,
+                                          picked.month,
+                                          picked.day,
+                                        );
+                                        _errorText = null;
+                                      });
+                                      scheduleDraftSave();
+                                    }
+                                  },
+                                  icon: const Icon(
+                                    Icons.event_outlined,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    _expiryDate == null
+                                        ? 'Yaroqlilik muddati — srok (ixtiyoriy)'
+                                        : 'Srok: ${_formatExpiryDate(_expiryDate!)}',
+                                  ),
+                                ),
+                              ),
+                              if (_expiryDate != null)
+                                IconButton(
+                                  icon: const Icon(Icons.clear, size: 18),
+                                  tooltip: 'Srokni tozalash',
+                                  onPressed: () {
+                                    setState(() {
+                                      _expiryDate = null;
+                                      _errorText = null;
+                                    });
+                                    scheduleDraftSave();
+                                  },
+                                ),
+                            ],
+                          ),
+                          if (_expiryDate != null &&
+                              initialBaseQty == null) ...[
+                            const SizedBox(height: 10),
+                            const AppAlertBanner(
+                              message:
+                                  'Srok saqlanishi uchun boshlang\'ich qoldiqni ham kiriting (0 dan katta).',
+                              tone: AppAlertTone.warning,
+                            ),
+                          ],
                           if (initialBaseQty != null) ...[
                             const SizedBox(height: 10),
                             AppAlertBanner(
                               message:
                                   'Omborga darhol qo\'shiladi: +${DecimalUtils.formatQty(initialBaseQty, unitType: _unitType)}'
-                                  '${usePkgInitial && parsedInitialInput != null ? ' (${DecimalUtils.formatQty(parsedInitialInput)} $packNameDisplay)' : ''}',
+                                  '${usePkgInitial && parsedInitialInput != null ? ' (${DecimalUtils.formatQty(parsedInitialInput)} $packNameDisplay)' : ''}'
+                                  '${_expiryDate != null ? ' • Srok: ${_formatExpiryDate(_expiryDate!)}' : ''}',
                               tone: AppAlertTone.success,
                             ),
                           ],

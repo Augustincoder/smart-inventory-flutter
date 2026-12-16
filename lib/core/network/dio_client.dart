@@ -17,6 +17,8 @@ final dioProvider = Provider<Dio>((ref) {
   final baseUrl = ref.watch(apiBaseUrlProvider);
   final tokenStorage = ref.watch(tokenStorageProvider);
 
+  final prefs = ref.watch(sharedPreferencesProvider);
+
   final dio = Dio(
     BaseOptions(
       baseUrl: baseUrl,
@@ -43,10 +45,26 @@ final dioProvider = Provider<Dio>((ref) {
     ),
   );
 
+  // Separate Dio without AuthQueuedInterceptor so replaying a 401 request
+  // never re-enters _errorQueue and deadlocks QueuedInterceptor.
+  final retryDio = Dio(
+    BaseOptions(
+      baseUrl: baseUrl,
+      connectTimeout: AppConfig.connectTimeout,
+      receiveTimeout: AppConfig.receiveTimeout,
+      sendTimeout: AppConfig.sendTimeout,
+      headers: const <String, String>{
+        'Content-Type': 'application/json; charset=utf-8',
+        'Accept': 'application/json',
+      },
+    ),
+  );
+  retryDio.interceptors.add(OfflineCacheInterceptor(prefs));
+
   dio.interceptors.add(
     AuthQueuedInterceptor(
       tokenStorage: tokenStorage,
-      mainDio: dio,
+      retryDio: retryDio,
       refreshDio: refreshDio,
       onSessionExpired: () => ref.read(sessionExpiredCallbackProvider)(),
     ),
@@ -54,13 +72,12 @@ final dioProvider = Provider<Dio>((ref) {
 
   // Offline-first reads: successful GETs are persisted and replayed only when
   // the network request itself fails, so online users always see fresh data.
-  dio.interceptors.add(
-    OfflineCacheInterceptor(ref.watch(sharedPreferencesProvider)),
-  );
+  dio.interceptors.add(OfflineCacheInterceptor(prefs));
 
   ref.onDispose(() {
     dio.close();
     refreshDio.close();
+    retryDio.close();
   });
 
   return dio;
@@ -71,7 +88,7 @@ final dioProvider = Provider<Dio>((ref) {
 class AuthQueuedInterceptor extends QueuedInterceptor {
   AuthQueuedInterceptor({
     required this._tokenStorage,
-    required this._mainDio,
+    required this._retryDio,
     required this._refreshDio,
     required this._onSessionExpired,
   });
@@ -80,7 +97,7 @@ class AuthQueuedInterceptor extends QueuedInterceptor {
   static const String _retriedExtra = 'retried';
 
   final TokenStorage _tokenStorage;
-  final Dio _mainDio;
+  final Dio _retryDio;
   final Dio _refreshDio;
   final VoidCallback _onSessionExpired;
 
@@ -139,11 +156,13 @@ class AuthQueuedInterceptor extends QueuedInterceptor {
 
     final refreshToken = await _tokenStorage.getRefreshToken();
     if (refreshToken == null || refreshToken.isEmpty) {
+      await _tokenStorage.clearAll();
       _onSessionExpired();
       handler.next(err);
       return;
     }
 
+    final TokenResponseModel session;
     try {
       final refreshResponse = await _refreshDio.post<Map<String, dynamic>>(
         '/api/v1/auth/refresh',
@@ -155,22 +174,32 @@ class AuthQueuedInterceptor extends QueuedInterceptor {
 
       final body = refreshResponse.data;
       if (body == null) {
+        await _tokenStorage.clearAll();
         _onSessionExpired();
         handler.next(err);
         return;
       }
 
-      final session = TokenResponseModel.fromJson(body);
+      session = TokenResponseModel.fromJson(body);
       await _tokenStorage.saveSession(session);
-
-      final retriedResponse = await _retryRequest(options, session.accessToken);
-      handler.resolve(retriedResponse);
     } on DioException catch (refreshErr) {
       final refreshStatus = refreshErr.response?.statusCode;
       if (refreshStatus == 401 || refreshStatus == 403) {
+        await _tokenStorage.clearAll();
         _onSessionExpired();
       }
       handler.next(err);
+      return;
+    } catch (_) {
+      handler.next(err);
+      return;
+    }
+
+    try {
+      final retriedResponse = await _retryRequest(options, session.accessToken);
+      handler.resolve(retriedResponse);
+    } on DioException catch (retryErr) {
+      handler.next(retryErr);
     } catch (_) {
       handler.next(err);
     }
@@ -185,7 +214,7 @@ class AuthQueuedInterceptor extends QueuedInterceptor {
     final extra = Map<String, dynamic>.from(options.extra)
       ..[_retriedExtra] = true;
 
-    return _mainDio.fetch<dynamic>(
+    return _retryDio.fetch<dynamic>(
       options.copyWith(headers: headers, extra: extra),
     );
   }

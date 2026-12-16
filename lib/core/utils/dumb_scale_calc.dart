@@ -43,8 +43,10 @@ abstract final class DumbScaleCalc {
     required Decimal quantity,
     required Decimal unitPrice,
   }) {
-    if (unitPrice < Decimal.zero) {
-      throw const DumbScaleException('Narx manfiy bo\'lishi mumkin emas');
+    if (unitPrice <= Decimal.zero) {
+      throw const DumbScaleException(
+        'Sotuv narxi 0 dan katta bo\'lishi kerak',
+      );
     }
     if (quantity < minQty) {
       throw const DumbScaleException(

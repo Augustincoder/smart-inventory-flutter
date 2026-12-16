@@ -338,7 +338,8 @@ class _StandaloneStockReceiptScreenState
 
     if (result == null || !mounted) return;
     if (result.committed) {
-      context.go('/owner/inventory');
+      await clearDraft();
+      if (mounted) context.go(_backRoute);
       return;
     }
 
@@ -356,7 +357,7 @@ class _StandaloneStockReceiptScreenState
   }
 
   Future<void> _saveReceipt() async {
-    if (_lines.isEmpty) return;
+    if (_submitting || _lines.isEmpty) return;
     setState(() => _submitting = true);
     try {
       final result = await ref
@@ -716,28 +717,31 @@ class _StandaloneStockReceiptScreenState
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'paid', label: Text('To\'landi')),
-                    ButtonSegment(value: 'unpaid', label: Text('Qarzga')),
-                    ButtonSegment(value: 'partial', label: Text('Qisman')),
-                  ],
-                  selected: {_paymentStatus},
-                  onSelectionChanged: (s) {
-                    setState(() => _paymentStatus = s.first);
-                    scheduleDraftSave();
-                  },
-                ),
-                if (_paymentStatus == 'partial') ...[
-                  const SizedBox(height: 8),
-                  MoneyField(
-                    controller: _paidAmountController,
-                    labelText: 'To\'langan summa (so\'m)',
-                    isDense: true,
-                    onChanged: (_) => scheduleDraftSave(),
+                if (ref.watch(authControllerProvider).user?.role ==
+                    UserRole.owner) ...[
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'paid', label: Text('To\'landi')),
+                      ButtonSegment(value: 'unpaid', label: Text('Qarzga')),
+                      ButtonSegment(value: 'partial', label: Text('Qisman')),
+                    ],
+                    selected: {_paymentStatus},
+                    onSelectionChanged: (s) {
+                      setState(() => _paymentStatus = s.first);
+                      scheduleDraftSave();
+                    },
                   ),
+                  if (_paymentStatus == 'partial') ...[
+                    const SizedBox(height: 8),
+                    MoneyField(
+                      controller: _paidAmountController,
+                      labelText: 'To\'langan summa (so\'m)',
+                      isDense: true,
+                      onChanged: (_) => scheduleDraftSave(),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                 ],
-                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
@@ -868,8 +872,10 @@ class _QuickCreateProductSheetState
       );
       return;
     }
-    if (sellingPrice == null || sellingPrice < Decimal.zero) {
-      setState(() => _errorText = 'Sotuv narxini to\'g\'ri kiriting');
+    if (sellingPrice == null || sellingPrice <= Decimal.zero) {
+      setState(
+        () => _errorText = 'Sotuv narxi 0 dan katta bo\'lishi shart',
+      );
       return;
     }
 

@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/offline_cache.dart';
 import '../../../core/security/token_storage.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/remote/auth_api.dart';
@@ -107,6 +109,15 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  Future<void> _clearOfflineHttpCache() async {
+    try {
+      final prefs = ref.read(sharedPreferencesProvider);
+      await OfflineCacheInterceptor.clearAll(prefs);
+    } catch (_) {
+      // Isolated tests that do not override sharedPreferencesProvider skip cleanly.
+    }
+  }
+
   Future<bool> login({
     required String username,
     required String password,
@@ -124,9 +135,13 @@ class AuthController extends Notifier<AuthState> {
       );
       if (!ref.mounted) return false;
 
-      // Prevent cross-user data/cost_price leaks when logging in after session expiry.
+      // Prevent cross-user data/cost_price leaks when logging in after session
+      // expiry, role downgrade, or a stray in-flight pull after logout.
       final prevUserId = await db.syncDao.getMeta('current_user_id');
-      if (prevUserId != null && prevUserId != session.user.id) {
+      final prevRole = await db.syncDao.getMeta('current_user_role');
+      final userChanged = prevUserId != null && prevUserId != session.user.id;
+      final roleChanged = prevRole != null && prevRole != session.user.role.value;
+      if (userChanged) {
         final unsynced = await db.syncDao.getUnsyncedCount();
         if (unsynced > 0) {
           if (!ref.mounted) return false;
@@ -138,6 +153,13 @@ class AuthController extends Notifier<AuthState> {
           return false;
         }
         await db.clearAllTables();
+        await _clearOfflineHttpCache();
+      } else if (prevUserId == null || roleChanged) {
+        final unsynced = await db.syncDao.getUnsyncedCount();
+        if (unsynced == 0) {
+          await db.clearAllTables();
+        }
+        await _clearOfflineHttpCache();
       }
 
       await tokenStorage.saveSession(session);
@@ -175,9 +197,11 @@ class AuthController extends Notifier<AuthState> {
       return LogoutBlockedUnsynced(unsyncedCount);
     }
 
+    // Flip auth state first so any in-flight SyncEngine pull/push aborts before writing.
+    state = const AuthState.unauthenticated();
     await tokenStorage.clearAll();
     await db.clearAllTables();
-    state = const AuthState.unauthenticated();
+    await _clearOfflineHttpCache();
     return const LogoutSuccess();
   }
 

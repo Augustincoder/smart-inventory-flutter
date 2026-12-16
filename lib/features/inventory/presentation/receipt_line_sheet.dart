@@ -1,4 +1,5 @@
 import 'package:decimal/decimal.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
@@ -7,6 +8,8 @@ import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
+import '../../auth/domain/user_model.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../domain/receipt_models.dart';
 
 enum _CostBasis { perUnit, perPackage, totalLine }
@@ -236,6 +239,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
   void _onModeChanged(ReceiptInputMode newMode) {
     if (newMode == _mode) return;
     final currentCosts = _computeCosts();
+    final pack = _effectivePackQty;
     setState(() {
       _mode = newMode;
       _errorText = null;
@@ -243,16 +247,22 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
           _costBasis == _CostBasis.perPackage) {
         _costBasis = _CostBasis.perUnit;
       } else if (newMode == ReceiptInputMode.package &&
-          _costBasis == _CostBasis.perUnit) {
+          _costBasis == _CostBasis.perUnit &&
+          pack != null) {
         _costBasis = _CostBasis.perPackage;
       }
 
       if (currentCosts != null && _costController.text.trim().isNotEmpty) {
-        final converted = switch (_costBasis) {
-          _CostBasis.perUnit => currentCosts.perUnit,
-          _CostBasis.perPackage => currentCosts.perPackage,
-          _CostBasis.totalLine => currentCosts.lineTotal,
-        };
+        final Decimal converted;
+        if (_costBasis == _CostBasis.perPackage) {
+          converted = newMode == ReceiptInputMode.package && pack != null
+              ? DecimalUtils.roundMoney(currentCosts.perUnit * pack)
+              : currentCosts.perPackage;
+        } else if (_costBasis == _CostBasis.perUnit) {
+          converted = currentCosts.perUnit;
+        } else {
+          converted = currentCosts.lineTotal;
+        }
         _costController.text = converted == Decimal.zero
             ? ''
             : DecimalUtils.toInputMoneyString(converted);
@@ -753,41 +763,64 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                 },
               ),
             ],
-            const SizedBox(height: AppSpacing.sm),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              title: const Text(
-                'Sotuv narxini ham yangilash',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-              value: _updateSellingPrice,
-              onChanged: (v) {
-                setState(() {
-                  _updateSellingPrice = v;
-                  if (v &&
-                      costs != null &&
-                      widget.sellingPrice != null &&
-                      costs.perUnit > widget.defaultUnitCost &&
-                      widget.defaultUnitCost > Decimal.zero) {
-                    final delta = costs.perUnit - widget.defaultUnitCost;
-                    final suggested = DecimalUtils.roundMoney(
-                      widget.sellingPrice! + delta,
-                    );
-                    _newSellingPriceController.text =
-                        DecimalUtils.toInputMoneyString(suggested);
-                  }
-                });
+            Builder(
+              builder: (ctx) {
+                var isOwner = true;
+                try {
+                  isOwner =
+                      ProviderScope.containerOf(ctx, listen: false)
+                          .read(authControllerProvider)
+                          .user
+                          ?.role ==
+                      UserRole.owner;
+                } catch (_) {}
+                if (!isOwner) return const SizedBox.shrink();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: AppSpacing.sm),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text(
+                        'Sotuv narxini ham yangilash',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      value: _updateSellingPrice,
+                      onChanged: (v) {
+                        setState(() {
+                          _updateSellingPrice = v;
+                          if (v &&
+                              costs != null &&
+                              widget.sellingPrice != null &&
+                              costs.perUnit > widget.defaultUnitCost &&
+                              widget.defaultUnitCost > Decimal.zero) {
+                            final delta =
+                                costs.perUnit - widget.defaultUnitCost;
+                            final suggested = DecimalUtils.roundMoney(
+                              widget.sellingPrice! + delta,
+                            );
+                            _newSellingPriceController.text =
+                                DecimalUtils.toInputMoneyString(suggested);
+                          }
+                        });
+                      },
+                    ),
+                    if (_updateSellingPrice) ...[
+                      const SizedBox(height: 6),
+                      MoneyField(
+                        controller: _newSellingPriceController,
+                        labelText: 'Yangi sotuv narxi (so\'m)',
+                        isDense: true,
+                      ),
+                    ],
+                  ],
+                );
               },
             ),
-            if (_updateSellingPrice) ...[
-              const SizedBox(height: 6),
-              MoneyField(
-                controller: _newSellingPriceController,
-                labelText: 'Yangi sotuv narxi (so\'m)',
-                isDense: true,
-              ),
-            ],
             const SizedBox(height: AppSpacing.sm),
             Row(
               children: [

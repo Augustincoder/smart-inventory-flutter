@@ -11,6 +11,7 @@ import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/money_input_formatter.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
 import '../../../data/local/app_database.dart';
@@ -19,6 +20,8 @@ import '../../../data/local/daos/product_dao.dart';
 import '../../../data/remote/catalog_api.dart';
 import '../../../data/remote/inventory_api.dart';
 import '../../../sync/sync_engine.dart';
+import '../../auth/domain/user_model.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../products/domain/unit_presets.dart';
 import '../../products/presentation/widgets/package_editor.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
@@ -74,6 +77,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
 
   bool _loading = true;
   bool _submitting = false;
+  bool _confirming = false;
   String? _errorText;
   ParsedInvoiceDto? _parsed;
   List<InvoiceReviewLine> _lines = <InvoiceReviewLine>[];
@@ -244,12 +248,14 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
       unitType: line.unitType,
       packageName: line.packageName,
       packageQty: line.packageQty,
-      defaultUnitCost: line.inputCost,
+      defaultUnitCost: line.matchedCostPrice ?? line.resolvedUnitCost,
       initialQty: line.inputQty,
       initialCost: line.inputCost,
       initialMode: line.inputMode,
       initialPackageQtyOverride: line.packageQtyOverride,
       sellingPrice: line.sellingPrice,
+      initialExpiryDate: line.expiryDate,
+      initialNewSellingPrice: line.newSellingPrice,
     );
     if (draft != null && mounted) {
       setState(() {
@@ -258,6 +264,11 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
           inputQty: draft.inputQty,
           inputCost: draft.inputCost,
           packageQtyOverride: draft.packageQtyOverride,
+          clearPackageQtyOverride: draft.packageQtyOverride == null,
+          expiryDate: draft.expiryDate,
+          clearExpiryDate: draft.expiryDate == null,
+          newSellingPrice: draft.newSellingPrice,
+          clearNewSellingPrice: draft.newSellingPrice == null,
           clearWarning: true,
         );
       });
@@ -269,9 +280,12 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
     if (picked == null || !mounted) return;
     final p = picked.product;
     final current = _lines[index];
+    final hasPack =
+        p.packageQty > Decimal.one ||
+        (current.packageQtyOverride != null &&
+            current.packageQtyOverride! > Decimal.one);
     final nextMode =
-        current.inputMode == ReceiptInputMode.package &&
-            p.packageQty > Decimal.one
+        current.inputMode == ReceiptInputMode.package && hasPack
         ? ReceiptInputMode.package
         : ReceiptInputMode.unit;
     setState(() {
@@ -282,6 +296,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
         packageName: p.packageName,
         packageQty: p.packageQty,
         sellingPrice: p.sellingPrice,
+        matchedCostPrice: p.costPrice,
         inputMode: nextMode,
         confidence: 'high',
         clearWarning: true,
@@ -297,6 +312,10 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
       builder: (_) => _QuickCreateProductSheet(initialLine: line),
     );
     if (created != null && mounted) {
+      final hasPack =
+          created.packageQty > Decimal.one ||
+          (line.packageQtyOverride != null &&
+              line.packageQtyOverride! > Decimal.one);
       setState(() {
         _lines[index] = line.copyWith(
           matchedProductId: created.id,
@@ -305,9 +324,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
           packageName: created.packageName,
           packageQty: created.packageQty,
           sellingPrice: created.sellingPrice,
+          matchedCostPrice: created.costPrice,
           inputMode:
-              line.inputMode == ReceiptInputMode.package &&
-                  created.packageQty > Decimal.one
+              line.inputMode == ReceiptInputMode.package && hasPack
               ? ReceiptInputMode.package
               : ReceiptInputMode.unit,
           confidence: 'high',
@@ -343,10 +362,13 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
             packageName: p.packageName,
             packageQty: p.packageQty,
             sellingPrice: p.sellingPrice,
+            matchedCostPrice: p.costPrice,
             inputMode: draft.inputMode,
             inputQty: draft.inputQty,
             inputCost: draft.inputCost,
             packageQtyOverride: draft.packageQtyOverride,
+            expiryDate: draft.expiryDate,
+            newSellingPrice: draft.newSellingPrice,
             confidence: 'high',
           ),
         );
@@ -377,6 +399,8 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
   }
 
   void _appendToReceipt() {
+    if (_submitting || _confirming) return;
+    setState(() => _submitting = true);
     final drafts = _includedLines
         .map((l) => l.toReceiptLineDraft())
         .toList(growable: false);
@@ -389,29 +413,36 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
   }
 
   Future<void> _confirmAndSubmit() async {
+    if (_submitting || _confirming) return;
     final included = _includedLines;
     if (included.isEmpty || _unmatchedIncludedCount > 0) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Kirimni tasdiqlash'),
-        content: Text(
-          '${included.length} ta tovar omborga kirim qilinadi.\n'
-          'Jami summa: ${DecimalUtils.formatUzs(_includedTotalCost)}',
+    _confirming = true;
+    final bool? confirmed;
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: const Text('Kirimni tasdiqlash'),
+          content: Text(
+            '${included.length} ta tovar omborga kirim qilinadi.\n'
+            'Jami summa: ${DecimalUtils.formatUzs(_includedTotalCost)}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text(AppStringsUz.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text(AppStringsUz.aiInvoiceConfirmSubmit),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text(AppStringsUz.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: const Text(AppStringsUz.aiInvoiceConfirmSubmit),
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      _confirming = false;
+    }
     if (confirmed != true || !mounted) return;
 
     setState(() => _submitting = true);
@@ -1153,7 +1184,9 @@ class _QuickCreateProductSheetState
     final baseCost = line.resolvedUnitCost;
     _costController = TextEditingController(
       text: baseCost > Decimal.zero
-          ? DecimalUtils.toApiMoneyString(baseCost)
+          ? MoneyInputFormatter.format(
+              DecimalUtils.toInputMoneyString(baseCost),
+            )
           : '',
     );
     final suggestedSelling = baseCost > Decimal.zero
@@ -1161,7 +1194,9 @@ class _QuickCreateProductSheetState
         : Decimal.zero;
     _sellingController = TextEditingController(
       text: suggestedSelling > Decimal.zero
-          ? DecimalUtils.toApiMoneyString(suggestedSelling)
+          ? MoneyInputFormatter.format(
+              DecimalUtils.toInputMoneyString(suggestedSelling),
+            )
           : '',
     );
   }
@@ -1208,8 +1243,12 @@ class _QuickCreateProductSheetState
   }
 
   Future<void> _save() async {
+    if (_submitting) return;
     final name = _nameController.text.trim();
-    final cost = DecimalUtils.tryParse(_costController.text) ?? Decimal.zero;
+    final rawCostText = _costController.text.trim();
+    final cost = rawCostText.isEmpty
+        ? Decimal.zero
+        : DecimalUtils.tryParse(rawCostText);
     final selling = DecimalUtils.tryParse(_sellingController.text);
     final spec = UnitSpec.forType(_unitType);
     final pack = ResolvedPackage.resolve(
@@ -1230,8 +1269,12 @@ class _QuickCreateProductSheetState
       );
       return;
     }
-    if (selling == null || selling < Decimal.zero) {
-      setState(() => _errorText = 'Sotuv narxini kiriting');
+    if (cost == null || cost < Decimal.zero) {
+      setState(() => _errorText = 'Tannarxni to\'g\'ri kiriting');
+      return;
+    }
+    if (selling == null || selling <= Decimal.zero) {
+      setState(() => _errorText = 'Sotuv narxi 0 dan katta bo\'lishi shart');
       return;
     }
 
@@ -1347,13 +1390,16 @@ class _QuickCreateProductSheetState
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
-                Expanded(
-                  child: MoneyField(
-                    controller: _costController,
-                    labelText: '1 ${spec.shortLabel} tannarxi',
+                if (ref.watch(authControllerProvider).user?.role ==
+                    UserRole.owner) ...[
+                  Expanded(
+                    child: MoneyField(
+                      controller: _costController,
+                      labelText: '1 ${spec.shortLabel} tannarxi',
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   child: MoneyField(
                     controller: _sellingController,

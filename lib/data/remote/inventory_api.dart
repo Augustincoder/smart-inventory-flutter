@@ -13,6 +13,16 @@ final inventoryApiProvider = Provider<InventoryApi>((ref) {
   return InventoryApi(ref.watch(dioProvider));
 });
 
+Decimal _dec(dynamic raw, [String fallback = '0']) {
+  if (raw == null) return Decimal.parse(fallback);
+  return Decimal.tryParse(raw.toString()) ?? Decimal.parse(fallback);
+}
+
+Decimal? _decOrNull(dynamic raw) {
+  if (raw == null) return null;
+  return Decimal.tryParse(raw.toString());
+}
+
 class AdjustmentResponseDto {
   const AdjustmentResponseDto({
     required this.status,
@@ -24,8 +34,8 @@ class AdjustmentResponseDto {
 
   factory AdjustmentResponseDto.fromJson(Map<String, dynamic> json) {
     return AdjustmentResponseDto(
-      status: json['status'] as String,
-      currentStock: Decimal.parse(json['current_stock'].toString()),
+      status: (json['status'] as String?) ?? 'ok',
+      currentStock: _dec(json['current_stock']),
     );
   }
 }
@@ -73,29 +83,17 @@ class ParsedInvoiceLineDto {
       matchedProductName: json['matched_product_name'] as String?,
       matchedUnitType: json['matched_unit_type'] as String?,
       matchedPackageName: json['matched_package_name'] as String?,
-      matchedPackageQty:
-          json['matched_package_qty'] == null
-              ? null
-              : Decimal.parse(json['matched_package_qty'].toString()),
-      matchedSellingPrice:
-          json['matched_selling_price'] == null
-              ? null
-              : Decimal.parse(json['matched_selling_price'].toString()),
-      matchedCostPrice:
-          json['matched_cost_price'] == null
-              ? null
-              : Decimal.parse(json['matched_cost_price'].toString()),
-      packageSize:
-          json['package_size'] == null
-              ? null
-              : Decimal.parse(json['package_size'].toString()),
+      matchedPackageQty: _decOrNull(json['matched_package_qty']),
+      matchedSellingPrice: _decOrNull(json['matched_selling_price']),
+      matchedCostPrice: _decOrNull(json['matched_cost_price']),
+      packageSize: _decOrNull(json['package_size']),
       inputMode:
           modeRaw == 'package'
               ? ReceiptInputMode.package
               : ReceiptInputMode.unit,
-      inputQty: Decimal.parse(json['input_qty'].toString()),
-      inputCost: Decimal.parse(json['input_cost'].toString()),
-      lineTotal: Decimal.parse(json['line_total'].toString()),
+      inputQty: _dec(json['input_qty']),
+      inputCost: _dec(json['input_cost']),
+      lineTotal: _dec(json['line_total']),
       confidence: (json['confidence'] as String?) ?? 'medium',
       warning: json['warning'] as String?,
     );
@@ -125,13 +123,8 @@ class ParsedInvoiceDto {
     return ParsedInvoiceDto(
       supplierNote: json['supplier_note'] as String?,
       invoiceDate: json['invoice_date'] as String?,
-      extractedGrandTotal:
-          json['extracted_grand_total'] == null
-              ? null
-              : Decimal.parse(json['extracted_grand_total'].toString()),
-      computedGrandTotal: Decimal.parse(
-        json['computed_grand_total'].toString(),
-      ),
+      extractedGrandTotal: _decOrNull(json['extracted_grand_total']),
+      computedGrandTotal: _dec(json['computed_grand_total']),
       warnings: rawWarnings.map((w) => w.toString()).toList(growable: false),
       items: rawItems
           .map(

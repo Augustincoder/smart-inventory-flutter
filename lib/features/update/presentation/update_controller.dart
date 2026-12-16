@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/update/app_updater_channel.dart';
 import '../../../data/remote/app_update_api.dart';
@@ -20,8 +21,8 @@ enum UpdateDownloadStage {
 class UpdateState {
   const UpdateState({
     this.stage = UpdateDownloadStage.idle,
-    this.installedVersionName = '1.2.5',
-    this.installedVersionCode = 2026121402,
+    this.installedVersionName = '1.2.7',
+    this.installedVersionCode = 2026121601,
     this.availableUpdate,
     this.progress = 0.0,
     this.downloadedBytes = 0,
@@ -241,8 +242,10 @@ class UpdateController extends Notifier<UpdateState> {
         final expectedSha = event.sha256?.trim().toLowerCase();
         if (expectedSha != null &&
             expectedSha.isNotEmpty &&
-            _verifiedPath != path &&
-            !_verifyingDownload) {
+            _verifiedPath != path) {
+          if (_verifyingDownload) {
+            return;
+          }
           _verifyingDownload = true;
           state = state.copyWith(
             stage: UpdateDownloadStage.verifying,
@@ -257,20 +260,40 @@ class UpdateController extends Notifier<UpdateState> {
                 .read(appUpdaterChannelProvider)
                 .computeFileSha256(path);
             if (!ref.mounted) return;
-            if (actualSha != null && actualSha.toLowerCase() != expectedSha) {
+            if (actualSha == null ||
+                actualSha.isEmpty ||
+                actualSha.toLowerCase() != expectedSha) {
               await ref
                   .read(appUpdaterChannelProvider)
                   .cancelBackgroundDownload();
               if (!ref.mounted) return;
+              _verifiedPath = null;
               state = state.copyWith(
                 stage: UpdateDownloadStage.error,
                 bytesPerSecond: 0,
+                clearDownload: true,
                 errorMessage:
                     'Yuklangan fayl tekshiruvdan o\'tmadi. Qayta urinib ko\'ring.',
               );
               return;
             }
             _verifiedPath = path;
+          } catch (_) {
+            try {
+              await ref
+                  .read(appUpdaterChannelProvider)
+                  .cancelBackgroundDownload();
+            } catch (_) {}
+            if (!ref.mounted) return;
+            _verifiedPath = null;
+            state = state.copyWith(
+              stage: UpdateDownloadStage.error,
+              bytesPerSecond: 0,
+              clearDownload: true,
+              errorMessage:
+                  'Yuklangan faylni tekshirib bo\'lmadi. Qayta urinib ko\'ring.',
+            );
+            return;
           } finally {
             _verifyingDownload = false;
           }
@@ -340,32 +363,34 @@ class UpdateController extends Notifier<UpdateState> {
     _isChecking = true;
     final wasDownloading = state.stage == UpdateDownloadStage.downloading;
 
-    final channel = ref.read(appUpdaterChannelProvider);
-    final info = await channel.getAppInfo();
-
-    if (!silent) {
-      state = state.copyWith(
-        stage: wasDownloading
-            ? UpdateDownloadStage.downloading
-            : UpdateDownloadStage.checking,
-        installedVersionName: info.versionName,
-        installedVersionCode: info.versionCode,
-        clearError: true,
-      );
-    } else {
-      state = state.copyWith(
-        installedVersionName: info.versionName,
-        installedVersionCode: info.versionCode,
-      );
-    }
-
     try {
+      final channel = ref.read(appUpdaterChannelProvider);
+      final info = await channel.getAppInfo();
+      if (!ref.mounted) return null;
+
+      if (!silent) {
+        state = state.copyWith(
+          stage: wasDownloading
+              ? UpdateDownloadStage.downloading
+              : UpdateDownloadStage.checking,
+          installedVersionName: info.versionName,
+          installedVersionCode: info.versionCode,
+          clearError: true,
+        );
+      } else {
+        state = state.copyWith(
+          installedVersionName: info.versionName,
+          installedVersionCode: info.versionCode,
+        );
+      }
+
       final result = await ref
           .read(appUpdateApiProvider)
           .checkUpdate(
             currentVersionCode: info.versionCode,
             abi: info.primaryAbi,
           );
+      if (!ref.mounted) return null;
       final available = result.updateAvailable;
       // Keep the "downloaded" state when the APK we already have on disk is
       // exactly the version the server is offering. Without this, a silent
@@ -399,6 +424,7 @@ class UpdateController extends Notifier<UpdateState> {
       );
       return result;
     } on ApiException catch (e) {
+      if (!ref.mounted) return null;
       state = state.copyWith(
         stage: silent ? UpdateDownloadStage.idle : UpdateDownloadStage.error,
         errorMessage: silent ? null : e.message,
@@ -406,6 +432,7 @@ class UpdateController extends Notifier<UpdateState> {
       );
       return null;
     } catch (_) {
+      if (!ref.mounted) return null;
       state = state.copyWith(
         stage: silent ? UpdateDownloadStage.idle : UpdateDownloadStage.error,
         errorMessage: silent ? null : 'Yangilanishni tekshirib bo\'lmadi',
@@ -426,6 +453,20 @@ class UpdateController extends Notifier<UpdateState> {
     await ref.read(appUpdaterChannelProvider).openUnknownSourcesSettings();
   }
 
+  String? _resolveDownloadUrl(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed != null && parsed.hasScheme) return trimmed;
+    try {
+      final baseUrl = ref.read(apiBaseUrlProvider).trim();
+      if (baseUrl.isEmpty) return trimmed;
+      return Uri.parse(baseUrl).resolve(trimmed).toString();
+    } catch (_) {
+      return trimmed;
+    }
+  }
+
   /// Starts (or resumes) the native background download. The `DownloadManager`
   /// keeps downloading when the screen turns off or the app is backgrounded.
   Future<void> downloadAndInstall() async {
@@ -436,10 +477,15 @@ class UpdateController extends Notifier<UpdateState> {
       await installDownloaded();
       return;
     }
-    if (update.downloadUrl == null && update.directDownloadUrl == null) return;
+    final resolvedDirect = _resolveDownloadUrl(update.directDownloadUrl);
+    final resolvedProxy = _resolveDownloadUrl(update.downloadUrl);
+    final primaryUrl = resolvedDirect ?? resolvedProxy;
+    if (primaryUrl == null) return;
+    final fallbackUrl = primaryUrl == resolvedProxy ? null : resolvedProxy;
 
     final channel = ref.read(appUpdaterChannelProvider);
     final canInstall = await channel.canRequestPackageInstalls();
+    if (!ref.mounted) return;
     if (!canInstall) {
       state = state.copyWith(
         needsInstallPermission: true,
@@ -466,13 +512,6 @@ class UpdateController extends Notifier<UpdateState> {
     );
 
     try {
-      final direct = update.directDownloadUrl?.trim();
-      final primaryUrl = (direct != null && direct.isNotEmpty)
-          ? direct
-          : update.downloadUrl!;
-      final fallbackUrl = primaryUrl == update.downloadUrl
-          ? null
-          : update.downloadUrl;
       final fileName = 'smart_ombor_v${update.latestVersionCode}.apk';
 
       final initial = await channel.startBackgroundDownload(
@@ -502,6 +541,7 @@ class UpdateController extends Notifier<UpdateState> {
 
     final channel = ref.read(appUpdaterChannelProvider);
     final canInstall = await channel.canRequestPackageInstalls();
+    if (!ref.mounted) return;
     if (!canInstall) {
       state = state.copyWith(
         needsInstallPermission: true,

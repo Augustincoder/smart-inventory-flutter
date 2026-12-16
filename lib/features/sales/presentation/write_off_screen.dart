@@ -109,6 +109,7 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     final selected = _selected;
     if (selected == null) return;
 
@@ -469,6 +470,7 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
                           const SizedBox(height: AppSpacing.md),
                           TextField(
                             controller: _noteController,
+                            maxLength: 255,
                             onChanged: (_) {
                               setState(() => _errorText = null);
                               scheduleDraftSave();

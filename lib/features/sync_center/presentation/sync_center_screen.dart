@@ -99,7 +99,7 @@ class SyncCenterScreen extends ConsumerWidget {
           ),
         ),
         actions: [
-          if (isOwner)
+          if (isOwner && event.status == 'failed')
             TextButton(
               onPressed: () async {
                 Navigator.of(dialogContext).pop();
@@ -389,9 +389,7 @@ class SyncCenterScreen extends ConsumerWidget {
                             .read(updateControllerProvider.notifier)
                             .checkForUpdate(silent: false);
                         if (!context.mounted) return;
-                        if (res != null && res.updateAvailable) {
-                          await showAppUpdateDialog(context);
-                        } else if (res != null) {
+                        if (res != null && !res.updateAvailable) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Ilova eng so\'nggi versiyada'),

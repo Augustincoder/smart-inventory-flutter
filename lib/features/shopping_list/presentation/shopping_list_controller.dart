@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:decimal/decimal.dart';
@@ -13,6 +14,7 @@ import '../../inventory/presentation/inventory_controller.dart';
 class ShoppingListState {
   const ShoppingListState({
     this.isLoading = false,
+    this.isSubmitting = false,
     this.fromCache = false,
     this.coverageDays = 7,
     this.maxBudget,
@@ -22,6 +24,7 @@ class ShoppingListState {
   });
 
   final bool isLoading;
+  final bool isSubmitting;
   final bool fromCache;
   final int coverageDays;
   final Decimal? maxBudget;
@@ -30,6 +33,16 @@ class ShoppingListState {
   final Map<String, ReceiptLineDraft> pickedItems;
 
   int get pickedCount => pickedItems.length;
+
+  int get visiblePickedCount {
+    final items = response?.items;
+    if (items == null) return pickedItems.length;
+    var count = 0;
+    for (final item in items) {
+      if (pickedItems.containsKey(item.productId)) count++;
+    }
+    return count;
+  }
 
   Decimal get pickedTotalCost {
     var sum = Decimal.zero;
@@ -41,6 +54,7 @@ class ShoppingListState {
 
   ShoppingListState copyWith({
     bool? isLoading,
+    bool? isSubmitting,
     bool? fromCache,
     int? coverageDays,
     Decimal? maxBudget,
@@ -52,6 +66,7 @@ class ShoppingListState {
   }) {
     return ShoppingListState(
       isLoading: isLoading ?? this.isLoading,
+      isSubmitting: isSubmitting ?? this.isSubmitting,
       fromCache: fromCache ?? this.fromCache,
       coverageDays: coverageDays ?? this.coverageDays,
       maxBudget: clearMaxBudget ? null : (maxBudget ?? this.maxBudget),
@@ -69,6 +84,7 @@ final shoppingListControllerProvider =
 
 class ShoppingListController extends Notifier<ShoppingListState> {
   static const String _cacheKey = 'cached_shopping_list_json';
+  int _loadSeq = 0;
 
   @override
   ShoppingListState build() => const ShoppingListState();
@@ -79,6 +95,7 @@ class ShoppingListController extends Notifier<ShoppingListState> {
     Decimal? maxBudget,
     bool clearMaxBudget = false,
   }) async {
+    final seq = ++_loadSeq;
     final targetDays = coverageDays ?? state.coverageDays;
     final targetBudget =
         clearMaxBudget ? null : (maxBudget ?? state.maxBudget);
@@ -92,7 +109,9 @@ class ShoppingListController extends Notifier<ShoppingListState> {
 
     final db = ref.read(appDatabaseProvider);
     final reportsApi = ref.read(reportsApiProvider);
-    final cacheKey = '${_cacheKey}_$targetDays';
+    final budgetSuffix =
+        targetBudget == null ? '' : '_b_${targetBudget.toString()}';
+    final cacheKey = '${_cacheKey}_$targetDays$budgetSuffix';
 
     try {
       final resp = await reportsApi.getShoppingList(
@@ -100,10 +119,12 @@ class ShoppingListController extends Notifier<ShoppingListState> {
         lookbackDays: lookbackDays,
         maxBudget: targetBudget,
       );
+      if (!ref.mounted || seq != _loadSeq) return;
       await db.syncDao.setMeta(cacheKey, jsonEncode(resp.toJson()));
-      if (targetDays == 7) {
+      if (targetDays == 7 && targetBudget == null) {
         await db.syncDao.setMeta(_cacheKey, jsonEncode(resp.toJson()));
       }
+      if (!ref.mounted || seq != _loadSeq) return;
       state = state.copyWith(
         isLoading: false,
         fromCache: false,
@@ -114,9 +135,13 @@ class ShoppingListController extends Notifier<ShoppingListState> {
         clearError: true,
       );
     } on ApiException catch (e) {
+      if (!ref.mounted || seq != _loadSeq) return;
       final cachedRaw =
           await db.syncDao.getMeta(cacheKey) ??
-          (targetDays == 7 ? await db.syncDao.getMeta(_cacheKey) : null);
+          (targetDays == 7 && targetBudget == null
+              ? await db.syncDao.getMeta(_cacheKey)
+              : null);
+      if (!ref.mounted || seq != _loadSeq) return;
       if (cachedRaw != null && cachedRaw.isNotEmpty) {
         try {
           final cached = ShoppingListResponseDto.fromJson(
@@ -138,6 +163,7 @@ class ShoppingListController extends Notifier<ShoppingListState> {
         errorMessage: e.message,
       );
     } catch (_) {
+      if (!ref.mounted || seq != _loadSeq) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: 'Bozorlik ro\'yxatini yuklashda xatolik yuz berdi',
@@ -162,12 +188,36 @@ class ShoppingListController extends Notifier<ShoppingListState> {
   Future<ReceiptSubmitResult> convertPickedToReceipt({
     String? supplierNote,
   }) async {
+    if (state.isSubmitting) {
+      throw const InventoryOperationException(
+        'Kirim allaqachon yuborilmoqda',
+      );
+    }
     final lines = state.pickedItems.values.toList(growable: false);
-    final result = await ref
-        .read(inventoryControllerProvider)
-        .submitOfflineReceipt(lines: lines, supplierNote: supplierNote);
+    final submittedIds = lines.map((l) => l.productId).toSet();
+    state = state.copyWith(isSubmitting: true);
+    try {
+      final result = await ref
+          .read(inventoryControllerProvider)
+          .submitOfflineReceipt(lines: lines, supplierNote: supplierNote);
 
-    state = state.copyWith(pickedItems: const <String, ReceiptLineDraft>{});
-    return result;
+      if (!ref.mounted) return result;
+      if (result.status != ReceiptSubmitStatus.syncError) {
+        final remaining = Map<String, ReceiptLineDraft>.from(state.pickedItems)
+          ..removeWhere((key, _) => submittedIds.contains(key));
+        state = state.copyWith(isSubmitting: false, pickedItems: remaining);
+        if (result.status == ReceiptSubmitStatus.synced) {
+          unawaited(load());
+        }
+      } else {
+        state = state.copyWith(isSubmitting: false);
+      }
+      return result;
+    } catch (_) {
+      if (ref.mounted) {
+        state = state.copyWith(isSubmitting: false);
+      }
+      rethrow;
+    }
   }
 }

@@ -180,7 +180,7 @@ class _SalesTrendChartCardState extends State<SalesTrendChartCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Tushum: ${DecimalUtils.formatUzs(selected.revenue)} • Foyda: +${DecimalUtils.formatUzs(selected.profit)}',
+            'Tushum: ${DecimalUtils.formatUzs(selected.revenue)} • Foyda: ${selected.profit >= Decimal.zero ? '+${DecimalUtils.formatUzs(selected.profit)}' : DecimalUtils.formatUzs(selected.profit)}',
             style: AppTypography.tabular(
               const TextStyle(
                 fontSize: 12.5,
@@ -336,7 +336,7 @@ class CategoryBreakdownCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Foyda: +${DecimalUtils.formatUzs(cat.profit)} • ${cat.marginPct}% marja',
+                  'Foyda: ${cat.profit >= Decimal.zero ? '+${DecimalUtils.formatUzs(cat.profit)}' : DecimalUtils.formatUzs(cat.profit)} • ${cat.marginPct}% marja',
                   style: AppTypography.tabular(
                     const TextStyle(
                       fontSize: 11.5,

@@ -58,6 +58,7 @@ class RemoteSaleDto {
     this.cashierName,
     required this.deviceId,
     required this.totalAmount,
+    this.discountAmount,
     this.totalCost,
     required this.paymentType,
     this.note,
@@ -72,6 +73,7 @@ class RemoteSaleDto {
   final String? cashierName;
   final String deviceId;
   final Decimal totalAmount;
+  final Decimal? discountAmount;
   final Decimal? totalCost;
   final String paymentType;
   final String? note;
@@ -88,6 +90,9 @@ class RemoteSaleDto {
       cashierName: json['cashier_name'] as String?,
       deviceId: json['device_id'] as String,
       totalAmount: Decimal.parse(json['total_amount'].toString()),
+      discountAmount: json['discount_amount'] == null
+          ? null
+          : Decimal.tryParse(json['discount_amount'].toString()),
       totalCost:
           json['total_cost'] == null
               ? null

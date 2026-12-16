@@ -85,6 +85,12 @@ class MoneyInputFormatter extends TextInputFormatter {
       if (!_spaces.hasMatch(raw[i])) significant++;
     }
     if (significant <= 0) return 0;
+    // `_sanitize` prepends a synthetic '0' when input starts with '.' or ','.
+    final trimmedLeft = stripGrouping(raw);
+    if ((trimmedLeft.startsWith('.') || trimmedLeft.startsWith(',')) &&
+        formatted.startsWith('0.')) {
+      significant++;
+    }
     var seen = 0;
     for (var i = 0; i < formatted.length; i++) {
       if (!_spaces.hasMatch(formatted[i])) seen++;

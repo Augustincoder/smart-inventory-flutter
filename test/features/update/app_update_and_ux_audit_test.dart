@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smart_inventory_app/core/config/app_config.dart';
 import 'package:smart_inventory_app/core/update/app_updater_channel.dart';
 import 'package:smart_inventory_app/data/remote/app_update_api.dart';
 import 'package:smart_inventory_app/features/shell/presentation/sync_status_banner.dart';
@@ -196,9 +198,14 @@ void main() {
     test(
       'a completed background download survives a silent resume check',
       () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          'api_base_url': 'https://api.example.com',
+        });
+        final prefs = await SharedPreferences.getInstance();
         final channel = _FakeAppUpdaterChannel();
         final container = ProviderContainer(
           overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
             appUpdaterChannelProvider.overrideWithValue(channel),
             appUpdateApiProvider.overrideWithValue(
               _FakeAppUpdateApi(
@@ -252,9 +259,14 @@ void main() {
     test(
       'downloadAndInstall prefers the direct url with proxy fallback',
       () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          'api_base_url': 'https://api.example.com',
+        });
+        final prefs = await SharedPreferences.getInstance();
         final channel = _FakeAppUpdaterChannel();
         final container = ProviderContainer(
           overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
             appUpdaterChannelProvider.overrideWithValue(channel),
             appUpdateApiProvider.overrideWithValue(
               _FakeAppUpdateApi(
@@ -284,7 +296,7 @@ void main() {
         expect(channel.lastUrl, 'https://cdn.example.com/app-arm64.apk');
         expect(
           channel.lastFallbackUrl,
-          '/api/v1/app/update/download/arm64-v8a?version_code=2',
+          'https://api.example.com/api/v1/app/update/download/arm64-v8a?version_code=2',
         );
         expect(channel.lastVersionCode, 2);
         expect(

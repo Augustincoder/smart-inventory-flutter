@@ -163,42 +163,42 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   Future<void> _onBarcodeScanned(String code) async {
     if (_scannerPaused) return;
-    final entry = await ref
-        .read(posControllerProvider.notifier)
-        .lookupByCode(code);
-    if (!mounted) return;
+    setState(() => _scannerPaused = true);
+    try {
+      final entry = await ref
+          .read(posControllerProvider.notifier)
+          .lookupByCode(code);
+      if (!mounted) return;
 
-    if (entry == null) {
-      final isOwner =
-          ref.read(authControllerProvider).user?.role == UserRole.owner;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('${AppStringsUz.scannerProductNotFound}: $code'),
-          duration: const Duration(seconds: 3),
-          action: isOwner
-              ? SnackBarAction(
-                  label: "Qo'shish",
-                  onPressed: () => context.go(
-                    '/owner/products/new?barcode=${Uri.encodeComponent(code)}',
-                  ),
-                )
-              : null,
-        ),
-      );
-      return;
-    }
-
-    if (_priceCheckMode) {
-      setState(() => _scannerPaused = true);
-      try {
-        await _showPriceCheckSheet(entry);
-      } finally {
-        if (mounted) setState(() => _scannerPaused = false);
+      if (entry == null) {
+        final isOwner =
+            ref.read(authControllerProvider).user?.role == UserRole.owner;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${AppStringsUz.scannerProductNotFound}: $code'),
+            duration: const Duration(seconds: 3),
+            action: isOwner
+                ? SnackBarAction(
+                    label: "Qo'shish",
+                    onPressed: () => context.go(
+                      '/owner/products/new?barcode=${Uri.encodeComponent(code)}',
+                    ),
+                  )
+                : null,
+          ),
+        );
+        return;
       }
-      return;
-    }
 
-    await _onProductSelected(entry);
+      if (_priceCheckMode) {
+        await _showPriceCheckSheet(entry);
+        return;
+      }
+
+      await _onProductSelected(entry);
+    } finally {
+      if (mounted) setState(() => _scannerPaused = false);
+    }
   }
 
   Future<void> _showPriceCheckSheet(ProductWithEffectiveStock entry) async {
@@ -438,18 +438,20 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                 const SizedBox(height: 8),
                 Container(
                   height: 196,
-                  decoration: _priceCheckMode
-                      ? BoxDecoration(
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                          border: Border.all(
-                            color: AppColors.brandSlate,
-                            width: 2,
-                          ),
-                        )
-                      : null,
-                  clipBehavior: _priceCheckMode ? Clip.antiAlias : Clip.none,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                    border: Border.all(
+                      color: _priceCheckMode
+                          ? AppColors.brandSlate
+                          : Colors.transparent,
+                      width: 2,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
                   child: AndroidCameraScanner(
+                    key: const ValueKey<String>('pos_camera_scanner'),
                     mode: ScannerMode.continuous,
+                    paused: _scannerPaused,
                     onCodeDetected: (code) =>
                         unawaited(_onBarcodeScanned(code)),
                     onClose: () => setState(() {
@@ -940,9 +942,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                           separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final item = posState.items[index];
-                            final willGoNegative =
-                                item.effectiveStock - item.quantity <
-                                Decimal.zero;
+                            final willGoNegative = posState
+                                .negativeStockProductIds
+                                .contains(item.product.id);
                             final step = item.product.unitType == 'kg'
                                 ? Decimal.parse('0.500')
                                 : Decimal.one;

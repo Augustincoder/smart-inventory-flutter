@@ -10,6 +10,7 @@ import '../../../core/utils/decimal_utils.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../../sync/sync_engine.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../domain/pos_models.dart';
 
 class PosState {
@@ -34,6 +35,22 @@ class PosState {
   }
 
   int get totalLineCount => items.length;
+
+  Set<String> get negativeStockProductIds {
+    final qtyByProduct = <String, Decimal>{};
+    final stockByProduct = <String, Decimal>{};
+    for (final item in items) {
+      qtyByProduct[item.product.id] =
+          (qtyByProduct[item.product.id] ?? Decimal.zero) + item.quantity;
+      stockByProduct[item.product.id] = item.effectiveStock;
+    }
+    return {
+      for (final entry in qtyByProduct.entries)
+        if ((stockByProduct[entry.key] ?? Decimal.zero) - entry.value <
+            Decimal.zero)
+          entry.key,
+    };
+  }
 
   List<String> get negativeStockProductNames {
     final qtyByProduct = <String, Decimal>{};
@@ -96,7 +113,17 @@ class PosController extends Notifier<PosState> {
   static const _uuid = Uuid();
 
   @override
-  PosState build() => const PosState();
+  PosState build() {
+    ref.listen<String?>(
+      authControllerProvider.select((s) => s.user?.id),
+      (prev, next) {
+        if (prev != null && prev != next) {
+          state = const PosState();
+        }
+      },
+    );
+    return const PosState();
+  }
 
   void setSearchQuery(String query) {
     state = state.copyWith(searchQuery: query);
@@ -124,6 +151,7 @@ class PosController extends Notifier<PosState> {
       );
       final updatedList = List<CartItem>.from(state.items);
       updatedList[existingIdx] = existing.copyWith(
+        effectiveStock: entry.effectiveStock,
         quantity: updatedQty,
         lineTotal: updatedTotal,
       );
@@ -327,6 +355,9 @@ class PosController extends Notifier<PosState> {
     Decimal? discountAmount,
     String? debtCustomerId,
   }) async {
+    if (state.isCheckingOut) {
+      throw StateError('Sotuv allaqachon yakunlanmoqda');
+    }
     if (state.items.isEmpty) {
       throw StateError('Cannot complete sale with an empty cart');
     }

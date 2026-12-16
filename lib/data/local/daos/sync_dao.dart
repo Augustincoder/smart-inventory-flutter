@@ -105,8 +105,27 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
     required List<LocalProductsCompanion> products,
     required DateTime serverTime,
     required DateTime syncedAt,
+    bool isFullSnapshot = false,
   }) async {
     await transaction(() async {
+      if (isFullSnapshot) {
+        final catIds = categories.map((c) => c.id.value).toList(growable: false);
+        if (catIds.isEmpty) {
+          await delete(localCategories).go();
+        } else {
+          await (delete(localCategories)
+                ..where((t) => t.id.isNotIn(catIds)))
+              .go();
+        }
+        final prodIds = products.map((p) => p.id.value).toList(growable: false);
+        if (prodIds.isEmpty) {
+          await delete(localProducts).go();
+        } else {
+          await (delete(localProducts)
+                ..where((t) => t.id.isNotIn(prodIds)))
+              .go();
+        }
+      }
       if (categories.isNotEmpty) {
         await batch((b) {
           b.insertAllOnConflictUpdate(localCategories, categories);
@@ -151,9 +170,11 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
   }
 
   Future<void> incrementRetryCount(String eventId) async {
-    await customStatement(
+    await customUpdate(
       'UPDATE sync_outbox SET retry_count = retry_count + 1 WHERE event_id = ?',
-      [eventId],
+      variables: [Variable.withString(eventId)],
+      updates: {syncOutbox},
+      updateKind: UpdateKind.update,
     );
   }
 
@@ -176,21 +197,36 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
   }
 
   Future<void> retryFailedEvent(String eventId) async {
-    await (update(syncOutbox)..where((t) => t.eventId.equals(eventId))).write(
-      const SyncOutboxCompanion(
-        status: Value('pending'),
-        lastErrorCode: Value(null),
-        lastErrorMessage: Value(null),
-      ),
-    );
+    await transaction(() async {
+      final row = await getOutboxEvent(eventId);
+      await (update(syncOutbox)..where((t) => t.eventId.equals(eventId))).write(
+        const SyncOutboxCompanion(
+          status: Value('pending'),
+          lastErrorCode: Value(null),
+          lastErrorMessage: Value(null),
+        ),
+      );
+      if (row != null && row.eventType == 'sale') {
+        await (update(localSales)..where((t) => t.id.equals(eventId))).write(
+          const LocalSalesCompanion(syncStatus: Value('pending')),
+        );
+      }
+    });
   }
 
   Future<void> deleteOutboxEvent(String eventId) async {
     await transaction(() async {
+      final row = await getOutboxEvent(eventId);
       await (delete(syncOutbox)..where((t) => t.eventId.equals(eventId))).go();
       await (delete(pendingStockDeltas)
             ..where((t) => t.eventId.equals(eventId)))
           .go();
+      if (row != null && row.eventType == 'sale') {
+        await (delete(attachedDatabase.localSaleItems)
+              ..where((t) => t.saleId.equals(eventId)))
+            .go();
+        await (delete(localSales)..where((t) => t.id.equals(eventId))).go();
+      }
     });
   }
 

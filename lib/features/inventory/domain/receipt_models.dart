@@ -116,7 +116,9 @@ class ReceiptLineDraft {
       'input_mode': inputMode.value,
       'input_qty': DecimalUtils.toApiQtyString(inputQty),
       'input_cost': DecimalUtils.toApiMoneyString(inputCost),
-      if (inputMode == ReceiptInputMode.package && packageQtyOverride != null)
+      if (inputMode == ReceiptInputMode.package &&
+          packageQtyOverride != null &&
+          packageQtyOverride! > Decimal.zero)
         'package_qty_override': DecimalUtils.toApiQtyString(
           packageQtyOverride!,
         ),

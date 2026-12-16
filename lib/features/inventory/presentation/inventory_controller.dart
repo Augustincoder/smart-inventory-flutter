@@ -71,9 +71,33 @@ class InventoryController {
       );
     }
 
+    final isOwner = _ref.read(authControllerProvider).user?.role == UserRole.owner;
+    final sanitizedLines = isOwner
+        ? lines
+        : lines
+              .map(
+                (l) => ReceiptLineDraft(
+                  productId: l.productId,
+                  productName: l.productName,
+                  unitType: l.unitType,
+                  packageName: l.packageName,
+                  packageQty: l.packageQty,
+                  packageQtyOverride: l.packageQtyOverride,
+                  inputMode: l.inputMode,
+                  inputQty: l.inputQty,
+                  inputCost: l.inputCost,
+                  expiryDate: l.expiryDate,
+                  newSellingPrice: null,
+                ),
+              )
+              .toList(growable: false);
+    final effectivePaymentStatus = isOwner ? paymentStatus : 'paid';
+    final effectivePaidAmount = isOwner ? paidAmount : null;
+
     final deltaByProduct = <String, Decimal>{};
-    for (final line in lines) {
-      if (line.inputQty <= Decimal.zero) {
+    var totalCost = Decimal.zero;
+    for (final line in sanitizedLines) {
+      if (DecimalUtils.roundQty(line.inputQty) <= Decimal.zero) {
         throw const InventoryOperationException(
           'Kirim miqdori 0 dan katta bo\'lishi kerak',
         );
@@ -83,9 +107,24 @@ class InventoryController {
           'Tannarx manfiy bo\'lishi mumkin emas',
         );
       }
+      totalCost += line.lineCost;
       deltaByProduct[line.productId] =
           (deltaByProduct[line.productId] ?? Decimal.zero) +
           line.resolvedBaseQty;
+    }
+    totalCost = DecimalUtils.roundMoney(totalCost);
+
+    if (effectivePaymentStatus == 'partial') {
+      final roundedPaid = effectivePaidAmount == null
+          ? null
+          : DecimalUtils.roundMoney(effectivePaidAmount);
+      if (roundedPaid == null ||
+          roundedPaid <= Decimal.zero ||
+          roundedPaid > totalCost) {
+        throw const InventoryOperationException(
+          'Qisman to\'lov summasi 0 dan katta va jami summadan oshmasligi kerak',
+        );
+      }
     }
 
     final db = _ref.read(appDatabaseProvider);
@@ -97,10 +136,12 @@ class InventoryController {
 
     final payload = <String, dynamic>{
       'supplier_note': finalNote,
-      'payment_status': paymentStatus,
-      if (paymentStatus == 'partial' && paidAmount != null)
-        'paid_amount': DecimalUtils.toApiMoneyString(paidAmount),
-      'items': lines.map((l) => l.toSyncPayloadJson()).toList(growable: false),
+      'payment_status': effectivePaymentStatus,
+      if (effectivePaymentStatus == 'partial' && effectivePaidAmount != null)
+        'paid_amount': DecimalUtils.toApiMoneyString(effectivePaidAmount),
+      'items': sanitizedLines
+          .map((l) => l.toSyncPayloadJson())
+          .toList(growable: false),
     };
 
     final deltas = deltaByProduct.entries
@@ -169,6 +210,17 @@ class InventoryController {
     if (roundedActual < Decimal.zero) {
       throw const InventoryOperationException(
         'Haqiqiy qoldiq manfiy bo\'lishi mumkin emas',
+      );
+    }
+
+    // Push any pending offline sales/receipts/write-offs BEFORE stocktaking so
+    // server current_stock matches the counted baseline and never double-applies.
+    await _ref.read(syncEngineProvider.notifier).syncNow();
+    final db = _ref.read(appDatabaseProvider);
+    final remainingUnsynced = await db.syncDao.getUnsyncedCount();
+    if (remainingUnsynced > 0) {
+      throw const InventoryOperationException(
+        'Reviziya qilishdan oldin sinxronlanmagan hodisalarni yuboring',
       );
     }
 

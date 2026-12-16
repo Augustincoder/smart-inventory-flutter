@@ -11,6 +11,122 @@ import '../../../core/utils/device_id.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/remote/sales_api.dart';
 import '../../../sync/sync_engine.dart';
+import '../../auth/presentation/auth_controller.dart';
+
+enum SalesPeriod {
+  today('Bugun'),
+  yesterday('Kecha'),
+  days7('7 kun'),
+  days30('30 kun'),
+  custom('Ixtiyoriy');
+
+  const SalesPeriod(this.label);
+  final String label;
+
+  static SalesPeriod parse(String? raw) {
+    for (final p in SalesPeriod.values) {
+      if (p.name == raw) return p;
+    }
+    return SalesPeriod.today;
+  }
+}
+
+class SalesHistoryFilterState {
+  const SalesHistoryFilterState({
+    this.period = SalesPeriod.today,
+    this.customFrom,
+    this.customTo,
+    this.paymentFilter,
+    this.searchQuery = '',
+  });
+
+  final SalesPeriod period;
+  final DateTime? customFrom;
+  final DateTime? customTo;
+  final String? paymentFilter;
+  final String searchQuery;
+
+  SalesHistoryFilterState copyWith({
+    SalesPeriod? period,
+    DateTime? customFrom,
+    DateTime? customTo,
+    bool clearCustomRange = false,
+    String? paymentFilter,
+    bool clearPaymentFilter = false,
+    String? searchQuery,
+  }) {
+    return SalesHistoryFilterState(
+      period: period ?? this.period,
+      customFrom: clearCustomRange ? null : (customFrom ?? this.customFrom),
+      customTo: clearCustomRange ? null : (customTo ?? this.customTo),
+      paymentFilter: clearPaymentFilter
+          ? null
+          : (paymentFilter ?? this.paymentFilter),
+      searchQuery: searchQuery ?? this.searchQuery,
+    );
+  }
+}
+
+class SalesHistoryFilterNotifier extends Notifier<SalesHistoryFilterState> {
+  @override
+  SalesHistoryFilterState build() {
+    ref.watch(authControllerProvider.select((s) => s.user?.id));
+    return const SalesHistoryFilterState();
+  }
+
+  void setPeriod(
+    SalesPeriod period, {
+    DateTime? customFrom,
+    DateTime? customTo,
+  }) {
+    state = state.copyWith(
+      period: period,
+      customFrom: period == SalesPeriod.custom ? customFrom : null,
+      customTo: period == SalesPeriod.custom ? customTo : null,
+    );
+  }
+
+  void setPaymentFilter(String? paymentFilter) {
+    final normalized = paymentFilter != null && paymentFilter.isNotEmpty
+        ? paymentFilter
+        : null;
+    state = state.copyWith(
+      paymentFilter: normalized,
+      clearPaymentFilter: normalized == null,
+    );
+  }
+
+  void setSearchQuery(String query) {
+    state = state.copyWith(searchQuery: query);
+  }
+
+  void clearFilters() {
+    state = state.copyWith(clearPaymentFilter: true, searchQuery: '');
+  }
+
+  void applyInitialRouteFilters({
+    String? initialPeriod,
+    String? initialPayment,
+  }) {
+    final parsedPeriod = SalesPeriod.parse(initialPeriod);
+    final normalizedPayment =
+        initialPayment != null && initialPayment.isNotEmpty
+        ? initialPayment
+        : null;
+    state = state.copyWith(
+      period: parsedPeriod,
+      clearCustomRange: parsedPeriod != SalesPeriod.custom,
+      paymentFilter: normalizedPayment,
+      clearPaymentFilter: normalizedPayment == null,
+      searchQuery: '',
+    );
+  }
+}
+
+final salesHistoryFilterProvider =
+    NotifierProvider<SalesHistoryFilterNotifier, SalesHistoryFilterState>(
+      SalesHistoryFilterNotifier.new,
+    );
 
 class SalesOperationException implements Exception {
   const SalesOperationException(this.message);

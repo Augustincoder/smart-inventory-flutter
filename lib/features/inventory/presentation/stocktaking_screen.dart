@@ -59,6 +59,23 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
   String get draftKey => 'stocktaking:new';
 
   @override
+  bool get draftEnabled => widget.initialProductId == null;
+
+  void _selectProduct(ProductWithEffectiveStock entry) {
+    setState(() {
+      _selected = entry;
+      _query = '';
+      _searchController.clear();
+      _actualController.clear();
+      _packCountController.clear();
+      _looseCountController.clear();
+      _showPackCounter = false;
+      _errorText = null;
+    });
+    scheduleDraftSave();
+  }
+
+  @override
   Map<String, dynamic> collectDraft() => {
     'selectedProductId': _selected?.product.id,
     'actual': _actualController.text,
@@ -155,16 +172,11 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
       );
       return;
     }
-    setState(() {
-      _selected = found;
-      _query = '';
-      _searchController.clear();
-      _errorText = null;
-    });
-    scheduleDraftSave();
+    _selectProduct(found);
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     final selected = _selected;
     if (selected == null) return;
 
@@ -321,15 +333,7 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                                     horizontal: 14,
                                     vertical: 10,
                                   ),
-                                  onTap: () {
-                                    setState(() {
-                                      _selected = entry;
-                                      _query = '';
-                                      _searchController.clear();
-                                      _errorText = null;
-                                    });
-                                    scheduleDraftSave();
-                                  },
+                                  onTap: () => _selectProduct(entry),
                                   child: Row(
                                     children: [
                                       Expanded(
@@ -566,17 +570,7 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                                       ),
                                       backgroundColor: AppColors.crimsonBg,
                                       borderColor: AppColors.crimsonBorder,
-                                      onTap: () {
-                                        setState(() {
-                                          _selected = entry;
-                                          _actualController.clear();
-                                          _packCountController.clear();
-                                          _looseCountController.clear();
-                                          _showPackCounter = false;
-                                          _errorText = null;
-                                        });
-                                        scheduleDraftSave();
-                                      },
+                                      onTap: () => _selectProduct(entry),
                                       child: Row(
                                         children: [
                                           Expanded(
