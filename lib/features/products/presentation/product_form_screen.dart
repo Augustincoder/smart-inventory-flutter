@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -459,6 +460,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
   }
 
   void _applyMarkupPercent(int percent) {
+    unawaited(HapticFeedback.selectionClick());
     final cost = DecimalUtils.tryParse(_costPriceController.text);
     if (cost == null || cost <= Decimal.zero) return;
     final factor = Decimal.fromInt(100 + percent);
@@ -484,7 +486,32 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
   @override
   Widget build(BuildContext context) {
     if (_loadingExisting) {
-      return const Center(child: CircularProgressIndicator());
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) context.go('/owner/inventory');
+        },
+        child: Column(
+          children: [
+            AppSubPageHeader(
+              title: AppStringsUz.editProductTitle,
+              onBack: () => context.go('/owner/inventory'),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                children: const [
+                  AppSkeletonBox(height: 210, radius: AppRadius.lg),
+                  SizedBox(height: AppSpacing.md),
+                  AppSkeletonBox(height: 140, radius: AppRadius.lg),
+                  SizedBox(height: AppSpacing.md),
+                  AppSkeletonBox(height: 180, radius: AppRadius.lg),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
     }
 
     final categoriesAsync = ref.watch(activeCategoriesProvider);
@@ -538,13 +565,22 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                   : AppStringsUz.newProductButton,
               onBack: () => context.go('/owner/inventory'),
               trailing: _isEditing
-                  ? IconButton(
-                      tooltip: AppStringsUz.deleteEvent,
-                      onPressed: _submitting ? null : _deleteProduct,
-                      icon: const Icon(
-                        Icons.delete_outline_rounded,
-                        color: AppColors.crimson,
-                      ),
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: _submitting ? null : _save,
+                          child: const Text(AppStringsUz.save),
+                        ),
+                        IconButton(
+                          tooltip: AppStringsUz.deleteEvent,
+                          onPressed: _submitting ? null : _deleteProduct,
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            color: AppColors.crimson,
+                          ),
+                        ),
+                      ],
                     )
                   : null,
             ),
@@ -567,6 +603,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                       children: [
                         TextFormField(
                           controller: _nameController,
+                          textCapitalization: TextCapitalization.sentences,
+                          textInputAction: TextInputAction.next,
                           onChanged: (_) => scheduleDraftSave(),
                           decoration: const InputDecoration(
                             labelText: 'Mahsulot nomi *',
@@ -581,6 +619,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                             Expanded(
                               child: TextFormField(
                                 controller: _barcodeController,
+                                textInputAction: TextInputAction.next,
                                 onChanged: (_) => scheduleDraftSave(),
                                 decoration: const InputDecoration(
                                   labelText: 'Shtrix-kod',
@@ -589,6 +628,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                             ),
                             const SizedBox(width: 8),
                             IconButton.filledTonal(
+                              tooltip: AppStringsUz.scannerOpen,
                               onPressed: _scanBarcode,
                               icon: const Icon(Icons.qr_code_scanner_rounded),
                             ),
@@ -597,6 +637,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                         const SizedBox(height: AppSpacing.md),
                         TextFormField(
                           controller: _shortCodeController,
+                          textInputAction: TextInputAction.next,
                           onChanged: (_) => scheduleDraftSave(),
                           decoration: const InputDecoration(
                             labelText: 'Tezkor kod (PLU)',
@@ -706,39 +747,51 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: MoneyField(
-                                controller: _costPriceController,
-                                onChanged: (_) {
-                                  setState(() {});
-                                  scheduleDraftSave();
-                                },
-                                labelText:
-                                    '1 ${spec.shortLabel} tannarxi (so\'m)',
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: MoneyField(
-                                controller: _sellingPriceController,
-                                onChanged: (_) {
-                                  setState(() {});
-                                  scheduleDraftSave();
-                                },
-                                labelText:
-                                    '1 ${spec.shortLabel} sotuv narxi (so\'m) *',
-                                validator: (v) {
-                                  final parsed = DecimalUtils.tryParse(v);
-                                  if (parsed == null || parsed <= Decimal.zero) {
-                                    return 'Narx kiriting (> 0)';
-                                  }
-                                  return null;
-                                },
-                              ),
-                            ),
-                          ],
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final costField = MoneyField(
+                              controller: _costPriceController,
+                              onChanged: (_) {
+                                setState(() {});
+                                scheduleDraftSave();
+                              },
+                              labelText:
+                                  '1 ${spec.shortLabel} tannarxi (so\'m)',
+                            );
+                            final sellingField = MoneyField(
+                              controller: _sellingPriceController,
+                              onChanged: (_) {
+                                setState(() {});
+                                scheduleDraftSave();
+                              },
+                              labelText:
+                                  '1 ${spec.shortLabel} sotuv narxi (so\'m) *',
+                              validator: (v) {
+                                final parsed = DecimalUtils.tryParse(v);
+                                if (parsed == null || parsed <= Decimal.zero) {
+                                  return 'Narx kiriting (> 0)';
+                                }
+                                return null;
+                              },
+                            );
+                            if (constraints.maxWidth < 420) {
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  costField,
+                                  const SizedBox(height: AppSpacing.md),
+                                  sellingField,
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                Expanded(child: costField),
+                                const SizedBox(width: 8),
+                                Expanded(child: sellingField),
+                              ],
+                            );
+                          },
                         ),
                         if (_hasPackage &&
                             parsedPackQty != null &&
@@ -947,6 +1000,38 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                                 ),
                             ],
                           ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: const [
+                              (label: '+1 oy', days: 30),
+                              (label: '+3 oy', days: 90),
+                              (label: '+6 oy', days: 180),
+                              (label: '+1 yil', days: 365),
+                            ]
+                                .map(
+                                  (preset) => ActionChip(
+                                    label: Text(preset.label),
+                                    onPressed: () {
+                                      unawaited(HapticFeedback.selectionClick());
+                                      final d = DateTime.now().add(
+                                        Duration(days: preset.days),
+                                      );
+                                      setState(() {
+                                        _expiryDate = DateTime(
+                                          d.year,
+                                          d.month,
+                                          d.day,
+                                        );
+                                        _errorText = null;
+                                      });
+                                      scheduleDraftSave();
+                                    },
+                                  ),
+                                )
+                                .toList(growable: false),
+                          ),
                           if (_expiryDate != null &&
                               initialBaseQty == null) ...[
                             const SizedBox(height: 10),
@@ -979,7 +1064,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                         ),
                         tone: _existingStock! < Decimal.zero
                             ? StatusTone.danger
-                            : StatusTone.neutral,
+                            : (_existingStock! <=
+                                      (DecimalUtils.tryParse(
+                                            _minStockController.text,
+                                          ) ??
+                                          Decimal.zero)
+                                  ? StatusTone.warning
+                                  : StatusTone.success),
                       ),
                       child: Row(
                         children: [
@@ -1023,7 +1114,23 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                     enabled: !_submitting,
                     child: FilledButton(
                       onPressed: _submitting ? null : _save,
-                      child: const Text(AppStringsUz.save),
+                      child: _submitting
+                          ? const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                SizedBox(width: 10),
+                                Text('Saqlanmoqda...'),
+                              ],
+                            )
+                          : const Text(AppStringsUz.save),
                     ),
                   ),
                 ],

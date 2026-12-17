@@ -145,12 +145,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/owner/inventory/alerts',
-            builder:
-                (context, state) => SupplierDebtsAndExpiryScreen(
-                  initialTab:
-                      int.tryParse(state.uri.queryParameters['tab'] ?? '0') ??
-                      0,
-                ),
+            builder: (context, state) => SupplierDebtsAndExpiryScreen(
+              initialTab:
+                  int.tryParse(state.uri.queryParameters['tab'] ?? '0') ?? 0,
+              backRoute:
+                  state.uri.queryParameters['from'] == 'inventory'
+                      ? '/owner/inventory'
+                      : '/owner/dashboard',
+            ),
           ),
           GoRoute(
             path: '/owner/finance',

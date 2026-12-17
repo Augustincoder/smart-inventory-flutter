@@ -13,9 +13,14 @@ import '../../../core/widgets/money_field.dart';
 import '../../../data/remote/finance_api.dart';
 
 class SupplierDebtsAndExpiryScreen extends ConsumerStatefulWidget {
-  const SupplierDebtsAndExpiryScreen({super.key, this.initialTab = 0});
+  const SupplierDebtsAndExpiryScreen({
+    super.key,
+    this.initialTab = 0,
+    this.backRoute = '/owner/dashboard',
+  });
 
   final int initialTab;
+  final String backRoute;
 
   @override
   ConsumerState<SupplierDebtsAndExpiryScreen> createState() =>
@@ -49,7 +54,7 @@ class _SupplierDebtsAndExpiryScreenState
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          context.go('/owner/dashboard');
+          context.go(widget.backRoute);
         }
       },
       child: Material(
@@ -58,7 +63,7 @@ class _SupplierDebtsAndExpiryScreenState
           children: [
             AppSubPageHeader(
               title: 'Srok va Postavshik qarzlari',
-              onBack: () => context.go('/owner/dashboard'),
+              onBack: () => context.go(widget.backRoute),
             ),
             Material(
               color: AppColors.surface,
@@ -131,6 +136,9 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
 
   @override
   Widget build(BuildContext context) {
+    final expiredCount = _items.where((e) => e.daysLeft <= 0).length;
+    final soonCount = _items.length - expiredCount;
+
     return Column(
       children: [
         Padding(
@@ -138,55 +146,74 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
           child: Row(
             children: [
               const Text(
-                'Oyna:',
+                'Muddat:',
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   color: AppColors.inkSecondary,
                 ),
               ),
               const SizedBox(width: 8),
-              Wrap(
-                spacing: 8,
-                children: [7, 14, 30].map((d) {
-                  return ChoiceChip(
-                    selected: _days == d,
-                    label: Text('$d kun'),
-                    onSelected: (_) {
-                      setState(() => _days = d);
-                      _load();
-                    },
-                  );
-                }).toList(),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [7, 14, 30].map((d) {
+                    return ChoiceChip(
+                      selected: _days == d,
+                      label: Text('$d kun'),
+                      onSelected: (_) {
+                        setState(() => _days = d);
+                        _load();
+                      },
+                    );
+                  }).toList(),
+                ),
               ),
             ],
           ),
         ),
+        if (!_loading && _error == null && _items.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (expiredCount > 0)
+                  StatusPill(
+                    label: '$expiredCount ta muddati o\'tgan',
+                    tone: StatusTone.danger,
+                  ),
+                if (soonCount > 0)
+                  StatusPill(
+                    label: '$soonCount ta muddati yaqin',
+                    tone: StatusTone.warning,
+                  ),
+              ],
+            ),
+          ),
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
+                  itemCount: 4,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, _) =>
+                      const AppSkeletonBox(height: 112, radius: AppRadius.lg),
+                )
               : _error != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('Xatolik: $_error'),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: _load,
-                          child: const Text('Qayta urinish'),
-                        ),
-                      ],
-                    ),
+              ? Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Center(
+                    child: AppErrorState(message: _error!, onRetry: _load),
                   ),
                 )
               : _items.isEmpty
-              ? const Center(
-                  child: Text(
-                    'Muddati yaqinlashgan tovarlar yo\'q',
-                    style: TextStyle(color: AppColors.inkMuted),
-                  ),
+              ? AppEmptyState(
+                  icon: Icons.verified_outlined,
+                  title: 'Muddati yaqinlashgan tovarlar yo\'q',
+                  subtitle:
+                      'Tanlangan $_days kun ichida muddati tugaydigan partiyalar topilmadi',
                 )
               : RefreshIndicator(
                   onRefresh: _load,
@@ -199,68 +226,48 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                       final expired = item.daysLeft <= 0;
                       final expiryStr =
                           '${item.expiryDate.year.toString().padLeft(4, '0')}-${item.expiryDate.month.toString().padLeft(2, '0')}-${item.expiryDate.day.toString().padLeft(2, '0')}';
-                      final badgeColor = expired
-                          ? AppColors.crimson
-                          : item.daysLeft <= 3
-                          ? AppColors.amberInk
-                          : AppColors.emeraldInk;
-                      final badgeBg = expired
-                          ? AppColors.crimsonBg
-                          : item.daysLeft <= 3
-                          ? AppColors.amberBg
-                          : AppColors.emeraldBg;
+                      final pillTone = expired
+                          ? StatusTone.danger
+                          : (item.daysLeft <= 3
+                                ? StatusTone.warning
+                                : StatusTone.success);
 
-                      return Container(
+                      return AppSurfaceCard(
                         padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                          border: Border.all(color: AppColors.border),
-                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Expanded(
                                   child: Text(
                                     item.productName,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 15,
                                     ),
                                   ),
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: badgeBg,
-                                    borderRadius: BorderRadius.circular(
-                                      AppRadius.sm,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    expired
-                                        ? 'Muddati o\'tgan'
-                                        : '${item.daysLeft} kun qoldi',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: badgeColor,
-                                    ),
-                                  ),
+                                const SizedBox(width: 8),
+                                StatusPill(
+                                  label: expired
+                                      ? 'Muddati o\'tgan'
+                                      : '${item.daysLeft} kun qoldi',
+                                  tone: pillTone,
                                 ),
                               ],
                             ),
                             const SizedBox(height: 6),
                             Text(
                               'Srok: $expiryStr • Qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • Partiya: ${DecimalUtils.formatQty(item.batchQty, unitType: item.unitType)}',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: AppColors.inkSecondary,
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.inkSecondary,
+                                ),
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -268,6 +275,11 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                               children: [
                                 Expanded(
                                   child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                    ),
                                     onPressed: () => context.go(
                                       '/owner/products/${item.productId}/edit',
                                     ),
@@ -275,19 +287,32 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                                       Icons.sell_outlined,
                                       size: 16,
                                     ),
-                                    label: const Text('Narx tushirish'),
+                                    label: const Text(
+                                      'Narx tushirish',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                    ),
                                     onPressed: () =>
                                         context.go('/sales/write-off'),
                                     icon: const Icon(
                                       Icons.remove_shopping_cart_outlined,
                                       size: 16,
                                     ),
-                                    label: const Text('Spisaniya'),
+                                    label: const Text(
+                                      'Spisaniya',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -375,17 +400,36 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Postavshiklarga jami qarz',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Postavshiklarga jami qarz',
+                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                    ),
+                    if (!_loading && items.isNotEmpty)
+                      Text(
+                        '${items.length} ta ochiq qarz',
+                        style: AppTypography.tabular(
+                          const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 2),
                 Text(
                   DecimalUtils.formatUzs(totalDebt),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                  style: AppTypography.tabular(
+                    const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ],
@@ -394,18 +438,25 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
         ),
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  itemCount: 4,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, _) =>
+                      const AppSkeletonBox(height: 88, radius: AppRadius.lg),
+                )
               : _error != null
               ? Padding(
                   padding: const EdgeInsets.all(AppSpacing.lg),
-                  child: AppErrorState(message: _error!, onRetry: _load),
+                  child: Center(
+                    child: AppErrorState(message: _error!, onRetry: _load),
+                  ),
                 )
               : items.isEmpty
-              ? const Center(
-                  child: Text(
-                    'Postavshiklarga qarz yo\'q',
-                    style: TextStyle(color: AppColors.inkMuted),
-                  ),
+              ? const AppEmptyState(
+                  icon: Icons.payments_outlined,
+                  title: 'Postavshiklarga qarz yo\'q',
+                  subtitle: 'Barcha kirimlar to\'liq to\'langan',
                 )
               : RefreshIndicator(
                   onRefresh: _load,
@@ -415,49 +466,62 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final r = items[index];
-                      return Container(
+                      return AppSurfaceCard(
                         padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
                                     r.supplierNote?.isNotEmpty == true
                                         ? r.supplierNote!
                                         : 'Nomsiz kirim',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 15,
                                     ),
                                   ),
-                                  Text(
-                                    'Jami: ${DecimalUtils.formatUzs(r.totalCost)} • To\'langan: ${DecimalUtils.formatUzs(r.paidAmount)}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.inkSecondary,
-                                    ),
+                                ),
+                                const SizedBox(width: 8),
+                                StatusPill(
+                                  label: DecimalUtils.formatUzs(
+                                    r.remainingDebt,
                                   ),
-                                  Text(
-                                    'Qoldiq: ${DecimalUtils.formatUzs(r.remainingDebt)}',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.amberInk,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                  tone: StatusTone.warning,
+                                ),
+                              ],
                             ),
-                            FilledButton(
-                              onPressed: () => _showPayDialog(r),
-                              child: const Text('To\'lov'),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Jami: ${DecimalUtils.formatUzs(r.totalCost)} • To\'langan: ${DecimalUtils.formatUzs(r.paidAmount)}',
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.inkSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(48, 42),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                  ),
+                                  onPressed: () => _showPayDialog(r),
+                                  child: const Text('To\'lov'),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -554,7 +618,9 @@ class _PaySupplierDebtDialogState
           children: [
             Text(
               'Qolgan qarz: ${DecimalUtils.formatUzs(widget.receipt.remainingDebt)}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              style: AppTypography.tabular(
+                const TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
             const SizedBox(height: 10),
             MoneyField(
@@ -562,9 +628,44 @@ class _PaySupplierDebtDialogState
               labelText: 'To\'lov summasi',
               suffixText: "so'm",
             ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                ActionChip(
+                  label: const Text('50%'),
+                  onPressed: _saving
+                      ? null
+                      : () {
+                          final half = DecimalUtils.divideAndRound(
+                            widget.receipt.remainingDebt,
+                            Decimal.fromInt(2),
+                            2,
+                          );
+                          _ctrl.text = MoneyInputFormatter.format(
+                            DecimalUtils.toInputMoneyString(half),
+                          );
+                          setState(() => _error = null);
+                        },
+                ),
+                ActionChip(
+                  label: const Text("To'liq"),
+                  onPressed: _saving
+                      ? null
+                      : () {
+                          _ctrl.text = MoneyInputFormatter.format(
+                            DecimalUtils.toInputMoneyString(
+                              widget.receipt.remainingDebt,
+                            ),
+                          );
+                          setState(() => _error = null);
+                        },
+                ),
+              ],
+            ),
             if (_error != null) ...[
               const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: AppColors.crimson)),
+              AppAlertBanner(message: _error!, tone: AppAlertTone.danger),
             ],
           ],
         ),
@@ -575,7 +676,16 @@ class _PaySupplierDebtDialogState
           ),
           FilledButton(
             onPressed: _saving ? null : _submit,
-            child: Text(_saving ? 'Saqlanmoqda...' : 'To\'lash'),
+            child: _saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('To\'lash'),
           ),
         ],
       ),

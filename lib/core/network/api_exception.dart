@@ -64,6 +64,13 @@ class ApiException implements Exception {
         AppStringsUz.invalidCredentials,
       'USER_INACTIVE' => AppStringsUz.userInactive,
       'RATE_LIMIT_EXCEEDED' => AppStringsUz.rateLimitExceeded,
+      'USERNAME_ALREADY_EXISTS' => AppStringsUz.usernameAlreadyExists,
+      'CURRENT_PASSWORD_REQUIRED' => AppStringsUz.currentPasswordRequired,
+      'INVALID_CURRENT_PASSWORD' => AppStringsUz.invalidCurrentPassword,
+      'PASSWORD_UNCHANGED' => AppStringsUz.passwordUnchanged,
+      'CANNOT_DEACTIVATE_SELF' => AppStringsUz.cannotDeactivateSelf,
+      'CANNOT_DEMOTE_SELF' => AppStringsUz.cannotDemoteSelf,
+      'TOKEN_REVOKED' => AppStringsUz.tokenRevokedNotice,
       _ => serverMessage,
     };
 

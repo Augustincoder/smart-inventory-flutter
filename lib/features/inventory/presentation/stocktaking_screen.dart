@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +16,7 @@ import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
+import '../../products/domain/unit_presets.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import 'inventory_controller.dart';
 
@@ -72,6 +74,33 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
       _showPackCounter = false;
       _errorText = null;
     });
+    scheduleDraftSave();
+  }
+
+  void _clearSelection() {
+    unawaited(HapticFeedback.selectionClick());
+    setState(() {
+      _selected = null;
+      _actualController.clear();
+      _packCountController.clear();
+      _looseCountController.clear();
+      _showPackCounter = false;
+      _errorText = null;
+    });
+    scheduleDraftSave();
+  }
+
+  void _bumpActual(Decimal delta) {
+    unawaited(HapticFeedback.selectionClick());
+    final current =
+        DecimalUtils.tryParse(_actualController.text) ??
+        (_selected != null && _selected!.effectiveStock > Decimal.zero
+            ? _selected!.effectiveStock
+            : Decimal.zero);
+    final nextRaw = DecimalUtils.roundQty(current + delta);
+    final next = nextRaw < Decimal.zero ? Decimal.zero : nextRaw;
+    _actualController.text = DecimalUtils.formatQty(next);
+    setState(() => _errorText = null);
     scheduleDraftSave();
   }
 
@@ -202,6 +231,7 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
             note: _noteController.text,
           );
       if (!mounted) return;
+      unawaited(HapticFeedback.mediumImpact());
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('Reviziya saqlandi! Keyingi tovarni skanerlang'),
@@ -319,9 +349,42 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                 if (searchResultsAsync != null) ...[
                   const SizedBox(height: 8),
                   searchResultsAsync.when(
-                    loading: () => const SizedBox.shrink(),
+                    loading: () => const Column(
+                      children: [
+                        AppSkeletonBox(height: 54, radius: AppRadius.lg),
+                        SizedBox(height: 6),
+                        AppSkeletonBox(height: 54, radius: AppRadius.lg),
+                      ],
+                    ),
                     error: (_, _) => const SizedBox.shrink(),
                     data: (results) {
+                      if (results.isEmpty) {
+                        return const AppSurfaceCard(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_off_rounded,
+                                size: 18,
+                                color: AppColors.inkMuted,
+                              ),
+                              SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  AppStringsUz.scannerProductNotFound,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
                       return Column(
                         children: results
                             .take(6)
@@ -339,16 +402,23 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                                       Expanded(
                                         child: Text(
                                           entry.product.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ),
+                                      const SizedBox(width: 8),
                                       StatusPill(
                                         label: DecimalUtils.formatQty(
                                           entry.effectiveStock,
                                           unitType: entry.product.unitType,
                                         ),
+                                        tone:
+                                            entry.effectiveStock < Decimal.zero
+                                            ? StatusTone.danger
+                                            : StatusTone.neutral,
                                       ),
                                     ],
                                   ),
@@ -362,197 +432,336 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                 ],
                 if (_selected != null) ...[
                   const SizedBox(height: AppSpacing.md),
-                  AppSurfaceCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
+                  Builder(
+                    builder: (context) {
+                      final p = _selected!.product;
+                      final unitShort = UnitSpec.forType(p.unitType).shortLabel;
+                      final isSysNeg = _selected!.effectiveStock < Decimal.zero;
+                      final diffBg = diff == null || diff == Decimal.zero
+                          ? AppColors.surfaceSubtle
+                          : (diff > Decimal.zero
+                                ? AppColors.emeraldBg
+                                : AppColors.crimsonBg);
+                      final diffBorder = diff == null || diff == Decimal.zero
+                          ? AppColors.border
+                          : (diff > Decimal.zero
+                                ? AppColors.emeraldBorder
+                                : AppColors.crimsonBorder);
+                      final diffInk = diff == null || diff == Decimal.zero
+                          ? AppColors.inkSecondary
+                          : (diff > Decimal.zero
+                                ? AppColors.emeraldInk
+                                : AppColors.crimsonInk);
+
+                      return AppSurfaceCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: Text(
-                                _selected!.product.name,
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                            StatusPill(
-                              label:
-                                  '${AppStringsUz.systemStockLabel}: ${DecimalUtils.formatQty(_selected!.effectiveStock, unitType: _selected!.product.unitType)}',
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        TextField(
-                          controller: _actualController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          style: AppTypography.tabular(
-                            const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          inputFormatters: [
-                            DecimalTextInputFormatter(decimalRange: 3),
-                          ],
-                          onChanged: (_) {
-                            setState(() => _errorText = null);
-                            scheduleDraftSave();
-                          },
-                          decoration: InputDecoration(
-                            labelText:
-                                '${AppStringsUz.actualStockLabel} (${_selected!.product.unitType})',
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: [
-                            if (_selected!.effectiveStock >= Decimal.zero)
-                              ActionChip(
-                                label: Text(
-                                  'Tizimdagidek (${DecimalUtils.formatQty(_selected!.effectiveStock)})',
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    p.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
                                 ),
-                                onPressed: () {
-                                  _actualController.text =
-                                      DecimalUtils.formatQty(
-                                        _selected!.effectiveStock,
-                                      );
-                                  setState(() => _errorText = null);
-                                  scheduleDraftSave();
-                                },
+                                IconButton(
+                                  tooltip: AppStringsUz.cancel,
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: _clearSelection,
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 20,
+                                    color: AppColors.inkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: isSysNeg
+                                          ? AppColors.crimsonBg
+                                          : AppColors.surfaceSubtle,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.md,
+                                      ),
+                                      border: Border.all(
+                                        color: isSysNeg
+                                            ? AppColors.crimsonBorder
+                                            : AppColors.border,
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          AppStringsUz.systemStockLabel,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.inkSecondary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          DecimalUtils.formatQty(
+                                            _selected!.effectiveStock,
+                                            unitType: p.unitType,
+                                          ),
+                                          style: AppTypography.tabular(
+                                            TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                              color: isSysNeg
+                                                  ? AppColors.crimsonInk
+                                                  : AppColors.inkPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: diffBg,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.md,
+                                      ),
+                                      border: Border.all(color: diffBorder),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          AppStringsUz.diffLabel,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.inkSecondary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          diff == null
+                                              ? '—'
+                                              : '${diff > Decimal.zero ? '+' : ''}${DecimalUtils.formatQty(diff, unitType: p.unitType)}',
+                                          style: AppTypography.tabular(
+                                            TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                              color: diffInk,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            TextField(
+                              controller: _actualController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ActionChip(
-                              label: const Text('0 ga tushirish'),
-                              onPressed: () {
-                                _actualController.text = '0';
+                              inputFormatters: [
+                                DecimalTextInputFormatter(decimalRange: 3),
+                              ],
+                              onChanged: (_) {
                                 setState(() => _errorText = null);
                                 scheduleDraftSave();
                               },
+                              decoration: InputDecoration(
+                                labelText:
+                                    '${AppStringsUz.actualStockLabel} ($unitShort)',
+                              ),
                             ),
-                            if (_selected!.product.packageQty > Decimal.one)
-                              FilterChip(
-                                label: Text(
-                                  '${_selected!.product.packageName ?? 'Qadoq'} + dona',
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                ActionChip(
+                                  label: const Text('-1'),
+                                  onPressed: () =>
+                                      _bumpActual(Decimal.fromInt(-1)),
                                 ),
-                                selected: _showPackCounter,
-                                onSelected: (v) {
-                                  setState(() => _showPackCounter = v);
-                                  scheduleDraftSave();
-                                },
-                              ),
-                          ],
-                        ),
-                        if (_showPackCounter &&
-                            _selected!.product.packageQty > Decimal.one) ...[
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _packCountController,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                  inputFormatters: [
-                                    DecimalTextInputFormatter(decimalRange: 3),
-                                  ],
-                                  onChanged: (_) => _recalcFromPackCounter(),
-                                  decoration: InputDecoration(
-                                    labelText:
-                                        'Nechta ${_selected!.product.packageName ?? 'qadoq'}?',
+                                ActionChip(
+                                  label: const Text('+1'),
+                                  onPressed: () => _bumpActual(Decimal.one),
+                                ),
+                                ActionChip(
+                                  label: const Text('+5'),
+                                  onPressed: () =>
+                                      _bumpActual(Decimal.fromInt(5)),
+                                ),
+                                if (_selected!.effectiveStock >= Decimal.zero)
+                                  ActionChip(
+                                    label: Text(
+                                      'Tizimdagidek (${DecimalUtils.formatQty(_selected!.effectiveStock)})',
+                                    ),
+                                    onPressed: () {
+                                      unawaited(
+                                        HapticFeedback.selectionClick(),
+                                      );
+                                      _actualController.text =
+                                          DecimalUtils.formatQty(
+                                            _selected!.effectiveStock,
+                                          );
+                                      setState(() => _errorText = null);
+                                      scheduleDraftSave();
+                                    },
                                   ),
+                                ActionChip(
+                                  label: const Text('0 ga tushirish'),
+                                  onPressed: () {
+                                    unawaited(HapticFeedback.selectionClick());
+                                    _actualController.text = '0';
+                                    setState(() => _errorText = null);
+                                    scheduleDraftSave();
+                                  },
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: _looseCountController,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                  inputFormatters: [
-                                    DecimalTextInputFormatter(decimalRange: 3),
-                                  ],
-                                  onChanged: (_) => _recalcFromPackCounter(),
-                                  decoration: InputDecoration(
-                                    labelText:
-                                        'Ochiq (${_selected!.product.unitType})',
+                                if (p.packageQty > Decimal.one)
+                                  FilterChip(
+                                    label: Text(
+                                      '${p.packageName ?? 'Qadoq'} + $unitShort',
+                                    ),
+                                    selected: _showPackCounter,
+                                    onSelected: (v) {
+                                      setState(() => _showPackCounter = v);
+                                      scheduleDraftSave();
+                                    },
                                   ),
-                                ),
+                              ],
+                            ),
+                            if (_showPackCounter &&
+                                p.packageQty > Decimal.one) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _packCountController,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      inputFormatters: [
+                                        DecimalTextInputFormatter(
+                                          decimalRange: 3,
+                                        ),
+                                      ],
+                                      onChanged: (_) =>
+                                          _recalcFromPackCounter(),
+                                      decoration: InputDecoration(
+                                        labelText:
+                                            'Nechta ${p.packageName ?? 'qadoq'}?',
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _looseCountController,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                      inputFormatters: [
+                                        DecimalTextInputFormatter(
+                                          decimalRange: 3,
+                                        ),
+                                      ],
+                                      onChanged: (_) =>
+                                          _recalcFromPackCounter(),
+                                      decoration: InputDecoration(
+                                        labelText: 'Ochiq ($unitShort)',
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
-                          ),
-                        ],
-                        if (diff != null) ...[
-                          const SizedBox(height: AppSpacing.md),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: diff == Decimal.zero
-                                  ? AppColors.surfaceSubtle
-                                  : (diff > Decimal.zero
-                                        ? AppColors.emeraldBg
-                                        : AppColors.crimsonBg),
-                              borderRadius: BorderRadius.circular(AppRadius.md),
-                              border: Border.all(
-                                color: diff == Decimal.zero
-                                    ? AppColors.border
-                                    : (diff > Decimal.zero
-                                          ? AppColors.emeraldBorder
-                                          : AppColors.crimsonBorder),
+                            const SizedBox(height: AppSpacing.md),
+                            TextField(
+                              controller: _noteController,
+                              onChanged: (_) => scheduleDraftSave(),
+                              decoration: const InputDecoration(
+                                labelText: 'Izoh',
                               ),
                             ),
-                            child: Text(
-                              '${AppStringsUz.diffLabel}: ${diff > Decimal.zero ? '+' : ''}${DecimalUtils.formatQty(diff, unitType: _selected!.product.unitType)}',
-                              style: AppTypography.tabular(
-                                TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                  color: diff == Decimal.zero
-                                      ? AppColors.inkSecondary
-                                      : (diff > Decimal.zero
-                                            ? AppColors.emeraldInk
-                                            : AppColors.crimsonInk),
-                                ),
+                            if (_errorText != null) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              AppAlertBanner(
+                                message: _errorText!,
+                                tone: AppAlertTone.danger,
                               ),
-                              textAlign: TextAlign.center,
+                            ],
+                            const SizedBox(height: AppSpacing.lg),
+                            TactilePress(
+                              enabled: !_submitting,
+                              child: FilledButton(
+                                onPressed: _submitting ? null : _submit,
+                                child: _submitting
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text(
+                                        AppStringsUz.confirmAdjustmentButton,
+                                      ),
+                              ),
                             ),
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.md),
-                        TextField(
-                          controller: _noteController,
-                          onChanged: (_) => scheduleDraftSave(),
-                          decoration: const InputDecoration(labelText: 'Izoh'),
+                          ],
                         ),
-                        if (_errorText != null) ...[
-                          const SizedBox(height: AppSpacing.md),
-                          AppAlertBanner(
-                            message: _errorText!,
-                            tone: AppAlertTone.danger,
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.lg),
-                        TactilePress(
-                          enabled: !_submitting,
-                          child: FilledButton(
-                            onPressed: _submitting ? null : _submit,
-                            child: const Text(
-                              AppStringsUz.confirmAdjustmentButton,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ] else if (_query.trim().isEmpty) ...[
                   negProductsAsync.when(
                     data: (negList) {
-                      if (negList.isEmpty) return const SizedBox.shrink();
+                      if (negList.isEmpty) {
+                        return Padding(
+                          padding: const EdgeInsets.only(top: AppSpacing.lg),
+                          child: AppEmptyState(
+                            icon: Icons.fact_check_outlined,
+                            title: 'Reviziyani boshlang',
+                            subtitle:
+                                'Shtrix-kodni skanerlang yoki yuqoridan tovar qidiring',
+                            actionLabel: AppStringsUz.scannerOpen,
+                            onAction: _scanProduct,
+                          ),
+                        );
+                      }
                       return Padding(
                         padding: const EdgeInsets.only(top: AppSpacing.md),
                         child: AppSectionCard(
@@ -576,12 +785,15 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                                           Expanded(
                                             child: Text(
                                               entry.product.name,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
                                                 fontWeight: FontWeight.w600,
                                                 color: AppColors.inkPrimary,
                                               ),
                                             ),
                                           ),
+                                          const SizedBox(width: 8),
                                           StatusPill(
                                             label: DecimalUtils.formatQty(
                                               entry.effectiveStock,
@@ -599,7 +811,10 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                         ),
                       );
                     },
-                    loading: () => const SizedBox.shrink(),
+                    loading: () => const Padding(
+                      padding: EdgeInsets.only(top: AppSpacing.md),
+                      child: AppSkeletonBox(height: 120, radius: AppRadius.lg),
+                    ),
                     error: (_, _) => const SizedBox.shrink(),
                   ),
                 ],

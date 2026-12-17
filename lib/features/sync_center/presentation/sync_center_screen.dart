@@ -15,6 +15,7 @@ import '../../../sync/sync_state.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../auth/presentation/server_url_dialog.dart';
+import '../../auth/presentation/widgets/edit_user_credentials_sheet.dart';
 import '../../update/presentation/update_controller.dart';
 import '../../update/presentation/update_dialog.dart';
 
@@ -408,6 +409,73 @@ class SyncCenterScreen extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.md),
         if (isOwnerSettingsTab && isOwner) ...[
+          if (user != null) ...[
+            AppSurfaceCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              onTap: () async {
+                final updated = await showEditUserCredentialsSheet(
+                  context,
+                  targetUser: user,
+                  isSelf: true,
+                );
+                if (updated != null && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Hisob ma\'lumotlari yangilandi!',
+                      ),
+                    ),
+                  );
+                }
+              },
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.emeraldBg,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      border: Border.all(color: AppColors.emeraldBorder),
+                    ),
+                    child: const Icon(
+                      Icons.manage_accounts_outlined,
+                      color: AppColors.emeraldInk,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          AppStringsUz.myAccountTitle,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.inkPrimary,
+                          ),
+                        ),
+                        Text(
+                          '@${user.username} • Login va parolni o\'zgartirish',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.inkMuted,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           AppSurfaceCard(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             onTap: () => context.go('/owner/users'),
@@ -439,7 +507,7 @@ class SyncCenterScreen extends ConsumerWidget {
                         ),
                       ),
                       Text(
-                        'Sotuvchi qo\'shish va bloklash',
+                        'Xodimlar, login va parollarni boshqarish',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: AppColors.inkSecondary,

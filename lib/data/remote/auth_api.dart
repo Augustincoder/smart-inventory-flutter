@@ -9,6 +9,13 @@ final authApiProvider = Provider<AuthApi>((ref) {
   return AuthApi(ref.watch(dioProvider));
 });
 
+class UserUpdateResult {
+  const UserUpdateResult({required this.user, this.refreshedSession});
+
+  final UserModel user;
+  final TokenResponseModel? refreshedSession;
+}
+
 /// Remote authentication and health-check endpoints.
 class AuthApi {
   AuthApi(this._dio);
@@ -100,17 +107,21 @@ class AuthApi {
     }
   }
 
-  Future<UserModel> updateUser(
+  Future<UserUpdateResult> updateUser(
     String userId, {
+    String? username,
     String? fullName,
     String? password,
+    String? currentPassword,
     bool? isActive,
     UserRole? role,
   }) async {
     try {
       final body = <String, dynamic>{};
+      if (username != null) body['username'] = username.trim().toLowerCase();
       if (fullName != null) body['full_name'] = fullName.trim();
       if (password != null) body['password'] = password;
+      if (currentPassword != null) body['current_password'] = currentPassword;
       if (isActive != null) body['is_active'] = isActive;
       if (role != null) body['role'] = role.value;
 
@@ -118,7 +129,24 @@ class AuthApi {
         '/api/v1/users/$userId',
         data: body,
       );
-      return UserModel.fromJson(response.data!);
+      final data = response.data!;
+      final user = UserModel.fromJson(data);
+      final accessToken = data['access_token'] as String?;
+      final refreshToken = data['refresh_token'] as String?;
+      TokenResponseModel? refreshedSession;
+      if (accessToken != null &&
+          accessToken.isNotEmpty &&
+          refreshToken != null &&
+          refreshToken.isNotEmpty) {
+        refreshedSession = TokenResponseModel(
+          accessToken: accessToken,
+          refreshToken: refreshToken,
+          tokenType: (data['token_type'] as String?) ?? 'bearer',
+          expiresIn: (data['expires_in'] as num?)?.toInt() ?? 1800,
+          user: user,
+        );
+      }
+      return UserUpdateResult(user: user, refreshedSession: refreshedSession);
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }

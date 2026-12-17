@@ -256,6 +256,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
       sellingPrice: line.sellingPrice,
       initialExpiryDate: line.expiryDate,
       initialNewSellingPrice: line.newSellingPrice,
+      submitLabel: AppStringsUz.save,
     );
     if (draft != null && mounted) {
       setState(() {
@@ -349,6 +350,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
       packageQty: p.packageQty,
       defaultUnitCost: p.costPrice ?? Decimal.zero,
       sellingPrice: p.sellingPrice,
+      submitLabel: "Qo'shish",
     );
     if (draft != null && mounted) {
       setState(() {
@@ -671,24 +673,30 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: Row(
                         children: [
-                          Text(
-                            '${included.length} ta tanlandi',
-                            style: AppTypography.tabular(
-                              const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.inkSecondary,
-                              ),
+                          Expanded(
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${included.length} ta tanlandi',
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.inkSecondary,
+                                    ),
+                                  ),
+                                ),
+                                if (unmatchedCount > 0)
+                                  StatusPill(
+                                    label: '$unmatchedCount ta bog\'lanmagan',
+                                    tone: StatusTone.warning,
+                                  ),
+                              ],
                             ),
                           ),
-                          if (unmatchedCount > 0) ...[
-                            const SizedBox(width: 8),
-                            StatusPill(
-                              label: '$unmatchedCount ta bog\'lanmagan',
-                              tone: StatusTone.warning,
-                            ),
-                          ],
-                          const Spacer(),
                           TextButton.icon(
                             onPressed: _pickAnotherImage,
                             icon: const Icon(Icons.refresh_rounded, size: 16),
@@ -791,7 +799,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                           const SizedBox(height: 4),
                                           Text(
                                             '+${DecimalUtils.formatQty(line.resolvedBaseQty, unitType: line.unitType)} • '
-                                            'Narx: ${DecimalUtils.formatUzs(line.inputCost)} • '
+                                            '${DecimalUtils.formatUzs(line.resolvedUnitCost)}/${UnitSpec.forType(line.unitType).shortLabel} • '
                                             'Jami: ${DecimalUtils.formatUzs(line.lineCost)}',
                                             style: AppTypography.tabular(
                                               const TextStyle(
@@ -801,6 +809,30 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                               ),
                                             ),
                                           ),
+                                          if (line.expiryDate != null ||
+                                              line.newSellingPrice != null) ...[
+                                            const SizedBox(height: 6),
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 4,
+                                              children: [
+                                                if (line.expiryDate != null)
+                                                  StatusPill(
+                                                    icon: Icons.event_outlined,
+                                                    label:
+                                                        'Srok: ${line.expiryDate!.year}-${line.expiryDate!.month.toString().padLeft(2, '0')}-${line.expiryDate!.day.toString().padLeft(2, '0')}',
+                                                    tone: StatusTone.neutral,
+                                                  ),
+                                                if (line.newSellingPrice != null)
+                                                  StatusPill(
+                                                    icon: Icons.sell_outlined,
+                                                    label:
+                                                        'Yangi narx: ${DecimalUtils.formatUzs(line.newSellingPrice!)}',
+                                                    tone: StatusTone.success,
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
                                           if (line.warning != null) ...[
                                             const SizedBox(height: 4),
                                             Text(
@@ -828,9 +860,35 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                     ),
                                     IconButton(
                                       tooltip: AppStringsUz.deleteEvent,
-                                      onPressed: () => setState(
-                                        () => _lines.removeAt(index),
-                                      ),
+                                      onPressed: () {
+                                        final removed = line;
+                                        setState(() => _lines.removeAt(index));
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              '${removed.matchedProductName ?? removed.rawName} olib tashlandi',
+                                            ),
+                                            action: SnackBarAction(
+                                              label: 'Qaytarish',
+                                              onPressed: () {
+                                                if (mounted) {
+                                                  setState(
+                                                    () => _lines.insert(
+                                                      index.clamp(
+                                                        0,
+                                                        _lines.length,
+                                                      ),
+                                                      removed,
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                            ),
+                                          ),
+                                        );
+                                      },
                                       icon: const Icon(
                                         Icons.delete_outline_rounded,
                                         color: AppColors.crimson,
@@ -901,72 +959,116 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
                 decoration: const BoxDecoration(color: AppColors.inkPrimary),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (unmatchedCount > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          '$unmatchedCount ta tanlangan tovarni bog\'lang yoki belgisini oling',
-                          style: const TextStyle(
-                            color: Color(0xFFFBBF24),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    Row(
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
+                        if (unmatchedCount > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              '$unmatchedCount ta tanlangan tovarni bog\'lang yoki belgisini oling',
+                              style: const TextStyle(
+                                color: Color(0xFFFBBF24),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
                                 '${included.length} ta satr',
                                 style: const TextStyle(
                                   color: Color(0xFF94A3B8),
-                                  fontSize: 12,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              Text(
-                                DecimalUtils.formatUzs(_includedTotalCost),
-                                style: AppTypography.tabular(
-                                  const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                            ),
+                            Text(
+                              DecimalUtils.formatUzs(_includedTotalCost),
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: const BorderSide(color: Color(0xFF475569)),
-                          ),
-                          onPressed: canConfirm ? _appendToReceipt : null,
-                          child: const Text(AppStringsUz.aiInvoiceAddToReceipt),
-                        ),
-                        const SizedBox(width: 8),
-                        TactilePress(
-                          enabled: canConfirm,
-                          child: FilledButton(
-                            onPressed: canConfirm ? _confirmAndSubmit : null,
-                            child: const Text(
-                              AppStringsUz.aiInvoiceConfirmSubmit,
+                        if (_parsed?.extractedGrandTotal != null &&
+                            _parsed!.extractedGrandTotal !=
+                                _includedTotalCost) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Yuk xati summasidan farq: ${DecimalUtils.formatUzs((_includedTotalCost - _parsed!.extractedGrandTotal!).abs())}',
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                color: Color(0xFFFBBF24),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  side: const BorderSide(
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                                onPressed: canConfirm ? _appendToReceipt : null,
+                                child: const Text(
+                                  AppStringsUz.aiInvoiceAddToReceipt,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 3,
+                              child: TactilePress(
+                                enabled: canConfirm,
+                                child: FilledButton(
+                                  onPressed:
+                                      canConfirm ? _confirmAndSubmit : null,
+                                  child: _submitting
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Text(
+                                          AppStringsUz.aiInvoiceConfirmSubmit,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ],
@@ -1336,88 +1438,130 @@ class _QuickCreateProductSheetState
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final spec = UnitSpec.forType(_unitType);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              AppStringsUz.newProductButton,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: _nameController,
-              decoration: const InputDecoration(labelText: 'Mahsulot nomi *'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _barcodeController,
-              decoration: const InputDecoration(
-                labelText: 'Shtrix-kod (ixtiyoriy)',
+    final isOwner =
+        ref.watch(authControllerProvider).user?.role == UserRole.owner;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                AppStringsUz.newProductButton,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
               ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment<String>(value: 'pcs', label: Text('Dona')),
-                ButtonSegment<String>(value: 'kg', label: Text('Kg')),
-                ButtonSegment<String>(value: 'l', label: Text('Litr')),
-              ],
-              selected: <String>{_unitType},
-              onSelectionChanged: (sel) => _onUnitChanged(sel.first),
-            ),
-            const SizedBox(height: 4),
-            PackageEditor(
-              unitType: _unitType,
-              hasPackage: _hasPackage,
-              onHasPackageChanged: (val) {
-                setState(() {
-                  _hasPackage = val;
-                  _errorText = null;
-                });
-              },
-              nameController: _packNameController,
-              qtyController: _packQtyController,
-              onChanged: () {
-                if (mounted) setState(() => _errorText = null);
-              },
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                if (ref.watch(authControllerProvider).user?.role ==
-                    UserRole.owner) ...[
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _nameController,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Mahsulot nomi *'),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
                   Expanded(
-                    child: MoneyField(
-                      controller: _costController,
-                      labelText: '1 ${spec.shortLabel} tannarxi',
+                    child: TextField(
+                      controller: _barcodeController,
+                      decoration: const InputDecoration(
+                        labelText: 'Shtrix-kod (ixtiyoriy)',
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: AppStringsUz.scannerOpen,
+                    onPressed: () async {
+                      final code = await showSingleBarcodeScannerSheet(context);
+                      if (code != null && mounted) {
+                        setState(() => _barcodeController.text = code);
+                      }
+                    },
+                    icon: const Icon(Icons.qr_code_scanner_rounded),
+                  ),
                 ],
-                Expanded(
-                  child: MoneyField(
+              ),
+              const SizedBox(height: AppSpacing.md),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment<String>(value: 'pcs', label: Text('Dona')),
+                  ButtonSegment<String>(value: 'kg', label: Text('Kg')),
+                  ButtonSegment<String>(value: 'l', label: Text('Litr')),
+                ],
+                selected: <String>{_unitType},
+                onSelectionChanged: (sel) => _onUnitChanged(sel.first),
+              ),
+              const SizedBox(height: 4),
+              PackageEditor(
+                unitType: _unitType,
+                hasPackage: _hasPackage,
+                onHasPackageChanged: (val) {
+                  setState(() {
+                    _hasPackage = val;
+                    _errorText = null;
+                  });
+                },
+                nameController: _packNameController,
+                qtyController: _packQtyController,
+                onChanged: () {
+                  if (mounted) setState(() => _errorText = null);
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final costField = MoneyField(
+                    controller: _costController,
+                    labelText: '1 ${spec.shortLabel} tannarxi',
+                  );
+                  final sellingField = MoneyField(
                     controller: _sellingController,
                     labelText: '1 ${spec.shortLabel} sotuv narxi *',
-                  ),
-                ),
+                  );
+                  if (!isOwner) return sellingField;
+                  if (constraints.maxWidth < 420) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        costField,
+                        const SizedBox(height: 10),
+                        sellingField,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: costField),
+                      const SizedBox(width: 8),
+                      Expanded(child: sellingField),
+                    ],
+                  );
+                },
+              ),
+              if (_errorText != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                AppAlertBanner(message: _errorText!, tone: AppAlertTone.danger),
               ],
-            ),
-            if (_errorText != null) ...[
-              const SizedBox(height: AppSpacing.md),
-              AppAlertBanner(message: _errorText!, tone: AppAlertTone.danger),
+              const SizedBox(height: AppSpacing.lg),
+              FilledButton(
+                onPressed: _submitting ? null : _save,
+                child: _submitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(AppStringsUz.save),
+              ),
             ],
-            const SizedBox(height: AppSpacing.lg),
-            FilledButton(
-              onPressed: _submitting ? null : _save,
-              child: const Text(AppStringsUz.save),
-            ),
-          ],
+          ),
         ),
       ),
     );

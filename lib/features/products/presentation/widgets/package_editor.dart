@@ -128,47 +128,77 @@ class _PackageEditorState extends State<PackageEditor> {
             ],
           ),
           const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: widget.nameController,
-                  decoration: InputDecoration(
-                    labelText: 'Qadoq nomi',
-                    hintText: spec.packageNameHint,
-                  ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final nameField = TextFormField(
+                controller: widget.nameController,
+                decoration: InputDecoration(
+                  labelText: 'Qadoq nomi',
+                  hintText: spec.packageNameHint,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  controller: widget.qtyController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    DecimalTextInputFormatter(decimalRange: 3),
+              );
+              final qtyField = TextFormField(
+                controller: widget.qtyController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
+                decoration: InputDecoration(
+                  labelText: spec.qtyInsideLabel(typedName),
+                  hintText: '${spec.presets.first.qtyValue}',
+                ),
+              );
+              if (constraints.maxWidth < 400) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    nameField,
+                    const SizedBox(height: 10),
+                    qtyField,
                   ],
-                  decoration: InputDecoration(
-                    labelText: spec.qtyInsideLabel(typedName),
-                    hintText: '${spec.presets.first.qtyValue}',
-                  ),
-                ),
-              ),
-            ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: nameField),
+                  const SizedBox(width: 8),
+                  Expanded(child: qtyField),
+                ],
+              );
+            },
           ),
           if (parsedQty != null && parsedQty > Decimal.one) ...[
             const SizedBox(height: 8),
-            Text(
-              '1 $packName = '
-              '${DecimalUtils.formatQty(parsedQty, unitType: widget.unitType)}',
-              style: AppTypography.tabular(
-                const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.emeraldInk,
-                ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: AppColors.emeraldBg,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                border: Border.all(color: AppColors.emeraldBorder),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 16,
+                    color: AppColors.emeraldInk,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '1 $packName = '
+                      '${DecimalUtils.formatQty(parsedQty, unitType: widget.unitType)}',
+                      style: AppTypography.tabular(
+                        const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.emeraldInk,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -147,6 +148,8 @@ class _StandaloneStockReceiptScreenState
 
   Future<void> _addProduct(ProductWithEffectiveStock entry) async {
     final p = entry.product;
+    final isOwner =
+        ref.read(authControllerProvider).user?.role == UserRole.owner;
     final draft = await showReceiptLineSheet(
       context,
       productId: p.id,
@@ -154,11 +157,13 @@ class _StandaloneStockReceiptScreenState
       unitType: p.unitType,
       packageName: p.packageName,
       packageQty: p.packageQty,
-      defaultUnitCost: p.costPrice ?? Decimal.zero,
+      defaultUnitCost: isOwner ? (p.costPrice ?? Decimal.zero) : Decimal.zero,
       sellingPrice: p.sellingPrice,
       currentStock: entry.effectiveStock,
+      submitLabel: "Qo'shish",
     );
     if (draft != null && mounted) {
+      unawaited(HapticFeedback.lightImpact());
       setState(() {
         _lines.add(draft);
         _query = '';
@@ -176,6 +181,8 @@ class _StandaloneStockReceiptScreenState
         .watchProductById(existing.productId)
         .first;
     if (!mounted) return;
+    final isOwner =
+        ref.read(authControllerProvider).user?.role == UserRole.owner;
     final draft = await showReceiptLineSheet(
       context,
       productId: existing.productId,
@@ -183,8 +190,9 @@ class _StandaloneStockReceiptScreenState
       unitType: existing.unitType,
       packageName: existing.packageName,
       packageQty: existing.packageQty,
-      defaultUnitCost:
-          productEntry?.product.costPrice ?? existing.resolvedUnitCost,
+      defaultUnitCost: isOwner
+          ? (productEntry?.product.costPrice ?? existing.resolvedUnitCost)
+          : existing.resolvedUnitCost,
       initialQty: existing.inputQty,
       initialCost: existing.inputCost,
       initialMode: existing.inputMode,
@@ -193,6 +201,7 @@ class _StandaloneStockReceiptScreenState
       currentStock: productEntry?.effectiveStock,
       initialExpiryDate: existing.expiryDate,
       initialNewSellingPrice: existing.newSellingPrice,
+      submitLabel: AppStringsUz.save,
     );
     if (draft != null && mounted) {
       setState(() => _lines[index] = draft);
@@ -414,6 +423,16 @@ class _StandaloneStockReceiptScreenState
         : ref.watch(productSearchProvider(_query));
     final negProductsAsync = ref.watch(_negativeStockProductsProvider);
 
+    final isOwner =
+        ref.watch(authControllerProvider).user?.role == UserRole.owner;
+    final totalCost = _totalCost;
+    final partialPaid = _paymentStatus == 'partial'
+        ? (DecimalUtils.tryParse(_paidAmountController.text) ?? Decimal.zero)
+        : Decimal.zero;
+    final remainingDebt = totalCost > partialPaid
+        ? DecimalUtils.roundMoney(totalCost - partialPaid)
+        : Decimal.zero;
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -424,11 +443,24 @@ class _StandaloneStockReceiptScreenState
           AppSubPageHeader(
             title: AppStringsUz.receiptTitle,
             onBack: _handleBack,
+            trailing: FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 40),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+              ),
+              onPressed: _scanInvoiceWithAi,
+              icon: const Icon(Icons.document_scanner_rounded, size: 17),
+              label: const Text(AppStringsUz.aiInvoiceScanButton),
+            ),
           ),
           Container(
             color: AppColors.surface,
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (draftWasRestored) ...[
                   const AppAlertBanner(
@@ -442,6 +474,8 @@ class _StandaloneStockReceiptScreenState
                   controller: _supplierController,
                   onChanged: (_) => scheduleDraftSave(),
                   decoration: const InputDecoration(
+                    isDense: true,
+                    prefixIcon: Icon(Icons.local_shipping_outlined, size: 18),
                     labelText: AppStringsUz.supplierNoteHint,
                     hintText: 'Masalan: Asosiy ulgurji',
                   ),
@@ -459,6 +493,7 @@ class _StandaloneStockReceiptScreenState
                           suffixIcon: _query.isEmpty
                               ? null
                               : IconButton(
+                                  tooltip: 'Tozalash',
                                   onPressed: () {
                                     _searchController.clear();
                                     setState(() => _query = '');
@@ -474,15 +509,6 @@ class _StandaloneStockReceiptScreenState
                       onPressed: _scanProduct,
                       icon: const Icon(Icons.qr_code_scanner_rounded),
                     ),
-                    const SizedBox(width: 6),
-                    FilledButton.tonalIcon(
-                      onPressed: _scanInvoiceWithAi,
-                      icon: const Icon(
-                        Icons.document_scanner_rounded,
-                        size: 18,
-                      ),
-                      label: const Text(AppStringsUz.aiInvoiceScanButton),
-                    ),
                   ],
                 ),
                 negProductsAsync.when(
@@ -492,38 +518,54 @@ class _StandaloneStockReceiptScreenState
                     }
                     return Padding(
                       padding: const EdgeInsets.only(top: 10),
-                      child: SizedBox(
-                        height: 36,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: negList.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 8),
-                          itemBuilder: (context, idx) {
-                            final entry = negList[idx];
-                            return ActionChip(
-                              backgroundColor: AppColors.crimsonBg,
-                              side: const BorderSide(
-                                color: AppColors.crimsonBorder,
-                              ),
-                              avatar: const Icon(
-                                Icons.warning_amber_rounded,
-                                size: 16,
-                                color: AppColors.crimson,
-                              ),
-                              label: Text(
-                                '${entry.product.name} (${DecimalUtils.formatQty(entry.effectiveStock)})',
-                                style: AppTypography.tabular(
-                                  const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.crimsonInk,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            "Manfiy qoldiqlar — tez qo'shish:",
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.crimsonInk,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 42,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: negList.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (context, idx) {
+                                final entry = negList[idx];
+                                return ActionChip(
+                                  backgroundColor: AppColors.crimsonBg,
+                                  side: const BorderSide(
+                                    color: AppColors.crimsonBorder,
                                   ),
-                                ),
-                              ),
-                              onPressed: () => unawaited(_addProduct(entry)),
-                            );
-                          },
-                        ),
+                                  avatar: const Icon(
+                                    Icons.warning_amber_rounded,
+                                    size: 16,
+                                    color: AppColors.crimson,
+                                  ),
+                                  label: Text(
+                                    '${entry.product.name} (${DecimalUtils.formatQty(entry.effectiveStock, unitType: entry.product.unitType)})',
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.crimsonInk,
+                                      ),
+                                    ),
+                                  ),
+                                  onPressed: () =>
+                                      unawaited(_addProduct(entry)),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -537,8 +579,22 @@ class _StandaloneStockReceiptScreenState
           if (searchResultsAsync != null)
             Expanded(
               child: searchResultsAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (err, _) => Center(child: Text('Xatolik: $err')),
+                loading: () => ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: 4,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, _) =>
+                      const AppSkeletonBox(height: 68, radius: AppRadius.lg),
+                ),
+                error: (err, _) => Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Center(
+                    child: AppErrorState(
+                      message: AppStringsUz.unknownError,
+                      onRetry: () => setState(() {}),
+                    ),
+                  ),
+                ),
                 data: (results) {
                   if (results.isEmpty) {
                     return AppEmptyState(
@@ -573,6 +629,8 @@ class _StandaloneStockReceiptScreenState
                                 children: [
                                   Text(
                                     entry.product.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -618,6 +676,9 @@ class _StandaloneStockReceiptScreenState
                       separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final line = _lines[index];
+                        final unitLabel = UnitSpec.forType(
+                          line.unitType,
+                        ).shortLabel;
                         final packLabel =
                             (line.packageName != null &&
                                 line.packageName!.trim().isNotEmpty)
@@ -628,12 +689,10 @@ class _StandaloneStockReceiptScreenState
                             ? '${DecimalUtils.formatQty(line.inputQty)} $packLabel × ${DecimalUtils.formatQty(line.effectivePackageQty)} = +${DecimalUtils.formatQty(line.resolvedBaseQty, unitType: line.unitType)}'
                             : '+${DecimalUtils.formatQty(line.resolvedBaseQty, unitType: line.unitType)}';
                         return AppSurfaceCard(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
+                          padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
                           onTap: () => _editLine(index),
                           child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
                                 child: Column(
@@ -641,13 +700,15 @@ class _StandaloneStockReceiptScreenState
                                   children: [
                                     Text(
                                       line.productName,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      '$qtyDetail • ${DecimalUtils.formatUzs(line.resolvedUnitCost)}/${line.unitType}',
+                                      '$qtyDetail • ${DecimalUtils.formatUzs(line.resolvedUnitCost)}/$unitLabel',
                                       style: AppTypography.tabular(
                                         const TextStyle(
                                           fontSize: 12,
@@ -655,7 +716,7 @@ class _StandaloneStockReceiptScreenState
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(height: 2),
+                                    const SizedBox(height: 3),
                                     Text(
                                       'Jami: ${DecimalUtils.formatUzs(line.lineCost)}',
                                       style: AppTypography.tabular(
@@ -666,10 +727,35 @@ class _StandaloneStockReceiptScreenState
                                         ),
                                       ),
                                     ),
+                                    if (line.expiryDate != null ||
+                                        line.newSellingPrice != null) ...[
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          if (line.expiryDate != null)
+                                            StatusPill(
+                                              icon: Icons.event_outlined,
+                                              label:
+                                                  'Srok: ${line.expiryDate!.year}-${line.expiryDate!.month.toString().padLeft(2, '0')}-${line.expiryDate!.day.toString().padLeft(2, '0')}',
+                                              tone: StatusTone.neutral,
+                                            ),
+                                          if (line.newSellingPrice != null)
+                                            StatusPill(
+                                              icon: Icons.sell_outlined,
+                                              label:
+                                                  'Yangi narx: ${DecimalUtils.formatUzs(line.newSellingPrice!)}',
+                                              tone: StatusTone.success,
+                                            ),
+                                        ],
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
                               IconButton(
+                                tooltip: AppStringsUz.deleteEvent,
                                 onPressed: () {
                                   final removed = line;
                                   setState(() => _lines.removeAt(index));
@@ -708,86 +794,118 @@ class _StandaloneStockReceiptScreenState
                     ),
             ),
           Container(
-            padding: const EdgeInsets.all(16),
             decoration: const BoxDecoration(
               color: AppColors.surface,
               border: Border(top: BorderSide(color: AppColors.border)),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (ref.watch(authControllerProvider).user?.role ==
-                    UserRole.owner) ...[
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'paid', label: Text('To\'landi')),
-                      ButtonSegment(value: 'unpaid', label: Text('Qarzga')),
-                      ButtonSegment(value: 'partial', label: Text('Qisman')),
-                    ],
-                    selected: {_paymentStatus},
-                    onSelectionChanged: (s) {
-                      setState(() => _paymentStatus = s.first);
-                      scheduleDraftSave();
-                    },
-                  ),
-                  if (_paymentStatus == 'partial') ...[
-                    const SizedBox(height: 8),
-                    MoneyField(
-                      controller: _paidAmountController,
-                      labelText: 'To\'langan summa (so\'m)',
-                      isDense: true,
-                      onChanged: (_) => scheduleDraftSave(),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                ],
-                Row(
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${_lines.length} ta satr',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.inkMuted,
-                            ),
+                    if (isOwner) ...[
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'paid',
+                            label: Text('To\'landi'),
                           ),
+                          ButtonSegment(
+                            value: 'unpaid',
+                            label: Text('Qarzga'),
+                          ),
+                          ButtonSegment(
+                            value: 'partial',
+                            label: Text('Qisman'),
+                          ),
+                        ],
+                        selected: {_paymentStatus},
+                        onSelectionChanged: (s) {
+                          setState(() => _paymentStatus = s.first);
+                          scheduleDraftSave();
+                        },
+                      ),
+                      if (_paymentStatus == 'partial') ...[
+                        const SizedBox(height: 8),
+                        MoneyField(
+                          controller: _paidAmountController,
+                          labelText: 'To\'langan summa (so\'m)',
+                          isDense: true,
+                          onChanged: (_) {
+                            setState(() {});
+                            scheduleDraftSave();
+                          },
+                        ),
+                        if (totalCost > Decimal.zero) ...[
+                          const SizedBox(height: 4),
                           Text(
-                            DecimalUtils.formatUzs(_totalCost),
+                            partialPaid >= totalCost
+                                ? "To'langan summa jami summadan kam bo'lishi kerak"
+                                : 'Postavshikka qarz: ${DecimalUtils.formatUzs(remainingDebt)}',
                             style: AppTypography.tabular(
-                              Theme.of(context).textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w800,
+                              TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: partialPaid >= totalCost
+                                    ? AppColors.crimsonInk
+                                    : AppColors.amberInk,
                               ),
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    TactilePress(
-                      enabled: _lines.isNotEmpty && !_submitting,
-                      child: FilledButton(
-                        onPressed: _lines.isEmpty || _submitting
-                            ? null
-                            : _saveReceipt,
-                        child: _submitting
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
+                      ],
+                      const SizedBox(height: 10),
+                    ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '${_lines.length} ta satr',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.inkMuted,
                                 ),
-                              )
-                            : const Text(AppStringsUz.save),
-                      ),
+                              ),
+                              Text(
+                                DecimalUtils.formatUzs(totalCost),
+                                style: AppTypography.tabular(
+                                  Theme.of(context).textTheme.titleLarge
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        TactilePress(
+                          enabled: _lines.isNotEmpty && !_submitting,
+                          child: FilledButton(
+                            onPressed: _lines.isEmpty || _submitting
+                                ? null
+                                : _saveReceipt,
+                            child: _submitting
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Text(AppStringsUz.save),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
         ],
@@ -936,80 +1054,117 @@ class _QuickCreateProductSheetState
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final spec = UnitSpec.forType(_unitType);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Tezkor yangi tovar',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextFormField(
-                controller: _nameController,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Mahsulot nomi *'),
-                validator: (v) => v == null || v.trim().isEmpty
-                    ? 'Mahsulot nomini kiriting'
-                    : null,
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _barcodeController,
-                decoration: const InputDecoration(
-                  labelText: 'Shtrix-kod (ixtiyoriy)',
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Tezkor yangi tovar',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
                 ),
-              ),
-              const SizedBox(height: 10),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment<String>(value: 'pcs', label: Text('Dona')),
-                  ButtonSegment<String>(value: 'kg', label: Text('Kg')),
-                  ButtonSegment<String>(value: 'l', label: Text('Litr')),
-                ],
-                selected: <String>{_unitType},
-              onSelectionChanged: (sel) => _onUnitChanged(sel.first),
-            ),
-            const SizedBox(height: 4),
-            PackageEditor(
-                unitType: _unitType,
-                hasPackage: _hasPackage,
-                onHasPackageChanged: (val) {
-                  setState(() {
-                    _hasPackage = val;
-                    _errorText = null;
-                  });
-                },
-                nameController: _packNameController,
-                qtyController: _packQtyController,
-                onChanged: () {
-                  if (mounted) setState(() => _errorText = null);
-                },
-              ),
-              const SizedBox(height: 6),
-              MoneyField(
-                controller: _sellingPriceController,
-                labelText: '1 ${spec.shortLabel} sotuv narxi *',
-                validator: (v) =>
-                    DecimalUtils.tryParse(v) == null ? 'Narx kiriting' : null,
-              ),
-              if (_errorText != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  controller: _nameController,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Mahsulot nomi *',
+                  ),
+                  validator: (v) => v == null || v.trim().isEmpty
+                      ? 'Mahsulot nomini kiriting'
+                      : null,
+                ),
                 const SizedBox(height: 10),
-                AppAlertBanner(message: _errorText!, tone: AppAlertTone.danger),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _barcodeController,
+                        decoration: const InputDecoration(
+                          labelText: 'Shtrix-kod (ixtiyoriy)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      tooltip: AppStringsUz.scannerOpen,
+                      onPressed: () async {
+                        final code = await showSingleBarcodeScannerSheet(
+                          context,
+                        );
+                        if (code != null && mounted) {
+                          setState(() => _barcodeController.text = code);
+                        }
+                      },
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment<String>(value: 'pcs', label: Text('Dona')),
+                    ButtonSegment<String>(value: 'kg', label: Text('Kg')),
+                    ButtonSegment<String>(value: 'l', label: Text('Litr')),
+                  ],
+                  selected: <String>{_unitType},
+                  onSelectionChanged: (sel) => _onUnitChanged(sel.first),
+                ),
+                const SizedBox(height: 4),
+                PackageEditor(
+                  unitType: _unitType,
+                  hasPackage: _hasPackage,
+                  onHasPackageChanged: (val) {
+                    setState(() {
+                      _hasPackage = val;
+                      _errorText = null;
+                    });
+                  },
+                  nameController: _packNameController,
+                  qtyController: _packQtyController,
+                  onChanged: () {
+                    if (mounted) setState(() => _errorText = null);
+                  },
+                ),
+                const SizedBox(height: 6),
+                MoneyField(
+                  controller: _sellingPriceController,
+                  labelText: '1 ${spec.shortLabel} sotuv narxi *',
+                  validator: (v) =>
+                      DecimalUtils.tryParse(v) == null ? 'Narx kiriting' : null,
+                ),
+                if (_errorText != null) ...[
+                  const SizedBox(height: 10),
+                  AppAlertBanner(
+                    message: _errorText!,
+                    tone: AppAlertTone.danger,
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.lg),
+                FilledButton(
+                  onPressed: _saving ? null : _submit,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Yaratish va kirim qilish'),
+                ),
               ],
-              const SizedBox(height: AppSpacing.lg),
-              FilledButton(
-                onPressed: _saving ? null : _submit,
-                child: const Text('Yaratish va kirim qilish'),
-              ),
-            ],
+            ),
           ),
         ),
       ),

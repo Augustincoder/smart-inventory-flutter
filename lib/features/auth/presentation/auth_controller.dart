@@ -205,6 +205,43 @@ class AuthController extends Notifier<AuthState> {
     return const LogoutSuccess();
   }
 
+  /// Synchronizes updated self profile/username and optional rotated tokens
+  /// after an owner updates their own account.
+  Future<void> syncUpdatedSelfUser(
+    UserModel updatedUser, {
+    TokenResponseModel? refreshedSession,
+  }) async {
+    final current = state.user;
+    if (current == null || current.id != updatedUser.id) return;
+
+    final tokenStorage = ref.read(tokenStorageProvider);
+    if (refreshedSession != null) {
+      await tokenStorage.saveSession(refreshedSession);
+      if (!ref.mounted) return;
+      state = AuthState.authenticated(refreshedSession.user);
+      return;
+    }
+
+    final accessToken = await tokenStorage.getAccessToken();
+    final refreshToken = await tokenStorage.getRefreshToken();
+    if (accessToken != null &&
+        accessToken.isNotEmpty &&
+        refreshToken != null &&
+        refreshToken.isNotEmpty) {
+      await tokenStorage.saveSession(
+        TokenResponseModel(
+          accessToken: accessToken,
+          refreshToken: refreshToken,
+          tokenType: 'bearer',
+          expiresIn: 1800,
+          user: updatedUser,
+        ),
+      );
+    }
+    if (!ref.mounted) return;
+    state = AuthState.authenticated(updatedUser);
+  }
+
   /// Called when refresh token fails/expires.
   /// Clears JWT tokens ONLY — never deletes `sync_outbox` or Drift tables!
   Future<void> onSessionExpired() async {

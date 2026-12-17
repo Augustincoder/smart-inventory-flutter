@@ -191,4 +191,18 @@ abstract final class AppStringsUz {
   static const String negativeStockTitle = 'Manfiy qoldiqli tovarlar';
   static const String staffManagementTitle = 'Xodimlar';
   static const String newCashierButton = 'Yangi sotuvchi';
+  static const String myAccountTitle = 'Mening hisobim';
+  static const String usernameAlreadyExists =
+      'Bu foydalanuvchi nomi allaqachon band. Boshqa nom kiriting.';
+  static const String currentPasswordRequired =
+      'O\'z login yoki parolingizni o\'zgartirish uchun joriy parolni kiriting.';
+  static const String invalidCurrentPassword = 'Joriy parol noto\'g\'ri.';
+  static const String passwordUnchanged =
+      'Yangi parol joriy paroldan farq qilishi kerak.';
+  static const String cannotDeactivateSelf =
+      'O\'z hisobingizni bloklab bo\'lmaydi.';
+  static const String cannotDemoteSelf =
+      'O\'z rolingizni o\'zgartirib bo\'lmaydi.';
+  static const String tokenRevokedNotice =
+      'Sessiya yakunlandi. Yangi parol bilan qayta kiring.';
 }

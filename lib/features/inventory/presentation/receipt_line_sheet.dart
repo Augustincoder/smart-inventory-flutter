@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:decimal/decimal.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +13,7 @@ import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../products/domain/unit_presets.dart';
 import '../domain/receipt_models.dart';
 
 enum _CostBasis { perUnit, perPackage, totalLine }
@@ -30,6 +34,7 @@ Future<ReceiptLineDraft?> showReceiptLineSheet(
   Decimal? currentStock,
   DateTime? initialExpiryDate,
   Decimal? initialNewSellingPrice,
+  String submitLabel = AppStringsUz.markPickedButton,
 }) {
   return showModalBottomSheet<ReceiptLineDraft>(
     context: context,
@@ -49,6 +54,7 @@ Future<ReceiptLineDraft?> showReceiptLineSheet(
       currentStock: currentStock,
       initialExpiryDate: initialExpiryDate,
       initialNewSellingPrice: initialNewSellingPrice,
+      submitLabel: submitLabel,
     ),
   );
 }
@@ -69,6 +75,7 @@ class _ReceiptLineSheet extends StatefulWidget {
     this.currentStock,
     this.initialExpiryDate,
     this.initialNewSellingPrice,
+    this.submitLabel = AppStringsUz.markPickedButton,
   });
 
   final String productId;
@@ -85,6 +92,7 @@ class _ReceiptLineSheet extends StatefulWidget {
   final Decimal? currentStock;
   final DateTime? initialExpiryDate;
   final Decimal? initialNewSellingPrice;
+  final String submitLabel;
 
   @override
   State<_ReceiptLineSheet> createState() => _ReceiptLineSheetState();
@@ -238,6 +246,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
 
   void _onModeChanged(ReceiptInputMode newMode) {
     if (newMode == _mode) return;
+    unawaited(HapticFeedback.selectionClick());
     final currentCosts = _computeCosts();
     final pack = _effectivePackQty;
     setState(() {
@@ -272,6 +281,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
 
   void _onCostBasisChanged(_CostBasis nextBasis) {
     if (nextBasis == _costBasis) return;
+    unawaited(HapticFeedback.selectionClick());
     final currentCosts = _computeCosts();
     setState(() {
       _costBasis = nextBasis;
@@ -290,6 +300,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
   }
 
   void _bumpQty(Decimal delta) {
+    unawaited(HapticFeedback.selectionClick());
     final current = DecimalUtils.tryParse(_qtyController.text) ?? Decimal.zero;
     final next = DecimalUtils.roundQty(current + delta);
     _qtyController.text = DecimalUtils.formatQty(next);
@@ -377,13 +388,19 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         costs.perUnit > Decimal.zero &&
         costs.perUnit > widget.sellingPrice!;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    final unitPresetSizes = UnitSpec.forType(
+      widget.unitType,
+    ).presets.map((p) => p.qtyValue).toSet().toList(growable: false);
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             Row(
               children: [
                 Expanded(
@@ -506,11 +523,34 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
-                children: [6, 10, 12, 20, 24]
+                children: [1, 2, 5, 10]
+                    .map(
+                      (n) => ActionChip(
+                        label: Text('+$n $_packLabel'),
+                        onPressed: () => _bumpQty(Decimal.fromInt(n)),
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '1 $_packLabel hajmi:',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.inkMuted,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: unitPresetSizes
                     .map(
                       (n) => ActionChip(
                         label: Text('$n $_unitLabel'),
                         onPressed: () {
+                          unawaited(HapticFeedback.selectionClick());
                           _packQtyController.text = '$n';
                           setState(() => _errorText = null);
                         },
@@ -635,23 +675,28 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Omborga qo\'shiladi',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.emeraldInk,
-                            fontWeight: FontWeight.w600,
+                        const Expanded(
+                          child: Text(
+                            'Omborga qo\'shiladi',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.emeraldInk,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        Text(
-                          '+${DecimalUtils.formatQty(resolvedBaseQty, unitType: widget.unitType)}',
-                          style: AppTypography.tabular(
-                            const TextStyle(
-                              fontSize: 14,
-                              color: AppColors.emeraldInk,
-                              fontWeight: FontWeight.w800,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            '+${DecimalUtils.formatQty(resolvedBaseQty, unitType: widget.unitType)}',
+                            textAlign: TextAlign.end,
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                fontSize: 14,
+                                color: AppColors.emeraldInk,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ),
@@ -660,22 +705,27 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                     if (afterStock != null) ...[
                       const SizedBox(height: 4),
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'Qoldiq o\'zgarishi',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.emeraldInk,
+                          const Expanded(
+                            child: Text(
+                              'Qoldiq o\'zgarishi',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.emeraldInk,
+                              ),
                             ),
                           ),
-                          Text(
-                            '${DecimalUtils.formatQty(widget.currentStock!)} → ${DecimalUtils.formatQty(afterStock, unitType: widget.unitType)}',
-                            style: AppTypography.tabular(
-                              const TextStyle(
-                                fontSize: 12.5,
-                                color: AppColors.emeraldInk,
-                                fontWeight: FontWeight.w700,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              '${DecimalUtils.formatQty(widget.currentStock!)} → ${DecimalUtils.formatQty(afterStock, unitType: widget.unitType)}',
+                              textAlign: TextAlign.end,
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.emeraldInk,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
@@ -684,22 +734,27 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                     ],
                     const SizedBox(height: 4),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '1 $_unitLabel tannarxi',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.emeraldInk,
+                        Expanded(
+                          child: Text(
+                            '1 $_unitLabel tannarxi',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.emeraldInk,
+                            ),
                           ),
                         ),
-                        Text(
-                          DecimalUtils.formatUzs(costs.perUnit),
-                          style: AppTypography.tabular(
-                            const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.emeraldInk,
-                              fontWeight: FontWeight.w700,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            DecimalUtils.formatUzs(costs.perUnit),
+                            textAlign: TextAlign.end,
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.emeraldInk,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
@@ -707,23 +762,28 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                     ),
                     const Divider(height: 12, color: AppColors.emeraldBorder),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Jami satr summasi',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.emeraldInk,
-                            fontWeight: FontWeight.w700,
+                        const Expanded(
+                          child: Text(
+                            'Jami satr summasi',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.emeraldInk,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        Text(
-                          DecimalUtils.formatUzs(costs.lineTotal),
-                          style: AppTypography.tabular(
-                            const TextStyle(
-                              fontSize: 15.5,
-                              color: AppColors.emeraldInk,
-                              fontWeight: FontWeight.w800,
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            DecimalUtils.formatUzs(costs.lineTotal),
+                            textAlign: TextAlign.end,
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                fontSize: 15.5,
+                                color: AppColors.emeraldInk,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ),
@@ -855,6 +915,32 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                   ),
               ],
             ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: const [
+                (label: '+1 oy', days: 30),
+                (label: '+3 oy', days: 90),
+                (label: '+6 oy', days: 180),
+                (label: '+1 yil', days: 365),
+              ]
+                  .map(
+                    (preset) => ActionChip(
+                      label: Text(preset.label),
+                      onPressed: () {
+                        unawaited(HapticFeedback.selectionClick());
+                        final d = DateTime.now().add(
+                          Duration(days: preset.days),
+                        );
+                        setState(
+                          () => _expiryDate = DateTime(d.year, d.month, d.day),
+                        );
+                      },
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
             if (_errorText != null) ...[
               const SizedBox(height: 10),
               AppAlertBanner(message: _errorText!, tone: AppAlertTone.danger),
@@ -863,12 +949,13 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             TactilePress(
               child: FilledButton(
                 onPressed: _submit,
-                child: const Text(AppStringsUz.markPickedButton),
+                child: Text(widget.submitLabel),
               ),
             ),
           ],
         ),
       ),
+    ),
     );
   }
 }
