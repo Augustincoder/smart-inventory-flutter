@@ -2,7 +2,7 @@ name: smart_inventory_app
 description: "Smart Inventory offline-first Android mobile client."
 publish_to: 'none'
 
-version: 1.2.10+2026122202
+version: 1.2.11+2026122203
 
 environment:
   sdk: ^3.12.0
