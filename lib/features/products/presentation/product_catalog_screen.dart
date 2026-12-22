@@ -7,23 +7,22 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
-import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/package_calculator.dart';
 import '../../../core/utils/search_normalizer.dart';
 import '../../../core/widgets/app_ui_components.dart';
-import '../../../core/widgets/money_field.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
-import '../../../data/remote/catalog_api.dart';
 import '../../../sync/sync_engine.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
+import '../domain/product_inventory_metrics.dart';
+import 'widgets/product_inventory_sheet.dart';
 
 final _catalogProductsProvider = activeProductsProvider;
 
-enum _CatalogSort { nameAsc, lowStockFirst, priceDesc }
+enum _CatalogSort { nameAsc, lowStockFirst, stockValueDesc, priceDesc }
 
 class ProductCatalogScreen extends ConsumerStatefulWidget {
   const ProductCatalogScreen({super.key});
@@ -41,35 +40,44 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
   bool _onlyLowStock = false;
   bool _onlyNegativeStock = false;
   bool _onlyZeroStock = false;
+  bool _onlyLossPrice = false;
   _CatalogSort _sort = _CatalogSort.nameAsc;
 
-  // Memoized counts & projected list (`PERF-03`).
+  // Memoized counts, summary & projected list (`PERF-03`).
   List<ProductWithEffectiveStock>? _memoSource;
   String? _memoQuery;
   String? _memoCategoryId;
   bool? _memoLow;
   bool? _memoNeg;
   bool? _memoZero;
+  bool? _memoLoss;
   _CatalogSort? _memoSort;
-  int _memoLowCount = 0;
-  int _memoNegCount = 0;
-  int _memoZeroCount = 0;
+  CatalogSummaryMetrics _memoAllSummary = CatalogSummaryMetrics(
+    totalCount: 0,
+    lowCount: 0,
+    negativeCount: 0,
+    zeroCount: 0,
+    lossPriceCount: 0,
+    totalCostValue: Decimal.zero,
+    totalRetailValue: Decimal.zero,
+    potentialProfit: Decimal.zero,
+  );
+  CatalogSummaryMetrics _memoFilteredSummary = CatalogSummaryMetrics(
+    totalCount: 0,
+    lowCount: 0,
+    negativeCount: 0,
+    zeroCount: 0,
+    lossPriceCount: 0,
+    totalCostValue: Decimal.zero,
+    totalRetailValue: Decimal.zero,
+    potentialProfit: Decimal.zero,
+  );
   List<ProductWithEffectiveStock> _memoFiltered =
       const <ProductWithEffectiveStock>[];
 
-  void _ensureMemoizedCounts(List<ProductWithEffectiveStock> allList) {
+  void _ensureMemoizedSummary(List<ProductWithEffectiveStock> allList) {
     if (identical(_memoSource, allList)) return;
-    var low = 0;
-    var neg = 0;
-    var zero = 0;
-    for (final e in allList) {
-      if (e.effectiveStock <= e.product.minStock) low++;
-      if (e.effectiveStock < Decimal.zero) neg++;
-      if (e.effectiveStock == Decimal.zero) zero++;
-    }
-    _memoLowCount = low;
-    _memoNegCount = neg;
-    _memoZeroCount = zero;
+    _memoAllSummary = ProductInventoryMetrics.summarize(allList);
   }
 
   List<ProductWithEffectiveStock> _projectCatalog(
@@ -81,11 +89,12 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
         _memoLow == _onlyLowStock &&
         _memoNeg == _onlyNegativeStock &&
         _memoZero == _onlyZeroStock &&
+        _memoLoss == _onlyLossPrice &&
         _memoSort == _sort) {
       return _memoFiltered;
     }
 
-    _ensureMemoizedCounts(allProducts);
+    _ensureMemoizedSummary(allProducts);
     final q = SearchNormalizer.normalize(_query);
     final filtered = allProducts
         .where((entry) {
@@ -103,12 +112,14 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
           if (_onlyZeroStock && entry.effectiveStock != Decimal.zero) {
             return false;
           }
+          if (_onlyLossPrice &&
+              !ProductInventoryMetrics.forProduct(entry).isLossPrice) {
+            return false;
+          }
           if (q.isNotEmpty) {
             final matchName = SearchNormalizer.matches(p.name, q);
-            final matchBarcode =
-                p.barcode?.toLowerCase().contains(q) ?? false;
-            final matchShort =
-                p.shortCode?.toLowerCase().contains(q) ?? false;
+            final matchBarcode = p.barcode?.toLowerCase().contains(q) ?? false;
+            final matchShort = p.shortCode?.toLowerCase().contains(q) ?? false;
             return matchName || matchBarcode || matchShort;
           }
           return true;
@@ -124,6 +135,16 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
         );
       case _CatalogSort.lowStockFirst:
         filtered.sort((a, b) => a.effectiveStock.compareTo(b.effectiveStock));
+      case _CatalogSort.stockValueDesc:
+        filtered.sort((a, b) {
+          final aVal = ProductInventoryMetrics.forProduct(a).stockCostValue;
+          final bVal = ProductInventoryMetrics.forProduct(b).stockCostValue;
+          final cmp = bVal.compareTo(aVal);
+          if (cmp != 0) return cmp;
+          return a.product.name.toLowerCase().compareTo(
+            b.product.name.toLowerCase(),
+          );
+        });
       case _CatalogSort.priceDesc:
         filtered.sort(
           (a, b) => b.product.sellingPrice.compareTo(a.product.sellingPrice),
@@ -136,8 +157,10 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
     _memoLow = _onlyLowStock;
     _memoNeg = _onlyNegativeStock;
     _memoZero = _onlyZeroStock;
+    _memoLoss = _onlyLossPrice;
     _memoSort = _sort;
     _memoFiltered = filtered;
+    _memoFilteredSummary = ProductInventoryMetrics.summarize(filtered);
     return filtered;
   }
 
@@ -148,7 +171,21 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
     super.dispose();
   }
 
-  Future<void> _scanProduct() async {
+  Future<void> _openProductSheet(
+    ProductWithEffectiveStock entry,
+    Map<String, String> categoryNames,
+  ) async {
+    unawaited(HapticFeedback.selectionClick());
+    final catId = entry.product.categoryId;
+    final categoryName = catId == null ? null : categoryNames[catId];
+    await showProductInventorySheet(
+      context,
+      initialEntry: entry,
+      categoryName: categoryName,
+    );
+  }
+
+  Future<void> _scanProduct(Map<String, String> categoryNames) async {
     final code = await showSingleBarcodeScannerSheet(context);
     if (code == null || !mounted) return;
     final found = await ref
@@ -157,7 +194,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
         .findByCode(code);
     if (!mounted) return;
     if (found != null) {
-      context.go('/owner/products/${found.product.id}/edit');
+      unawaited(_openProductSheet(found, categoryNames));
       return;
     }
 
@@ -185,6 +222,86 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
     }
   }
 
+  Future<void> _openCategoryPickerSheet({
+    required List<LocalCategory> categories,
+    required List<ProductWithEffectiveStock> allProducts,
+  }) async {
+    final countByCat = <String, int>{};
+    final valueByCat = <String, Decimal>{};
+    var totalCost = Decimal.zero;
+    for (final entry in allProducts) {
+      final metrics = ProductInventoryMetrics.forProduct(entry);
+      totalCost += metrics.stockCostValue;
+      final catId = entry.product.categoryId;
+      if (catId == null) continue;
+      countByCat[catId] = (countByCat[catId] ?? 0) + 1;
+      valueByCat[catId] =
+          (valueByCat[catId] ?? Decimal.zero) + metrics.stockCostValue;
+    }
+
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      useRootNavigator: true,
+      builder: (sheetCtx) {
+        final maxHeight = MediaQuery.sizeOf(sheetCtx).height * 0.72;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: Text(
+                    'Toifa tanlang',
+                    style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.inkPrimary,
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      _CategorySheetTile(
+                        title: 'Barcha toifalar',
+                        count: allProducts.length,
+                        stockCost: totalCost,
+                        selected: _selectedCategoryId == null,
+                        onTap: () => Navigator.of(sheetCtx).pop('__all__'),
+                      ),
+                      for (final cat in categories) ...[
+                        const Divider(height: 1, color: AppColors.border),
+                        _CategorySheetTile(
+                          title: cat.name,
+                          count: countByCat[cat.id] ?? 0,
+                          stockCost: valueByCat[cat.id] ?? Decimal.zero,
+                          selected: _selectedCategoryId == cat.id,
+                          onTap: () => Navigator.of(sheetCtx).pop(cat.id),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (!mounted || selected == null) return;
+    setState(() {
+      _selectedCategoryId = selected == '__all__' ? null : selected;
+    });
+  }
+
   String? _packBreakdownLabel(LocalProduct p, Decimal effectiveStock) {
     return PackageCalculator.formatPackBreakdown(
       stock: effectiveStock,
@@ -194,131 +311,10 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
     );
   }
 
-  Future<void> _openProductQuickActions(ProductWithEffectiveStock entry) async {
-    unawaited(HapticFeedback.selectionClick());
-    final p = entry.product;
-    final isNegative = entry.effectiveStock < Decimal.zero;
-    final isLow = entry.effectiveStock <= p.minStock;
-    final tone = isNegative
-        ? StatusTone.danger
-        : (isLow ? StatusTone.warning : StatusTone.success);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetCtx) => SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          p.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(sheetCtx).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Sotuv: ${DecimalUtils.formatUzs(p.sellingPrice)}'
-                          '${p.costPrice != null ? ' • Tannarx: ${DecimalUtils.formatUzs(p.costPrice!)}' : ''}',
-                          style: AppTypography.tabular(
-                            const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.inkSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  StatusPill(
-                    label: DecimalUtils.formatQty(
-                      entry.effectiveStock,
-                      unitType: p.unitType,
-                    ),
-                    tone: tone,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ListTile(
-                leading: const Icon(
-                  Icons.sell_outlined,
-                  color: AppColors.emerald,
-                ),
-                title: const Text('Narxni tez yangilash'),
-                subtitle: Text(
-                  'Hozir: ${DecimalUtils.formatUzs(p.sellingPrice)}',
-                ),
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  unawaited(_openQuickPriceSheet(p));
-                },
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.add_box_outlined,
-                  color: AppColors.brandSlate,
-                ),
-                title: const Text('Kirim qilish'),
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  context.go('/owner/inventory/receipt?productId=${p.id}');
-                },
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.fact_check_outlined,
-                  color: AppColors.brandSlate,
-                ),
-                title: const Text('Reviziya (Qoldiqni tuzatish)'),
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  context.go('/owner/inventory/stocktaking?productId=${p.id}');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.edit_outlined),
-                title: const Text('To\'liq tahrirlash'),
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  context.go('/owner/products/${p.id}/edit');
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openQuickPriceSheet(LocalProduct p) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _QuickPriceUpdateSheet(product: p),
-    );
-    if (saved == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Sotuv narxi yangilandi!')));
-    }
-  }
-
   String get _sortLabel => switch (_sort) {
     _CatalogSort.nameAsc => 'Saralash: A–Z',
     _CatalogSort.lowStockFirst => 'Saralash: Kam qoldiq',
+    _CatalogSort.stockValueDesc => "Saralash: Band mablag' ↓",
     _CatalogSort.priceDesc => 'Saralash: Narx ↓',
   };
 
@@ -327,21 +323,40 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
     setState(() {
       _sort = switch (_sort) {
         _CatalogSort.nameAsc => _CatalogSort.lowStockFirst,
-        _CatalogSort.lowStockFirst => _CatalogSort.priceDesc,
+        _CatalogSort.lowStockFirst => _CatalogSort.stockValueDesc,
+        _CatalogSort.stockValueDesc => _CatalogSort.priceDesc,
         _CatalogSort.priceDesc => _CatalogSort.nameAsc,
       };
+    });
+  }
+
+  void _clearAllFilters() {
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _selectedCategoryId = null;
+      _onlyLowStock = false;
+      _onlyNegativeStock = false;
+      _onlyZeroStock = false;
+      _onlyLossPrice = false;
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(activeCategoriesProvider);
+    final categories = categoriesAsync.value ?? const <LocalCategory>[];
+    final categoryNames = <String, String>{
+      for (final c in categories) c.id: c.name,
+    };
+    final selectedCategoryName = _selectedCategoryId == null
+        ? null
+        : categoryNames[_selectedCategoryId!];
+
     final productsAsync = ref.watch(_catalogProductsProvider);
     final allList = productsAsync.value ?? const <ProductWithEffectiveStock>[];
-    _ensureMemoizedCounts(allList);
-    final lowCount = _memoLowCount;
-    final negCount = _memoNegCount;
-    final zeroCount = _memoZeroCount;
+    _ensureMemoizedSummary(allList);
+    final allSummary = _memoAllSummary;
 
     return Column(
       children: [
@@ -363,7 +378,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: _CatalogDockTile(
-                      icon: Icons.add_box_outlined,
+                      icon: Icons.move_to_inbox_outlined,
                       label: 'Kirim',
                       onTap: () => context.go('/owner/inventory/receipt'),
                     ),
@@ -379,8 +394,8 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: _CatalogDockTile(
-                      icon: Icons.event_note_outlined,
-                      label: 'Muddat / Qarz',
+                      icon: Icons.event_busy_outlined,
+                      label: 'Muddat/Qarz',
                       onTap: () =>
                           context.go('/owner/inventory/alerts?from=inventory'),
                     ),
@@ -426,7 +441,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   const SizedBox(width: 8),
                   IconButton.filledTonal(
                     tooltip: AppStringsUz.scannerOpen,
-                    onPressed: _scanProduct,
+                    onPressed: () => unawaited(_scanProduct(categoryNames)),
                     icon: const Icon(Icons.qr_code_scanner_rounded),
                   ),
                 ],
@@ -436,34 +451,68 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                 height: 44,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(right: 12),
                   children: [
+                    if (allSummary.lossPriceCount > 0) ...[
+                      FilterChip(
+                        showCheckmark: false,
+                        selectedColor: AppColors.crimsonBg,
+                        side: BorderSide(
+                          color: _onlyLossPrice
+                              ? AppColors.crimsonBorder
+                              : AppColors.crimsonBorder.withValues(alpha: 0.7),
+                        ),
+                        labelStyle: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.crimsonInk,
+                        ),
+                        label: Text('Zararda (${allSummary.lossPriceCount})'),
+                        selected: _onlyLossPrice,
+                        onSelected: (val) =>
+                            setState(() => _onlyLossPrice = val),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     FilterChip(
+                      showCheckmark: false,
                       selectedColor: AppColors.amberBg,
                       side: BorderSide(
                         color: _onlyLowStock
                             ? AppColors.amberBorder
                             : AppColors.border,
                       ),
+                      labelStyle: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _onlyLowStock
+                            ? AppColors.amberInk
+                            : AppColors.inkSecondary,
+                      ),
                       label: Text(
-                        lowCount > 0
-                            ? '${AppStringsUz.filterLowStock} ($lowCount)'
-                            : AppStringsUz.filterLowStock,
+                        '${AppStringsUz.filterLowStock} (${allSummary.lowCount})',
                       ),
                       selected: _onlyLowStock,
                       onSelected: (val) => setState(() => _onlyLowStock = val),
                     ),
                     const SizedBox(width: 8),
                     FilterChip(
+                      showCheckmark: false,
                       selectedColor: AppColors.crimsonBg,
                       side: BorderSide(
                         color: _onlyNegativeStock
                             ? AppColors.crimsonBorder
                             : AppColors.border,
                       ),
+                      labelStyle: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: _onlyNegativeStock
+                            ? AppColors.crimsonInk
+                            : AppColors.inkSecondary,
+                      ),
                       label: Text(
-                        negCount > 0
-                            ? '${AppStringsUz.filterNegativeStock} ($negCount)'
-                            : AppStringsUz.filterNegativeStock,
+                        '${AppStringsUz.filterNegativeStock} (${allSummary.negativeCount})',
                       ),
                       selected: _onlyNegativeStock,
                       onSelected: (val) =>
@@ -471,43 +520,10 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                     ),
                     const SizedBox(width: 8),
                     FilterChip(
-                      label: Text(
-                        zeroCount > 0 ? 'Tugagan (0) ($zeroCount)' : 'Tugagan (0)',
-                      ),
+                      showCheckmark: false,
+                      label: Text('Tugagan (${allSummary.zeroCount})'),
                       selected: _onlyZeroStock,
                       onSelected: (val) => setState(() => _onlyZeroStock = val),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 11,
-                      ),
-                      child: Container(
-                        width: 1,
-                        height: 22,
-                        color: AppColors.border,
-                      ),
-                    ),
-                    ChoiceChip(
-                      label: const Text('Barchasi'),
-                      selected: _selectedCategoryId == null,
-                      onSelected: (_) =>
-                          setState(() => _selectedCategoryId = null),
-                    ),
-                    ...categoriesAsync.when(
-                      data: (cats) => cats.map(
-                        (c) => Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: ChoiceChip(
-                            label: Text(c.name),
-                            selected: _selectedCategoryId == c.id,
-                            onSelected: (_) =>
-                                setState(() => _selectedCategoryId = c.id),
-                          ),
-                        ),
-                      ),
-                      loading: () => const <Widget>[],
-                      error: (_, _) => const <Widget>[],
                     ),
                   ],
                 ),
@@ -539,13 +555,15 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
             data: (allProducts) {
               final q = SearchNormalizer.normalize(_query);
               final filtered = _projectCatalog(allProducts);
+              final filteredSummary = _memoFilteredSummary;
 
               final hasActiveFilter =
                   q.isNotEmpty ||
                   _selectedCategoryId != null ||
                   _onlyLowStock ||
                   _onlyNegativeStock ||
-                  _onlyZeroStock;
+                  _onlyZeroStock ||
+                  _onlyLossPrice;
 
               if (filtered.isEmpty) {
                 return AppEmptyState(
@@ -557,14 +575,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                       : AppStringsUz.newProductButton,
                   onAction: () {
                     if (hasActiveFilter) {
-                      _searchController.clear();
-                      setState(() {
-                        _query = '';
-                        _selectedCategoryId = null;
-                        _onlyLowStock = false;
-                        _onlyNegativeStock = false;
-                        _onlyZeroStock = false;
-                      });
+                      _clearAllFilters();
                     } else {
                       context.go('/owner/products/new');
                     }
@@ -576,17 +587,22 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 8, 12, 2),
-                    child: Row(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 12, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                '${filtered.length} ta tovar',
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                [
+                                  '${filtered.length} ta tovar',
+                                  if (filteredSummary.totalCostValue >
+                                      Decimal.zero)
+                                    'Ombor: ${DecimalUtils.formatUzs(filteredSummary.totalCostValue)}',
+                                ].join(' • '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: AppTypography.tabular(
                                   const TextStyle(
                                     fontSize: 12,
@@ -595,81 +611,60 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                   ),
                                 ),
                               ),
-                              if (hasActiveFilter)
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.pill,
-                                  ),
-                                  onTap: () {
-                                    _searchController.clear();
-                                    setState(() {
-                                      _query = '';
-                                      _selectedCategoryId = null;
-                                      _onlyLowStock = false;
-                                      _onlyNegativeStock = false;
-                                      _onlyZeroStock = false;
-                                    });
-                                  },
-                                  child: const Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    child: Text(
-                                      'Tozalash',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.emeraldInk,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(AppRadius.pill),
-                            onTap: _cycleSort,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surface,
+                            ),
+                            if (hasActiveFilter) ...[
+                              const SizedBox(width: 8),
+                              InkWell(
                                 borderRadius: BorderRadius.circular(
                                   AppRadius.pill,
                                 ),
-                                border: Border.all(color: AppColors.border),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.swap_vert_rounded,
-                                    size: 14,
-                                    color: AppColors.inkSecondary,
+                                onTap: _clearAllFilters,
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
                                   ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      _sortLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.inkSecondary,
-                                      ),
+                                  child: Text(
+                                    'Tozalash',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.emeraldInk,
                                     ),
                                   ),
-                                ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: _ControlPill(
+                                icon: Icons.category_outlined,
+                                label:
+                                    'Toifa: ${selectedCategoryName ?? 'Barchasi'}',
+                                trailingIcon: Icons.keyboard_arrow_down_rounded,
+                                active: _selectedCategoryId != null,
+                                onTap: () => unawaited(
+                                  _openCategoryPickerSheet(
+                                    categories: categories,
+                                    allProducts: allProducts,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: _ControlPill(
+                                icon: Icons.swap_vert_rounded,
+                                label: _sortLabel,
+                                onTap: _cycleSort,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -679,12 +674,20 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                       onRefresh: () =>
                           ref.read(syncEngineProvider.notifier).forceFullSync(),
                       child: ListView.separated(
-                        padding: const EdgeInsets.all(AppSpacing.md),
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.md,
+                          AppSpacing.sm,
+                          AppSpacing.md,
+                          AppSpacing.lg,
+                        ),
                         itemCount: filtered.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final entry = filtered[index];
                           final p = entry.product;
+                          final metrics = ProductInventoryMetrics.forProduct(
+                            entry,
+                          );
                           final isNegative =
                               entry.effectiveStock < Decimal.zero;
                           final isLow = entry.effectiveStock <= p.minStock;
@@ -697,14 +700,19 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                             p,
                             entry.effectiveStock,
                           );
-                          final isLossPrice =
-                              p.costPrice != null &&
-                              p.costPrice! > p.sellingPrice;
+                          final catName = p.categoryId == null
+                              ? null
+                              : categoryNames[p.categoryId!];
+                          final hasMetaTags =
+                              (catName != null && catName.trim().isNotEmpty) ||
+                              p.isQuickPick ||
+                              (p.shortCode != null &&
+                                  p.shortCode!.trim().isNotEmpty);
 
                           return AppSurfaceCard(
-                            padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+                            padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
                             onTap: () =>
-                                context.go('/owner/products/${p.id}/edit'),
+                                unawaited(_openProductSheet(entry, categoryNames)),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -738,62 +746,126 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                       tooltip: 'Tezkor amallar',
                                       visualDensity: VisualDensity.compact,
                                       onPressed: () => unawaited(
-                                        _openProductQuickActions(entry),
+                                        _openProductSheet(entry, categoryNames),
                                       ),
                                       icon: const Icon(
-                                        Icons.more_vert_rounded,
+                                        Icons.chevron_right_rounded,
                                         size: 20,
                                         color: AppColors.inkMuted,
                                       ),
                                     ),
                                   ],
                                 ),
+                                if (hasMetaTags) ...[
+                                  const SizedBox(height: 3),
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 10),
+                                    child: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 2,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        if (catName != null &&
+                                            catName.trim().isNotEmpty)
+                                          Text(
+                                            catName.trim(),
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.inkMuted,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        if (p.isQuickPick)
+                                          const Text(
+                                            '⚡ Tezkor',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.emeraldInk,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        if (p.shortCode != null &&
+                                            p.shortCode!.trim().isNotEmpty)
+                                          Text(
+                                            'PLU: ${p.shortCode!.trim()}',
+                                            style: AppTypography.tabular(
+                                              const TextStyle(
+                                                fontSize: 11.5,
+                                                color: AppColors.inkMuted,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                                 const SizedBox(height: 6),
                                 Padding(
                                   padding: const EdgeInsets.only(right: 10),
-                                  child: Wrap(
-                                    spacing: 10,
-                                    runSpacing: 4,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
+                                  child: Row(
                                     children: [
-                                      Text(
-                                        DecimalUtils.formatUzs(p.sellingPrice),
-                                        style: AppTypography.tabular(
-                                          const TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.inkPrimary,
-                                          ),
+                                      Expanded(
+                                        child: Wrap(
+                                          spacing: 8,
+                                          runSpacing: 2,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              DecimalUtils.formatUzs(
+                                                p.sellingPrice,
+                                              ),
+                                              style: AppTypography.tabular(
+                                                const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: AppColors.inkPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            if (p.costPrice != null)
+                                              Text(
+                                                'Tannarx: ${DecimalUtils.formatUzs(p.costPrice!)}',
+                                                style: AppTypography.tabular(
+                                                  TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight:
+                                                        metrics.isLossPrice
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w500,
+                                                    color: metrics.isLossPrice
+                                                        ? AppColors.crimsonInk
+                                                        : AppColors.inkMuted,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                       ),
-                                      if (p.costPrice != null)
-                                        Text(
-                                          'Tannarx: ${DecimalUtils.formatUzs(p.costPrice!)}',
-                                          style: AppTypography.tabular(
-                                            TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: isLossPrice
-                                                  ? FontWeight.w700
-                                                  : FontWeight.w500,
-                                              color: isLossPrice
-                                                  ? AppColors.crimsonInk
-                                                  : AppColors.inkMuted,
-                                            ),
-                                          ),
+                                      if (metrics.isLossPrice &&
+                                          metrics.unitProfit != null) ...[
+                                        const SizedBox(width: 8),
+                                        StatusPill(
+                                          label:
+                                              'Zarar ${DecimalUtils.formatUzs(metrics.unitProfit!, withSuffix: false)}',
+                                          tone: StatusTone.danger,
                                         ),
-                                      if (p.shortCode != null &&
-                                          p.shortCode!.trim().isNotEmpty)
+                                      ] else if (metrics.unitProfit != null &&
+                                          metrics.marginPct != null) ...[
+                                        const SizedBox(width: 8),
                                         Text(
-                                          'PLU: ${p.shortCode!.trim()}',
+                                          '+${DecimalUtils.formatUzs(metrics.unitProfit!, withSuffix: false)} (${metrics.marginPct}%)',
                                           style: AppTypography.tabular(
                                             const TextStyle(
                                               fontSize: 12,
-                                              color: AppColors.inkMuted,
-                                              fontWeight: FontWeight.w600,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.emeraldInk,
                                             ),
                                           ),
                                         ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -830,6 +902,110 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ControlPill extends StatelessWidget {
+  const _ControlPill({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.trailingIcon,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final IconData? trailingIcon;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = active ? AppColors.brandSlate : AppColors.surface;
+    final border = active ? AppColors.brandSlate : AppColors.border;
+    final fg = active ? Colors.white : AppColors.inkSecondary;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+              ),
+            ),
+            if (trailingIcon != null) ...[
+              const SizedBox(width: 2),
+              Icon(trailingIcon, size: 15, color: fg),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CategorySheetTile extends StatelessWidget {
+  const _CategorySheetTile({
+    required this.title,
+    required this.count,
+    required this.stockCost,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final int count;
+  final Decimal stockCost;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      selected: selected,
+      selectedTileColor: AppColors.emeraldBg.withValues(alpha: 0.55),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+          color: selected ? AppColors.emeraldInk : AppColors.inkPrimary,
+        ),
+      ),
+      subtitle: Text(
+        stockCost > Decimal.zero
+            ? '$count ta tovar • ${DecimalUtils.formatUzs(stockCost)}'
+            : '$count ta tovar',
+        style: AppTypography.tabular(
+          const TextStyle(fontSize: 12, color: AppColors.inkSecondary),
+        ),
+      ),
+      trailing: selected
+          ? const Icon(Icons.check_rounded, color: AppColors.emerald)
+          : null,
+      onTap: onTap,
     );
   }
 }
@@ -889,219 +1065,6 @@ class _CatalogDockTile extends StatelessWidget {
                 ],
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickPriceUpdateSheet extends ConsumerStatefulWidget {
-  const _QuickPriceUpdateSheet({required this.product});
-
-  final LocalProduct product;
-
-  @override
-  ConsumerState<_QuickPriceUpdateSheet> createState() =>
-      _QuickPriceUpdateSheetState();
-}
-
-class _QuickPriceUpdateSheetState
-    extends ConsumerState<_QuickPriceUpdateSheet> {
-  late final TextEditingController _sellingController;
-  bool _saving = false;
-  String? _errorText;
-
-  @override
-  void initState() {
-    super.initState();
-    _sellingController = TextEditingController(
-      text: DecimalUtils.toInputMoneyString(widget.product.sellingPrice),
-    );
-    _sellingController.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: _sellingController.text.length,
-    );
-  }
-
-  @override
-  void dispose() {
-    _sellingController.dispose();
-    super.dispose();
-  }
-
-  void _applyMarkup(int percent) {
-    unawaited(HapticFeedback.selectionClick());
-    final cost = widget.product.costPrice;
-    if (cost == null || cost <= Decimal.zero) return;
-    final factor = Decimal.fromInt(100 + percent);
-    final raw = DecimalUtils.divideAndRound(
-      cost * factor,
-      Decimal.fromInt(100),
-      2,
-    );
-    final hundred = Decimal.fromInt(100);
-    final rounded =
-        DecimalUtils.roundHalfUp(
-          DecimalUtils.divideAndRound(raw, hundred, 4),
-          0,
-        ) *
-        hundred;
-    _sellingController.text = DecimalUtils.toInputMoneyString(
-      DecimalUtils.roundMoney(rounded),
-    );
-    setState(() => _errorText = null);
-  }
-
-  Future<void> _save() async {
-    final selling = DecimalUtils.tryParse(_sellingController.text);
-    if (selling == null || selling <= Decimal.zero) {
-      setState(() => _errorText = 'Sotuv narxi 0 dan katta bo\'lishi shart');
-      return;
-    }
-
-    setState(() {
-      _saving = true;
-      _errorText = null;
-    });
-
-    final p = widget.product;
-    try {
-      await ref
-          .read(catalogApiProvider)
-          .updateProduct(
-            p.id,
-            ProductUpsertRequest(
-              categoryId: p.categoryId,
-              barcode: p.barcode ?? '',
-              shortCode: p.shortCode ?? '',
-              name: p.name,
-              unitType: p.unitType,
-              packageName: p.packageName ?? '',
-              packageQty: p.packageQty,
-              costPrice: p.costPrice ?? Decimal.zero,
-              sellingPrice: selling,
-              minStock: p.minStock,
-              isQuickPick: p.isQuickPick,
-            ),
-          );
-      await ref.read(syncEngineProvider.notifier).syncNow();
-      unawaited(HapticFeedback.mediumImpact());
-      if (mounted) Navigator.of(context).pop(true);
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorText = e.message;
-          _saving = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _errorText = AppStringsUz.unknownError;
-          _saving = false;
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.product;
-    final cost = p.costPrice;
-    final hasCost = cost != null && cost > Decimal.zero;
-    final parsed = DecimalUtils.tryParse(_sellingController.text);
-    final profit = hasCost && parsed != null
-        ? DecimalUtils.roundMoney(parsed - cost)
-        : null;
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                p.name,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              if (hasCost) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Tannarx: ${DecimalUtils.formatUzs(cost)}',
-                  style: AppTypography.tabular(
-                    const TextStyle(
-                      color: AppColors.inkSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              MoneyField(
-                controller: _sellingController,
-                autofocus: true,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) {
-                  if (!_saving) unawaited(_save());
-                },
-                style: AppTypography.tabular(
-                  const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                ),
-                onChanged: (_) => setState(() => _errorText = null),
-                labelText: 'Yangi sotuv narxi (so\'m)',
-              ),
-              if (hasCost) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [15, 20, 25, 30]
-                      .map(
-                        (pct) => ActionChip(
-                          label: Text('+$pct%'),
-                          onPressed: () => _applyMarkup(pct),
-                        ),
-                      )
-                      .toList(growable: false),
-                ),
-              ],
-              if (profit != null) ...[
-                const SizedBox(height: 10),
-                AppAlertBanner(
-                  message: profit < Decimal.zero
-                      ? 'Zarar: ${DecimalUtils.formatUzs(profit)}'
-                      : 'Foyda: +${DecimalUtils.formatUzs(profit)}',
-                  tone: profit < Decimal.zero
-                      ? AppAlertTone.danger
-                      : AppAlertTone.success,
-                ),
-              ],
-              if (_errorText != null) ...[
-                const SizedBox(height: 10),
-                AppAlertBanner(message: _errorText!, tone: AppAlertTone.danger),
-              ],
-              const SizedBox(height: AppSpacing.lg),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text(AppStringsUz.save),
-              ),
-            ],
           ),
         ),
       ),

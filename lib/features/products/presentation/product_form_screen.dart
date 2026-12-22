@@ -27,10 +27,16 @@ import '../domain/unit_presets.dart';
 import 'widgets/package_editor.dart';
 
 class ProductFormScreen extends ConsumerStatefulWidget {
-  const ProductFormScreen({this.productId, this.initialBarcode, super.key});
+  const ProductFormScreen({
+    this.productId,
+    this.initialBarcode,
+    this.backRoute = '/owner/inventory',
+    super.key,
+  });
 
   final String? productId;
   final String? initialBarcode;
+  final String backRoute;
 
   @override
   ConsumerState<ProductFormScreen> createState() => _ProductFormScreenState();
@@ -166,9 +172,11 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       _packageQtyController.text = DecimalUtils.formatQty(p.packageQty);
       _costPriceController.text = p.costPrice == null
           ? ''
-          : DecimalUtils.toInputMoneyString(p.costPrice!);
-      _sellingPriceController.text = DecimalUtils.toInputMoneyString(
-        p.sellingPrice,
+          : MoneyInputFormatter.format(
+              DecimalUtils.toInputMoneyString(p.costPrice!),
+            );
+      _sellingPriceController.text = MoneyInputFormatter.format(
+        DecimalUtils.toInputMoneyString(p.sellingPrice),
       );
       _minStockController.text = DecimalUtils.formatQty(p.minStock);
       _categoryId = p.categoryId;
@@ -400,7 +408,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(snackMessage)));
-        context.go('/owner/inventory');
+        context.go(widget.backRoute);
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -451,7 +459,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('Tovar o\'chirildi!')));
-        context.go('/owner/inventory');
+        context.go(widget.backRoute);
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -500,13 +508,13 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) context.go('/owner/inventory');
+          if (!didPop) context.go(widget.backRoute);
         },
         child: Column(
           children: [
             AppSubPageHeader(
               title: AppStringsUz.editProductTitle,
-              onBack: () => context.go('/owner/inventory'),
+              onBack: () => context.go(widget.backRoute),
             ),
             Expanded(
               child: ListView(
@@ -564,7 +572,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) context.go('/owner/inventory');
+        if (!didPop) context.go(widget.backRoute);
       },
       child: Form(
         key: _formKey,
@@ -574,24 +582,22 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
               title: _isEditing
                   ? AppStringsUz.editProductTitle
                   : AppStringsUz.newProductButton,
-              onBack: () => context.go('/owner/inventory'),
+              onBack: () => context.go(widget.backRoute),
               trailing: _isEditing
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextButton(
-                          onPressed: _submitting ? null : _save,
-                          child: const Text(AppStringsUz.save),
+                  ? FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 38),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
                         ),
-                        IconButton(
-                          tooltip: AppStringsUz.deleteEvent,
-                          onPressed: _submitting ? null : _deleteProduct,
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            color: AppColors.crimson,
-                          ),
+                        textStyle: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
                         ),
-                      ],
+                      ),
+                      onPressed: _submitting ? null : _save,
+                      child: const Text(AppStringsUz.save),
                     )
                   : null,
             ),
@@ -1144,6 +1150,22 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                           : const Text(AppStringsUz.save),
                     ),
                   ),
+                  if (_isEditing) ...[
+                    const SizedBox(height: AppSpacing.xl),
+                    const Divider(height: 1, color: AppColors.border),
+                    const SizedBox(height: AppSpacing.md),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.crimson,
+                        side: const BorderSide(color: AppColors.crimsonBorder),
+                        backgroundColor: AppColors.crimsonBg,
+                      ),
+                      onPressed: _submitting ? null : _deleteProduct,
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      label: const Text('Tovarni o\'chirish'),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
                 ],
               ),
             ),

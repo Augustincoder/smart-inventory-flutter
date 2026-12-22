@@ -87,8 +87,9 @@ class _SalesTrendChartCardState extends State<SalesTrendChartCard> {
             height: 128,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 12),
               itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              separatorBuilder: (_, _) => const SizedBox(width: 2),
               itemBuilder: (context, idx) {
                 final pt = items[idx];
                 final ratio =

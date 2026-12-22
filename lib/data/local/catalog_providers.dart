@@ -25,3 +25,14 @@ final productSearchProvider =
           .productDao
           .searchActiveProducts(query);
     });
+
+final productByIdProvider =
+    StreamProvider.autoDispose.family<ProductWithEffectiveStock?, String>((
+      ref,
+      productId,
+    ) {
+      return ref
+          .watch(appDatabaseProvider)
+          .productDao
+          .watchProductById(productId);
+    });

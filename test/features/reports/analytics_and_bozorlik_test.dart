@@ -483,7 +483,7 @@ void main() {
         await tester.pump();
         await tester.pump();
 
-        expect(find.text('↑ +18.5%'), findsOneWidget);
+        expect(find.text('Foyda ↑ +18.5%'), findsOneWidget);
         expect(find.text('30% yalpi marja'), findsOneWidget);
         expect(
           find.text("Sotuv o'sishi: Tushum +12.0% ga oshdi."),

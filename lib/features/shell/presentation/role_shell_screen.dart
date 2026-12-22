@@ -53,6 +53,25 @@ class RoleShellScreen extends ConsumerWidget {
         location.startsWith('/sales/');
   }
 
+  /// Returns `true` for focused transactional/sub-page flows where the bottom
+  /// navigation bar should be hidden to maximize space and protect drafts.
+  static bool shouldHideBottomNav(String location) {
+    return location.startsWith('/owner/products/') ||
+        location == '/owner/inventory/receipt' ||
+        location == '/owner/inventory/stocktaking' ||
+        location == '/owner/users' ||
+        location == '/inventory/receipt' ||
+        location == '/sales/write-off';
+  }
+
+  /// Only show user/role subheader on Home and Settings tabs to avoid
+  /// repeating vertical chrome on POS, Shopping List, and Warehouse.
+  static bool _shouldShowUserSubtitle(String location) {
+    return location == '/owner/dashboard' ||
+        location == '/owner/settings' ||
+        location == '/sync';
+  }
+
   static const List<_ShellTab> _cashierTabs = [
     _ShellTab(
       location: '/pos',
@@ -285,6 +304,8 @@ class RoleShellScreen extends ConsumerWidget {
     );
 
     final hideOuterAppBar = hasOwnSubPageHeader(currentLocation);
+    final hideBottomNav = shouldHideBottomNav(currentLocation);
+    final showUserSubtitle = _shouldShowUserSubtitle(currentLocation);
 
     return Scaffold(
       appBar: hideOuterAppBar
@@ -306,25 +327,29 @@ class RoleShellScreen extends ConsumerWidget {
                       color: AppColors.inkPrimary,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          user.fullName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: AppColors.inkSecondary),
+                  if (showUserSubtitle) ...[
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            user.fullName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: AppColors.inkSecondary),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      StatusPill(
-                        label: roleLabel,
-                        tone: isOwner ? StatusTone.success : StatusTone.neutral,
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 6),
+                        StatusPill(
+                          label: roleLabel,
+                          tone: isOwner
+                              ? StatusTone.success
+                              : StatusTone.neutral,
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
               actions: [
@@ -440,25 +465,32 @@ class RoleShellScreen extends ConsumerWidget {
           ],
         ),
       ),
-      bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppColors.border)),
-        ),
-        child: NavigationBar(
-          selectedIndex: activeIndex,
-          onDestinationSelected: (index) {
-            context.go(tabs[index].location);
-          },
-          destinations: tabs
-              .map(
-                (tab) => NavigationDestination(
-                  icon: _buildTabIcon(tab, cartCount, unsyncedCount, hasFailed),
-                  label: tab.label,
-                ),
-              )
-              .toList(growable: false),
-        ),
-      ),
+      bottomNavigationBar: hideBottomNav
+          ? null
+          : DecoratedBox(
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: AppColors.border)),
+              ),
+              child: NavigationBar(
+                selectedIndex: activeIndex,
+                onDestinationSelected: (index) {
+                  context.go(tabs[index].location);
+                },
+                destinations: tabs
+                    .map(
+                      (tab) => NavigationDestination(
+                        icon: _buildTabIcon(
+                          tab,
+                          cartCount,
+                          unsyncedCount,
+                          hasFailed,
+                        ),
+                        label: tab.label,
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+            ),
     );
   }
 }

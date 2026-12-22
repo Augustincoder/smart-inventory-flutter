@@ -64,7 +64,7 @@ class _SupplierDebtsAndExpiryScreenState
         child: Column(
           children: [
             AppSubPageHeader(
-              title: 'Yaroqlilik muddati va yetkazib beruvchilar',
+              title: 'Muddat va qarz',
               onBack: () => context.go(widget.backRoute),
             ),
             Material(
@@ -162,6 +162,7 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                   children: [7, 14, 30].map((d) {
                     return ChoiceChip(
                       selected: _days == d,
+                      showCheckmark: false,
                       label: Text('$d kun'),
                       onSelected: (_) {
                         setState(() => _days = d);

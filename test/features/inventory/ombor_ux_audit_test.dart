@@ -166,7 +166,7 @@ void main() {
       expect(find.text(AppStringsUz.newProductButton), findsOneWidget);
       expect(find.text('Kirim'), findsOneWidget);
       expect(find.text('Reviziya'), findsOneWidget);
-      expect(find.text('Muddat / Qarz'), findsOneWidget);
+      expect(find.text('Muddat/Qarz'), findsOneWidget);
 
       // Sort pill cycles cleanly
       expect(find.text('Saralash: A–Z'), findsOneWidget);

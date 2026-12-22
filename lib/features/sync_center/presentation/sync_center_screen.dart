@@ -379,7 +379,9 @@ class SyncCenterScreen extends ConsumerWidget {
                         label: Text(
                           syncState.phase == SyncPhase.syncing
                               ? AppStringsUz.syncingNow
-                              : AppStringsUz.syncNowButton,
+                              : (syncState.failedCount > 0
+                                    ? '${AppStringsUz.syncNowButton} (${syncState.failedCount})'
+                                    : 'Sinxronlash'),
                         ),
                       ),
                     ),
@@ -399,6 +401,28 @@ class SyncCenterScreen extends ConsumerWidget {
                   ],
                 ],
               ),
+              if (syncState.pendingCount == 0 && syncState.failedCount == 0) ...[
+                const SizedBox(height: 10),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.cloud_done_outlined,
+                      size: 16,
+                      color: AppColors.emeraldInk,
+                    ),
+                    SizedBox(width: 6),
+                    Text(
+                      '${AppStringsUz.syncCenterEmpty} — yuborilmagan hodisalar yo\'q',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.emeraldInk,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -457,7 +481,14 @@ class SyncCenterScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-              FilledButton.tonal(
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 40),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                ),
                 onPressed: updateState.stage == UpdateDownloadStage.checking
                     ? null
                     : () async {
@@ -614,13 +645,7 @@ class SyncCenterScreen extends ConsumerWidget {
           error: (err, _) => Center(child: Text('Xatolik: $err')),
           data: (events) {
             if (events.isEmpty) {
-              return const AppSurfaceCard(
-                child: AppEmptyState(
-                  icon: Icons.cloud_done_outlined,
-                  title: AppStringsUz.syncCenterEmpty,
-                  subtitle: 'Serverga yuborilmagan hodisalar yo\'q',
-                ),
-              );
+              return const SizedBox.shrink();
             }
 
             return CustomScrollView(

@@ -110,6 +110,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               initialProductId: state.uri.queryParameters['productId'],
               initialQty: state.uri.queryParameters['qty'],
               initialReason: state.uri.queryParameters['reason'],
+              backRoute: switch (state.uri.queryParameters['from']) {
+                'dashboard' => '/owner/dashboard',
+                'inventory' => '/owner/inventory',
+                _ => '/sales',
+              },
             ),
           ),
           GoRoute(
@@ -147,6 +152,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder:
                 (context, state) => StocktakingScreen(
                   initialProductId: state.uri.queryParameters['productId'],
+                  backRoute: state.uri.queryParameters['from'] == 'dashboard'
+                      ? '/owner/dashboard'
+                      : '/owner/inventory',
                 ),
           ),
           GoRoute(
@@ -181,6 +189,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder:
                 (context, state) => ProductFormScreen(
                   productId: state.pathParameters['productId'],
+                  backRoute: state.uri.queryParameters['from'] == 'dashboard'
+                      ? '/owner/dashboard'
+                      : '/owner/inventory',
                 ),
           ),
           GoRoute(

@@ -57,7 +57,7 @@ class DashboardExecutiveCard extends StatelessWidget {
               if (showTopDelta) ...[
                 StatusPill(
                   label:
-                      '${profDelta >= Decimal.zero ? '↑ +' : '↓ '}$profDelta%',
+                      'Foyda ${profDelta >= Decimal.zero ? '↑ +' : '↓ '}$profDelta%',
                   tone: profDelta >= Decimal.zero
                       ? StatusTone.success
                       : StatusTone.danger,
@@ -126,7 +126,7 @@ class DashboardExecutiveCard extends StatelessWidget {
               ),
             ],
           ),
-          if (hasTrueNet ||
+          if ((hasTrueNet && trueNet != report.grossProfit) ||
               report.averageBasket > Decimal.zero ||
               report.returnsTotal > Decimal.zero ||
               report.writeOffsCost > Decimal.zero ||
@@ -134,7 +134,7 @@ class DashboardExecutiveCard extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               [
-                if (hasTrueNet)
+                if (hasTrueNet && trueNet != report.grossProfit)
                   '${AppStringsUz.grossProfitLabel}: ${DecimalUtils.formatUzs(report.grossProfit)}'
                       '${profDelta != null && hasOperatingDeductions ? ' (${profDelta >= Decimal.zero ? '+' : ''}$profDelta%)' : ''}',
                 if (report.averageBasket > Decimal.zero)

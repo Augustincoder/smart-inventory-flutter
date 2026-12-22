@@ -22,12 +22,14 @@ class WriteOffScreen extends ConsumerStatefulWidget {
     this.initialProductId,
     this.initialQty,
     this.initialReason,
+    this.backRoute = '/sales',
     super.key,
   });
 
   final String? initialProductId;
   final String? initialQty;
   final String? initialReason;
+  final String backRoute;
 
   @override
   ConsumerState<WriteOffScreen> createState() => _WriteOffScreenState();
@@ -174,7 +176,7 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text(AppStringsUz.writeOffSuccess)),
       );
-      context.go('/sales');
+      context.go(widget.backRoute);
     } on SalesOperationException catch (e) {
       if (mounted) {
         setState(() {
@@ -227,14 +229,14 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) context.go('/sales');
+        if (!didPop) context.go(widget.backRoute);
       },
       child: Column(
         children: [
           AppSubPageHeader(
             title: AppStringsUz.writeOffTitle,
             subtitle: 'Tovar qoldig\'ini kamaytirish',
-            onBack: () => context.go('/sales'),
+            onBack: () => context.go(widget.backRoute),
           ),
           Expanded(
             child: SafeArea(

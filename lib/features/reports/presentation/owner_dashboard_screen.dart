@@ -19,6 +19,7 @@ import '../../../data/remote/reports_api.dart';
 import '../../pos/domain/pos_models.dart';
 import 'analytics_charts.dart';
 import 'widgets/dashboard_financial_cards.dart';
+import 'widgets/dead_stock_action_sheet.dart';
 
 final _dashboardProductsProvider = activeProductsProvider;
 
@@ -235,6 +236,13 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
     );
   }
 
+  Future<void> _openDeadStockActions(DeadStockItemDto item) async {
+    final updated = await showDeadStockActionSheet(context, item: item);
+    if (updated == true && mounted) {
+      unawaited(_load());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final productsAsync = ref.watch(_dashboardProductsProvider);
@@ -260,6 +268,11 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                   label: Text(label),
                   selected: selected,
                   showCheckmark: false,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
                   selectedColor: AppColors.brandSlate,
                   backgroundColor: AppColors.surface,
                   side: BorderSide(
@@ -268,7 +281,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                   labelStyle: TextStyle(
                     color: selected ? Colors.white : AppColors.inkSecondary,
                     fontWeight: FontWeight.w600,
-                    fontSize: 13,
+                    fontSize: 12.5,
                   ),
                   onSelected: (_) => unawaited(_selectPeriod(p)),
                 );
@@ -351,7 +364,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               children: [
                 Expanded(
                   child: DashboardQuickActionTile(
-                    icon: Icons.add_box_outlined,
+                    icon: Icons.move_to_inbox_outlined,
                     label: 'Kirim',
                     onTap: () => context.go('/owner/inventory/receipt'),
                   ),
@@ -362,14 +375,6 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                     icon: Icons.fact_check_outlined,
                     label: 'Reviziya',
                     onTap: () => context.go('/owner/inventory/stocktaking'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DashboardQuickActionTile(
-                    icon: Icons.shopping_cart_outlined,
-                    label: 'Xarid rejasi',
-                    onTap: () => context.go('/owner/shopping-list'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -395,8 +400,8 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: DashboardQuickActionTile(
-                    icon: Icons.point_of_sale_outlined,
-                    label: 'Kassa',
+                    icon: Icons.account_balance_wallet_outlined,
+                    label: 'Moliya',
                     onTap: () => context.go('/owner/finance'),
                   ),
                 ),
@@ -933,15 +938,32 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                                   ],
                                 ),
                               ),
+                              const SizedBox(width: 10),
                               Text(
-                                item.grossProfit >= Decimal.zero
-                                    ? '+${DecimalUtils.formatUzs(item.grossProfit)}'
-                                    : DecimalUtils.formatUzs(item.grossProfit),
+                                switch (_topSort) {
+                                  _TopSortMode.revenue => DecimalUtils.formatUzs(
+                                    item.totalRevenue,
+                                  ),
+                                  _TopSortMode.profit =>
+                                    item.grossProfit >= Decimal.zero
+                                        ? '+${DecimalUtils.formatUzs(item.grossProfit)}'
+                                        : DecimalUtils.formatUzs(
+                                          item.grossProfit,
+                                        ),
+                                  _TopSortMode.qty => DecimalUtils.formatQty(
+                                    item.totalQtySold,
+                                    unitType: item.unitType,
+                                  ),
+                                },
                                 style: AppTypography.tabular(
                                   TextStyle(
-                                    color: item.grossProfit >= Decimal.zero
-                                        ? AppColors.emeraldInk
-                                        : AppColors.crimsonInk,
+                                    color: switch (_topSort) {
+                                      _TopSortMode.profit =>
+                                        item.grossProfit >= Decimal.zero
+                                            ? AppColors.emeraldInk
+                                            : AppColors.crimsonInk,
+                                      _ => AppColors.inkPrimary,
+                                    },
                                     fontWeight: FontWeight.w700,
                                     fontSize: 13.5,
                                   ),
@@ -969,43 +991,80 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Text(
-                      'Oxirgi 30 kunda birorta ham sotilmagan tovarlar:',
+                      '30 kunda sotilmagan • Aksiya yoki amal tanlash uchun bosing',
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.inkMuted,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    ..._report!.deadStockProducts.map(
-                      (item) => InkWell(
-                        onTap:
-                            () => context.go(
-                              '/owner/products/${item.productId}/edit',
+                    ...List.generate(_report!.deadStockProducts.length, (idx) {
+                      final item = _report!.deadStockProducts[idx];
+                      return Column(
+                        children: [
+                          if (idx > 0)
+                            const Divider(height: 1, color: AppColors.border),
+                          InkWell(
+                            onTap:
+                                () => unawaited(_openDeadStockActions(item)),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      item.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Text(
+                                    '${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • ${DecimalUtils.formatUzs(item.tiedUpValue)}',
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.inkSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 18,
+                                    color: AppColors.inkMuted,
+                                  ),
+                                ],
+                              ),
                             ),
+                          ),
+                        ],
+                      );
+                    }),
+                    if (_report!.deadStockCount >
+                        _report!.deadStockProducts.length) ...[
+                      const Divider(height: 1, color: AppColors.border),
+                      InkWell(
+                        onTap: () => context.go('/owner/inventory'),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          padding: const EdgeInsets.only(top: 8, bottom: 2),
                           child: Row(
                             children: [
                               Expanded(
                                 child: Text(
-                                  item.name,
+                                  'Yana ${_report!.deadStockCount - _report!.deadStockProducts.length} ta muzlagan tovar bor — Ombor bo\'limida ko\'ring',
                                   style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.inkPrimary,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • ${DecimalUtils.formatUzs(item.tiedUpValue)}',
-                                style: AppTypography.tabular(
-                                  const TextStyle(
                                     fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.inkSecondary,
+                                    color: AppColors.inkMuted,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 4),
                               const Icon(
                                 Icons.chevron_right_rounded,
                                 size: 18,
@@ -1015,7 +1074,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

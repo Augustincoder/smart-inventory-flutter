@@ -178,14 +178,18 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
             onBack: () => context.go('/owner/settings'),
             trailing: FilledButton.icon(
               style: FilledButton.styleFrom(
-                minimumSize: const Size(48, 48),
+                minimumSize: const Size(48, 38),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 8,
+                  vertical: 6,
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               onPressed: _showCreateCashierDialog,
-              icon: const Icon(Icons.person_add_outlined, size: 17),
+              icon: const Icon(Icons.person_add_outlined, size: 16),
               label: const Text(AppStringsUz.newCashierButton),
             ),
           ),
@@ -288,6 +292,17 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
                                   ],
                                 ),
                               ),
+                              if (!isSelf)
+                                Transform.scale(
+                                  scale: 0.85,
+                                  child: Switch(
+                                    activeThumbColor: AppColors.emerald,
+                                    value: u.isActive,
+                                    onChanged: (val) =>
+                                        unawaited(_toggleActive(u, val)),
+                                  ),
+                                ),
+                              if (!isSelf) const SizedBox(width: 4),
                               IconButton(
                                 tooltip: 'Login va parol',
                                 onPressed: () =>
@@ -298,13 +313,6 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
                                   color: AppColors.inkSecondary,
                                 ),
                               ),
-                              if (!isSelf)
-                                Switch(
-                                  activeThumbColor: AppColors.emerald,
-                                  value: u.isActive,
-                                  onChanged: (val) =>
-                                      unawaited(_toggleActive(u, val)),
-                                ),
                             ],
                           ),
                         );

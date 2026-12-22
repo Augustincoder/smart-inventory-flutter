@@ -1285,7 +1285,10 @@ class _ShoppingItemCard extends StatelessWidget {
                   ),
                 if (hasStatusLine) ...[
                   const SizedBox(height: 4),
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       if (isCritical)
                         const StatusPill(
@@ -1297,21 +1300,17 @@ class _ShoppingItemCard extends StatelessWidget {
                           label: 'Yaqin',
                           tone: StatusTone.warning,
                         ),
-                      if ((isCritical || isHigh) && item.reason.isNotEmpty)
-                        const SizedBox(width: 6),
                       if (item.reason.isNotEmpty)
-                        Flexible(
-                          child: Text(
-                            item.reason,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: isCritical
-                                  ? AppColors.crimsonInk
-                                  : AppColors.inkMuted,
-                            ),
+                        Text(
+                          item.reason,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isCritical
+                                ? AppColors.crimsonInk
+                                : AppColors.inkMuted,
                           ),
                         ),
                     ],
@@ -1322,7 +1321,7 @@ class _ShoppingItemCard extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 100),
+            constraints: const BoxConstraints(maxWidth: 120),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -1357,7 +1356,7 @@ class _ShoppingItemCard extends StatelessWidget {
                 if (!isPicked && item.expectedProfit > Decimal.zero) ...[
                   const SizedBox(height: 2),
                   Text(
-                    '+${DecimalUtils.formatUzs(item.expectedProfit)} foyda',
+                    '+${DecimalUtils.formatUzs(item.expectedProfit, withSuffix: false)} foyda',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
@@ -1405,14 +1404,9 @@ String _compactUzs(Decimal value) {
     return '$text mln';
   }
   if (abs >= Decimal.fromInt(1000)) {
-    final thousands = DecimalUtils.divideAndRound(
-      value,
-      Decimal.fromInt(1000),
-      0,
-    );
-    return '${DecimalUtils.formatUzs(thousands, withSuffix: false)} ming';
+    return DecimalUtils.formatUzs(value);
   }
-  return DecimalUtils.formatUzs(value, withSuffix: false);
+  return DecimalUtils.formatUzs(value);
 }
 
 class _BudgetSheetResult {

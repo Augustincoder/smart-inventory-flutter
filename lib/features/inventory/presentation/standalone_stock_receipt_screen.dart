@@ -478,18 +478,24 @@ class _StandaloneStockReceiptScreenState
           AppSubPageHeader(
             title: AppStringsUz.receiptTitle,
             onBack: _handleBack,
-            trailing: FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-              ),
-              onPressed: _scanInvoiceWithAi,
-              icon: const Icon(Icons.document_scanner_rounded, size: 17),
-              label: const Text(AppStringsUz.aiInvoiceScanButton),
-            ),
+            trailing: _lines.isEmpty
+                ? null
+                : FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onPressed: _scanInvoiceWithAi,
+                    icon: const Icon(Icons.document_scanner_rounded, size: 16),
+                    label: const Text(AppStringsUz.aiInvoiceScanButton),
+                  ),
           ),
           Container(
             color: AppColors.surface,
@@ -841,7 +847,7 @@ class _StandaloneStockReceiptScreenState
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (isOwner) ...[
+                    if (isOwner && _lines.isNotEmpty) ...[
                       SegmentedButton<String>(
                         segments: const [
                           ButtonSegment(

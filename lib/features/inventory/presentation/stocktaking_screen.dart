@@ -31,9 +31,14 @@ final _stocktakingNegativeProvider =
     });
 
 class StocktakingScreen extends ConsumerStatefulWidget {
-  const StocktakingScreen({this.initialProductId, super.key});
+  const StocktakingScreen({
+    this.initialProductId,
+    this.backRoute = '/owner/inventory',
+    super.key,
+  });
 
   final String? initialProductId;
+  final String backRoute;
 
   @override
   ConsumerState<StocktakingScreen> createState() => _StocktakingScreenState();
@@ -341,13 +346,13 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) context.go('/owner/inventory');
+        if (!didPop) context.go(widget.backRoute);
       },
       child: Column(
         children: [
           AppSubPageHeader(
             title: AppStringsUz.stocktakingTitle,
-            onBack: () => context.go('/owner/inventory'),
+            onBack: () => context.go(widget.backRoute),
             trailing: _auditedCount > 0
                 ? StatusPill(
                     label: '$_auditedCount ta tekshirildi',
@@ -800,15 +805,13 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                   negProductsAsync.when(
                     data: (negList) {
                       if (negList.isEmpty) {
-                        return Padding(
-                          padding: const EdgeInsets.only(top: AppSpacing.lg),
+                        return const Padding(
+                          padding: EdgeInsets.only(top: AppSpacing.lg),
                           child: AppEmptyState(
                             icon: Icons.fact_check_outlined,
                             title: 'Reviziyani boshlang',
                             subtitle:
-                                'Shtrix-kodni skanerlang yoki yuqoridan tovar qidiring',
-                            actionLabel: AppStringsUz.scannerOpen,
-                            onAction: _scanProduct,
+                                'Yuqoridagi skaner tugmasi yoki qidiruv orqali tovar qo\'shing',
                           ),
                         );
                       }

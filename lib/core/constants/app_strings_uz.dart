@@ -105,7 +105,7 @@ abstract final class AppStringsUz {
   static const String scannerOpen = 'Skaner';
   static const String scannerClose = 'Yopish';
   static const String scannerProductNotFound = 'Tovar topilmadi';
-  static const String searchProductHint = 'Nom, shtrix-kod yoki kod...';
+  static const String searchProductHint = 'Nom yoki shtrix-kod';
   static const String quickPicksTitle = 'Tezkor tugmalar';
   static const String emptyCartMessage =
       'Savat bo\'sh. Skanerlang yoki tovar tanlang.';

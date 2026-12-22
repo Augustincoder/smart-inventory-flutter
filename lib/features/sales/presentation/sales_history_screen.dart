@@ -372,7 +372,11 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     return switch (status) {
       'synced' => const Tooltip(
         message: 'Saqlangan',
-        child: Icon(Icons.done_all_rounded, size: 16, color: AppColors.emerald),
+        child: Icon(
+          Icons.cloud_done_outlined,
+          size: 16,
+          color: AppColors.emerald,
+        ),
       ),
       'failed' => const StatusPill(label: 'Xato', tone: StatusTone.danger),
       _ => const Tooltip(
@@ -454,7 +458,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                       textInputAction: TextInputAction.search,
                       decoration: InputDecoration(
                         isDense: true,
-                        hintText: 'Mijoz, izoh yoki chek raqami...',
+                        hintText: 'Mijoz yoki chek raqami',
                         prefixIcon: const Icon(Icons.search_rounded, size: 20),
                         suffixIcon: filter.searchQuery.isEmpty
                             ? null

@@ -806,17 +806,17 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                       ? Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
                               child: Row(
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.bolt_rounded,
                                     size: 16,
                                     color: AppColors.emerald,
                                   ),
-                                  const SizedBox(width: 6),
-                                  const Text(
+                                  SizedBox(width: 6),
+                                  Text(
                                     AppStringsUz.quickPicksTitle,
                                     style: TextStyle(
                                       fontSize: 13,
@@ -824,19 +824,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                       color: AppColors.inkSecondary,
                                     ),
                                   ),
-                                  const Spacer(),
-                                  if (!_scannerExpanded)
-                                    TextButton.icon(
-                                      onPressed: () =>
-                                          _setScannerExpanded(true),
-                                      icon: const Icon(
-                                        Icons.qr_code_scanner_rounded,
-                                        size: 16,
-                                      ),
-                                      label: const Text(
-                                        AppStringsUz.scannerOpen,
-                                      ),
-                                    ),
+                                  Spacer(),
                                 ],
                               ),
                             ),
@@ -864,11 +852,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                   final isLow =
                                       entry.effectiveStock <= p.minStock;
                                   final priceText = p.unitType == 'kg'
-                                      ? '${DecimalUtils.formatUzs(p.sellingPrice, withSuffix: false)}/kg'
-                                      : DecimalUtils.formatUzs(
-                                          p.sellingPrice,
-                                          withSuffix: false,
-                                        );
+                                      ? "${DecimalUtils.formatUzs(p.sellingPrice, withSuffix: false)} so'm/kg"
+                                      : DecimalUtils.formatUzs(p.sellingPrice);
                                   return AppSurfaceCard(
                                     padding: const EdgeInsets.all(12),
                                     onTap: () => unawaited(
@@ -890,6 +875,16 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                             color: AppColors.inkPrimary,
                                           ),
                                         ),
+                                        Text(
+                                          'Qoldiq: ${DecimalUtils.formatQty(entry.effectiveStock, unitType: p.unitType)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.inkMuted,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
                                         Row(
                                           children: [
                                             Expanded(
@@ -900,7 +895,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                                 style: AppTypography.tabular(
                                                   const TextStyle(
                                                     fontWeight: FontWeight.w800,
-                                                    fontSize: 14.5,
+                                                    fontSize: 13.5,
                                                     color: AppColors.emeraldInk,
                                                   ),
                                                 ),

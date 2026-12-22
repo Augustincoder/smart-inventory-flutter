@@ -155,8 +155,19 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                     onPressed: _load,
                   ),
                   FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 38),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     onPressed: _showCreateCustomerDialog,
-                    icon: const Icon(Icons.person_add_alt_1, size: 18),
+                    icon: const Icon(Icons.person_add_alt_1, size: 16),
                     label: const Text('Yangi mijoz'),
                   ),
                 ],
@@ -256,41 +267,41 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
             ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: _onSearchChanged,
-                    onSubmitted: (_) {
-                      _searchDebounce?.cancel();
-                      unawaited(_load());
-                    },
-                    decoration: InputDecoration(
-                      hintText: 'Ism yoki telefon bo\'yicha qidirish',
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      isDense: true,
-                      filled: true,
-                      fillColor: AppColors.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                      ),
-                      suffixIcon: _searchController.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 18),
-                              onPressed: () {
-                                _searchDebounce?.cancel();
-                                _searchController.clear();
-                                unawaited(_load());
-                              },
-                            )
-                          : null,
+                TextField(
+                  controller: _searchController,
+                  onChanged: _onSearchChanged,
+                  onSubmitted: (_) {
+                    _searchDebounce?.cancel();
+                    unawaited(_load());
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Ism yoki telefon raqami',
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    isDense: true,
+                    filled: true,
+                    fillColor: AppColors.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
                     ),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              _searchDebounce?.cancel();
+                              _searchController.clear();
+                              unawaited(_load());
+                            },
+                          )
+                        : null,
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(height: 6),
                 FilterChip(
                   selected: _onlyWithBalance,
+                  showCheckmark: false,
                   label: const Text('Faqat qarzdorlar'),
                   onSelected: (v) {
                     setState(() => _onlyWithBalance = v);
@@ -325,11 +336,23 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                     ),
                   )
                 : customers.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Nasiya mijozlari topilmadi',
-                      style: TextStyle(color: AppColors.inkMuted),
-                    ),
+                ? AppEmptyState(
+                    icon: Icons.menu_book_outlined,
+                    title: _onlyWithBalance
+                        ? 'Qarzdor mijozlar topilmadi'
+                        : 'Nasiya mijozlari topilmadi',
+                    subtitle: _onlyWithBalance
+                        ? '"Faqat qarzdorlar" filtri faol. Barcha mijozlarni ko\'rish uchun filtrni o\'chiring.'
+                        : 'Yangi mijoz qo\'shing yoki qidiruv so\'zini o\'zgartiring.',
+                    actionLabel: _onlyWithBalance
+                        ? 'Barchasini ko\'rish'
+                        : null,
+                    onAction: _onlyWithBalance
+                        ? () {
+                            setState(() => _onlyWithBalance = false);
+                            unawaited(_load());
+                          }
+                        : null,
                   )
                 : RefreshIndicator(
                     onRefresh: _load,
