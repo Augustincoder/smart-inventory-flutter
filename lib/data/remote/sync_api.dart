@@ -219,6 +219,9 @@ class SyncPullResponseDto {
     required this.products,
     this.isComplete = true,
     this.expectedProductCount,
+    this.nextCursor,
+    this.hasMore = false,
+    this.snapshotRevision = 0,
   });
 
   final DateTime serverTime;
@@ -226,6 +229,9 @@ class SyncPullResponseDto {
   final List<SyncProductDto> products;
   final bool isComplete;
   final int? expectedProductCount;
+  final String? nextCursor;
+  final bool hasMore;
+  final int snapshotRevision;
 
   factory SyncPullResponseDto.fromJson(Map<String, dynamic> json) {
     final rawServerTime = json['server_time'];
@@ -246,6 +252,7 @@ class SyncPullResponseDto {
     }
     final rawCategories = json['categories'] as List<dynamic>;
     final rawProducts = json['products'] as List<dynamic>;
+    final hasMore = (json['has_more'] as bool?) ?? false;
     return SyncPullResponseDto(
       serverTime: DateTime.parse(rawServerTime).toUtc(),
       categories: rawCategories
@@ -254,8 +261,11 @@ class SyncPullResponseDto {
       products: rawProducts
           .map((e) => SyncProductDto.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
-      isComplete: (json['is_complete'] as bool?) ?? true,
+      isComplete: (json['is_complete'] as bool?) ?? !hasMore,
       expectedProductCount: (json['expected_product_count'] as num?)?.toInt(),
+      nextCursor: json['next_cursor'] as String?,
+      hasMore: hasMore,
+      snapshotRevision: (json['snapshot_revision'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -265,17 +275,56 @@ class SyncApi {
   SyncApi(this._dio);
 
   final Dio _dio;
+  static const int _maxPullPages = 100;
 
   Future<SyncPullResponseDto> pull({DateTime? since}) async {
     try {
-      final response = await _dio.get<Map<String, dynamic>>(
-        '/api/v1/sync/pull',
-        queryParameters:
-            since == null
-                ? null
-                : <String, dynamic>{'since': since.toUtc().toIso8601String()},
+      final categoriesById = <String, SyncCategoryDto>{};
+      final productsById = <String, SyncProductDto>{};
+      DateTime? serverTime;
+      String? cursor;
+      bool lastHasMore = false;
+      int snapshotRevision = 0;
+
+      for (var pageIndex = 0; pageIndex < _maxPullPages; pageIndex++) {
+        final query = <String, dynamic>{};
+        if (cursor != null && cursor.isNotEmpty) {
+          query['cursor'] = cursor;
+        } else if (since != null) {
+          query['since'] = since.toUtc().toIso8601String();
+        }
+
+        final response = await _dio.get<Map<String, dynamic>>(
+          '/api/v1/sync/pull',
+          queryParameters: query.isEmpty ? null : query,
+        );
+        final page = SyncPullResponseDto.fromJson(response.data!);
+        serverTime = page.serverTime;
+        snapshotRevision = page.snapshotRevision;
+        for (final cat in page.categories) {
+          categoriesById[cat.id] = cat;
+        }
+        for (final prod in page.products) {
+          productsById[prod.id] = prod;
+        }
+
+        lastHasMore = page.hasMore;
+        final next = page.nextCursor;
+        if (!page.hasMore || next == null || next.isEmpty) {
+          break;
+        }
+        cursor = next;
+      }
+
+      return SyncPullResponseDto(
+        serverTime: serverTime ?? DateTime.now().toUtc(),
+        categories: categoriesById.values.toList(growable: false),
+        products: productsById.values.toList(growable: false),
+        isComplete: !lastHasMore,
+        nextCursor: lastHasMore ? cursor : null,
+        hasMore: lastHasMore,
+        snapshotRevision: snapshotRevision,
       );
-      return SyncPullResponseDto.fromJson(response.data!);
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
