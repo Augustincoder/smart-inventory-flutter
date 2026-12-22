@@ -22,6 +22,8 @@ import 'pos_controller.dart';
 Future<PosCheckoutResult?> showCheckoutSheet(BuildContext context) {
   return showModalBottomSheet<PosCheckoutResult>(
     context: context,
+    useRootNavigator: true,
+    useSafeArea: true,
     isScrollControlled: true,
     builder: (_) => const _CheckoutSheet(),
   );
@@ -246,14 +248,30 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
     return suggestions;
   }
 
+  void _setFormattedMoney(TextEditingController ctrl, Decimal value) {
+    final formatted = MoneyInputFormatter.format(
+      DecimalUtils.toInputMoneyString(value),
+    );
+    ctrl.value = TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+
   void _onMixedCardChanged(String raw, Decimal total) {
     final card = DecimalUtils.tryParse(raw);
     setState(() {
       _mixedError = null;
       if (card != null && card >= Decimal.zero) {
-        final rem = DecimalUtils.roundMoney(total - card);
-        final clamped = rem < Decimal.zero ? Decimal.zero : rem;
-        _mixedCashController.text = DecimalUtils.toInputMoneyString(clamped);
+        if (total > Decimal.zero && card >= total) {
+          _setFormattedMoney(_mixedCashController, Decimal.zero);
+          _mixedError =
+              "Aralash to'lovda har ikki qism 0 dan katta bo'lishi kerak";
+        } else {
+          final rem = DecimalUtils.roundMoney(total - card);
+          final clamped = rem < Decimal.zero ? Decimal.zero : rem;
+          _setFormattedMoney(_mixedCashController, clamped);
+        }
       } else if (raw.trim().isEmpty) {
         _mixedCashController.clear();
       }
@@ -266,9 +284,15 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
     setState(() {
       _mixedError = null;
       if (cash != null && cash >= Decimal.zero) {
-        final rem = DecimalUtils.roundMoney(total - cash);
-        final clamped = rem < Decimal.zero ? Decimal.zero : rem;
-        _mixedCardController.text = DecimalUtils.toInputMoneyString(clamped);
+        if (total > Decimal.zero && cash >= total) {
+          _setFormattedMoney(_mixedCardController, Decimal.zero);
+          _mixedError =
+              "Aralash to'lovda har ikki qism 0 dan katta bo'lishi kerak";
+        } else {
+          final rem = DecimalUtils.roundMoney(total - cash);
+          final clamped = rem < Decimal.zero ? Decimal.zero : rem;
+          _setFormattedMoney(_mixedCardController, clamped);
+        }
       } else if (raw.trim().isEmpty) {
         _mixedCardController.clear();
       }
@@ -313,10 +337,13 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
     }
 
     var finalNote = _noteController.text.trim();
-    if (_paymentType == PaymentType.debt &&
-        finalNote.isEmpty &&
-        _selectedDebtCustomer != null) {
-      finalNote = _selectedDebtCustomer!.fullName;
+    if (_paymentType == PaymentType.debt && _selectedDebtCustomer != null) {
+      final name = _selectedDebtCustomer!.fullName;
+      if (finalNote.isEmpty) {
+        finalNote = name;
+      } else if (!finalNote.toLowerCase().contains(name.toLowerCase())) {
+        finalNote = '$name • $finalNote';
+      }
     }
 
     List<SalePayment>? mixedPayments;
@@ -424,10 +451,14 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
               .take(8)
               .toList(growable: false);
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.90,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -613,6 +644,9 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                   },
                   labelText: AppStringsUz.cashReceivedLabel,
                   hintText: '50 000',
+                  helperText: _cashController.text.isEmpty
+                      ? "Bo'sh qoldirilsa, aniq summa qabul qilinadi"
+                      : null,
                 ),
                 const SizedBox(height: 8),
                 Wrap(
@@ -628,8 +662,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                             ),
                           ),
                           onPressed: () {
-                            _cashController.text =
-                                DecimalUtils.toInputMoneyString(amount);
+                            _setFormattedMoney(_cashController, amount);
                             setState(() {});
                             scheduleDraftSave();
                           },
@@ -852,24 +885,23 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                       unawaited(_submit());
                     }
                   },
-                  onChanged: (val) {
-                    setState(() {
-                      if (_noteError != null) {
-                        _noteError = null;
-                      }
-                      if (_selectedDebtCustomer != null &&
-                          val.trim() != _selectedDebtCustomer!.fullName) {
-                        _selectedDebtCustomer = null;
-                        _draftDebtCustomerId = null;
-                      }
-                    });
+                  onChanged: (_) {
+                    if (_noteError != null) {
+                      setState(() => _noteError = null);
+                    }
                     scheduleDraftSave();
                   },
                   decoration: InputDecoration(
-                    labelText: _paymentType == PaymentType.mixed
+                    labelText: (_paymentType == PaymentType.mixed ||
+                            (_paymentType == PaymentType.debt &&
+                                _selectedDebtCustomer != null))
                         ? 'Izoh (ixtiyoriy)'
                         : AppStringsUz.customerNoteLabel,
-                    hintText: AppStringsUz.customerNoteHint,
+                    hintText: (_paymentType == PaymentType.debt &&
+                            _selectedDebtCustomer != null)
+                        ? "Masalan: Ertaga to'laydi"
+                        : AppStringsUz.customerNoteHint,
+                    counterText: '',
                     errorText: _noteError,
                   ),
                 ),
@@ -966,9 +998,11 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                         selected: isSelected,
                         onSelected: (sel) {
                           setState(() {
-                            _discountController.text = sel
-                                ? DecimalUtils.toInputMoneyString(disc)
-                                : '';
+                            if (sel) {
+                              _setFormattedMoney(_discountController, disc);
+                            } else {
+                              _discountController.clear();
+                            }
                             _discountError = null;
                             _mixedCardController.clear();
                             _mixedCashController.clear();
@@ -1034,6 +1068,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
             ],
           ),
         ),
+      ),
       ),
     );
   }

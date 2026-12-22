@@ -260,6 +260,8 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     final currentPayment = ref.read(salesHistoryFilterProvider).paymentFilter;
     final picked = await showModalBottomSheet<_PaymentFilterSelection>(
       context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
       builder: (sheetCtx) {
         return SafeArea(
           child: Padding(
@@ -352,6 +354,8 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
         fontWeight: FontWeight.w600,
         fontSize: 12.5,
       ),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       visualDensity: VisualDensity.compact,
       onSelected: (_) => unawaited(_selectPeriod(p)),
     );

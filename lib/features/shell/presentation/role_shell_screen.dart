@@ -61,7 +61,8 @@ class RoleShellScreen extends ConsumerWidget {
         location == '/owner/inventory/stocktaking' ||
         location == '/owner/users' ||
         location == '/inventory/receipt' ||
-        location == '/sales/write-off';
+        location == '/sales/write-off' ||
+        (location.startsWith('/sales/') && location != '/sales');
   }
 
   /// Only show user/role subheader on Home and Settings tabs to avoid
@@ -311,7 +312,16 @@ class RoleShellScreen extends ConsumerWidget {
       appBar: hideOuterAppBar
           ? null
           : AppBar(
-              titleSpacing: AppSpacing.lg,
+              leading: isOwner && currentLocation == '/sales'
+                  ? IconButton(
+                      tooltip: 'Orqaga',
+                      onPressed: () => context.go('/pos'),
+                      icon: const Icon(Icons.arrow_back_rounded),
+                    )
+                  : null,
+              titleSpacing: isOwner && currentLocation == '/sales'
+                  ? 0
+                  : AppSpacing.lg,
               bottom: const PreferredSize(
                 preferredSize: Size.fromHeight(1),
                 child: Divider(height: 1),

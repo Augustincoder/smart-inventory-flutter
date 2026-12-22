@@ -120,6 +120,8 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
 
     final updatedRemote = await showModalBottomSheet<RemoteSaleDto?>(
       context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (_) => _ReturnSheet(
         saleId: widget.saleId,
@@ -403,7 +405,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                             const Tooltip(
                               message: 'Saqlangan',
                               child: Icon(
-                                Icons.done_all_rounded,
+                                Icons.cloud_done_outlined,
                                 size: 18,
                                 color: AppColors.emerald,
                               ),
@@ -566,7 +568,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Qurilma: $deviceId',
+                                'Qurilma: ${deviceId.length > 22 ? '${deviceId.substring(0, 12)}…${deviceId.substring(deviceId.length - 5)}' : deviceId}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -860,6 +862,11 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
         setState(() => _errorText = AppStringsUz.writeOffInvalidQty);
         return;
       }
+      final qtyError = QuantityPolicy.validate(item.unitType, parsed);
+      if (qtyError != null) {
+        setState(() => _errorText = qtyError);
+        return;
+      }
       if (parsed > item.remaining) {
         setState(() => _errorText = AppStringsUz.returnQuantityExceeded);
         return;
@@ -996,9 +1003,13 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
     final refund = _computeRefund();
     final refundTotal = refund.requestedRefundAmount;
 
-    return SafeArea(
-      top: false,
-      child: Padding(
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
         padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
         child: SingleChildScrollView(
           child: Column(
@@ -1090,6 +1101,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                 maxLength: 255,
                 decoration: const InputDecoration(
                   labelText: AppStringsUz.returnNoteHint,
+                  counterText: '',
                 ),
               ),
               if (refundTotal > Decimal.zero) ...[
@@ -1189,6 +1201,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

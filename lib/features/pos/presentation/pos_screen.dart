@@ -12,6 +12,7 @@ import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/package_calculator.dart';
 import '../../../core/utils/quantity_policy.dart';
 import '../../../core/widgets/app_ui_components.dart';
+import '../../../data/local/catalog_providers.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -39,6 +40,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   bool _priceCheckMode = false;
 
   void _setScannerExpanded(bool expanded) {
+    if (expanded) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
     setState(() {
       _scannerExpanded = expanded;
       if (!expanded) {
@@ -243,6 +247,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
     final addToCart = await showModalBottomSheet<bool>(
       context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
       builder: (sheetCtx) {
         final isLow = entry.effectiveStock <= p.minStock;
         final isNeg = entry.effectiveStock < Decimal.zero;
@@ -316,7 +322,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        DecimalUtils.formatUzs(p.sellingPrice),
+                        p.unitType == 'kg'
+                            ? '${DecimalUtils.formatUzs(p.sellingPrice)} / kg'
+                            : DecimalUtils.formatUzs(p.sellingPrice),
                         style: AppTypography.tabular(
                           const TextStyle(
                             fontSize: 24,
@@ -387,6 +395,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   }
 
   Future<void> _openCheckout() async {
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _scannerPaused = true);
     final PosCheckoutResult? result;
     try {
@@ -470,6 +479,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   Widget build(BuildContext context) {
     final posState = ref.watch(posControllerProvider);
     final quickPicksAsync = ref.watch(posQuickPicksProvider);
+    final allProductsAsync = ref.watch(activeProductsProvider);
     final searchResultsAsync = ref.watch(posSearchResultsProvider);
     // Cashiers already reach receipts through the bottom "Cheklar" tab; only
     // owners (whose Sotuv tab has no history destination) need the shortcut.
@@ -721,6 +731,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                         vertical: 12,
                       ),
                       onTap: () {
+                        _searchDebounce?.cancel();
+                        FocusManager.instance.primaryFocus?.unfocus();
                         _searchController.clear();
                         ref
                             .read(posControllerProvider.notifier)
@@ -802,142 +814,14 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         else
           Expanded(
             child: posState.items.isEmpty
-                ? (quickPicksAsync.value?.isNotEmpty ?? false)
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.bolt_rounded,
-                                    size: 16,
-                                    color: AppColors.emerald,
-                                  ),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    AppStringsUz.quickPicksTitle,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.inkSecondary,
-                                    ),
-                                  ),
-                                  Spacer(),
-                                ],
-                              ),
-                            ),
-                            Expanded(
-                              child: GridView.builder(
-                                padding: const EdgeInsets.fromLTRB(
-                                  12,
-                                  4,
-                                  12,
-                                  16,
-                                ),
-                                gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: 2,
-                                      mainAxisSpacing: 8,
-                                      crossAxisSpacing: 8,
-                                      childAspectRatio: 1.55,
-                                    ),
-                                itemCount: quickPicksAsync.value!.length,
-                                itemBuilder: (context, idx) {
-                                  final entry = quickPicksAsync.value![idx];
-                                  final p = entry.product;
-                                  final isOut =
-                                      entry.effectiveStock <= Decimal.zero;
-                                  final isLow =
-                                      entry.effectiveStock <= p.minStock;
-                                  final priceText = p.unitType == 'kg'
-                                      ? "${DecimalUtils.formatUzs(p.sellingPrice, withSuffix: false)} so'm/kg"
-                                      : DecimalUtils.formatUzs(p.sellingPrice);
-                                  return AppSurfaceCard(
-                                    padding: const EdgeInsets.all(12),
-                                    onTap: () => unawaited(
-                                      _handleProductSelection(entry),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          p.name,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 13.5,
-                                            color: AppColors.inkPrimary,
-                                          ),
-                                        ),
-                                        Text(
-                                          'Qoldiq: ${DecimalUtils.formatQty(entry.effectiveStock, unitType: p.unitType)}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                            color: AppColors.inkMuted,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                priceText,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: AppTypography.tabular(
-                                                  const TextStyle(
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 13.5,
-                                                    color: AppColors.emeraldInk,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            if (isOut)
-                                              const StatusPill(
-                                                label: 'Tugagan',
-                                                tone: StatusTone.danger,
-                                              )
-                                            else if (isLow)
-                                              const StatusPill(
-                                                label: 'Kam',
-                                                tone: StatusTone.warning,
-                                              )
-                                            else if (p.unitType == 'kg')
-                                              const StatusPill(
-                                                label: 'kg',
-                                                tone: StatusTone.neutral,
-                                              ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        )
-                      : AppEmptyState(
-                          icon: Icons.shopping_cart_outlined,
-                          title: 'Savat bo\'sh',
-                          subtitle:
-                              'Shtrix-kod skanerlang yoki yuqoridan tovar qidiring',
-                          actionLabel: _scannerExpanded
-                              ? null
-                              : AppStringsUz.scannerOpen,
-                          onAction: _scannerExpanded
-                              ? null
-                              : () => _setScannerExpanded(true),
-                        )
+                ? _buildEmptyCartBody(
+                    quickPicks:
+                        quickPicksAsync.value ??
+                        const <ProductWithEffectiveStock>[],
+                    allProducts:
+                        allProductsAsync.value ??
+                        const <ProductWithEffectiveStock>[],
+                  )
                 : Column(
                     children: [
                       Padding(
@@ -1286,6 +1170,273 @@ class _PosScreenState extends ConsumerState<PosScreen> {
             ],
           ),
         ),
+      ],
+    );
+  }
+  Widget _buildQuickPickCard(ProductWithEffectiveStock entry) {
+    final p = entry.product;
+    final isOut = entry.effectiveStock <= Decimal.zero;
+    final isLow = entry.effectiveStock <= p.minStock;
+    final priceText = p.unitType == 'kg'
+        ? "${DecimalUtils.formatUzs(p.sellingPrice, withSuffix: false)} so'm/kg"
+        : DecimalUtils.formatUzs(p.sellingPrice);
+    return AppSurfaceCard(
+      padding: const EdgeInsets.all(12),
+      onTap: () => unawaited(_handleProductSelection(entry)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            p.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13.5,
+              color: AppColors.inkPrimary,
+            ),
+          ),
+          Text(
+            'Qoldiq: ${DecimalUtils.formatQty(entry.effectiveStock, unitType: p.unitType)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: AppColors.inkMuted,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  priceText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.tabular(
+                    const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      color: AppColors.emeraldInk,
+                    ),
+                  ),
+                ),
+              ),
+              if (isOut)
+                const StatusPill(label: 'Tugagan', tone: StatusTone.danger)
+              else if (isLow)
+                const StatusPill(label: 'Kam', tone: StatusTone.warning)
+              else if (p.unitType == 'kg')
+                const StatusPill(label: 'kg', tone: StatusTone.neutral),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyCartBody({
+    required List<ProductWithEffectiveStock> quickPicks,
+    required List<ProductWithEffectiveStock> allProducts,
+  }) {
+    if (quickPicks.isEmpty && allProducts.isEmpty) {
+      return AppEmptyState(
+        icon: Icons.shopping_cart_outlined,
+        title: 'Savat bo\'sh',
+        subtitle: 'Shtrix-kod skanerlang yoki yuqoridan tovar qidiring',
+        actionLabel: _scannerExpanded ? null : AppStringsUz.scannerOpen,
+        onAction: _scannerExpanded ? null : () => _setScannerExpanded(true),
+      );
+    }
+
+    final quickPickIds = quickPicks.map((e) => e.product.id).toSet();
+    final catalogFallback = allProducts
+        .where((e) => !quickPickIds.contains(e.product.id))
+        .toList(growable: false);
+
+    if (quickPicks.isNotEmpty && catalogFallback.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: Row(
+              children: [
+                Icon(Icons.bolt_rounded, size: 16, color: AppColors.emerald),
+                SizedBox(width: 6),
+                Text(
+                  AppStringsUz.quickPicksTitle,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+                Spacer(),
+              ],
+            ),
+          ),
+          Expanded(
+            child: GridView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 1.55,
+              ),
+              itemCount: quickPicks.length,
+              itemBuilder: (context, idx) =>
+                  _buildQuickPickCard(quickPicks[idx]),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return CustomScrollView(
+      slivers: [
+        if (quickPicks.isNotEmpty) ...[
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 10, 16, 6),
+              child: Row(
+                children: [
+                  Icon(Icons.bolt_rounded, size: 16, color: AppColors.emerald),
+                  SizedBox(width: 6),
+                  Text(
+                    AppStringsUz.quickPicksTitle,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            sliver: SliverGrid(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 1.55,
+              ),
+              delegate: SliverChildBuilderDelegate(
+                (context, idx) => _buildQuickPickCard(quickPicks[idx]),
+                childCount: quickPicks.length,
+              ),
+            ),
+          ),
+        ],
+        if (catalogFallback.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.inventory_2_outlined,
+                    size: 15,
+                    color: AppColors.inkSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'Barcha tovarlar',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkSecondary,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${catalogFallback.length} xil',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+            sliver: SliverList.separated(
+              itemCount: catalogFallback.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, idx) {
+                final entry = catalogFallback[idx];
+                final p = entry.product;
+                final isOut = entry.effectiveStock <= Decimal.zero;
+                final isLow = entry.effectiveStock <= p.minStock;
+                return AppSurfaceCard(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  onTap: () => unawaited(_handleProductSelection(entry)),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                color: AppColors.inkPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              p.unitType == 'kg'
+                                  ? '${DecimalUtils.formatUzs(p.sellingPrice)} / kg'
+                                  : DecimalUtils.formatUzs(p.sellingPrice),
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  color: AppColors.emeraldInk,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      StatusPill(
+                        icon: Icons.inventory_2_outlined,
+                        label: DecimalUtils.formatQty(
+                          entry.effectiveStock,
+                          unitType: p.unitType,
+                        ),
+                        tone: isOut
+                            ? StatusTone.danger
+                            : (isLow ? StatusTone.warning : StatusTone.neutral),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(
+                        Icons.add_circle_rounded,
+                        color: AppColors.emerald,
+                        size: 24,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ],
     );
   }

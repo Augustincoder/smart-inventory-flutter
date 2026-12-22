@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:decimal/decimal.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/dumb_scale_calc.dart';
 import '../../../core/utils/quantity_policy.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/daos/cart_dao.dart';
@@ -635,7 +636,11 @@ class PosController extends Notifier<PosState> {
     };
 
     final deltas = await (db.select(db.pendingStockDeltas)
-          ..where((t) => t.productId.isIn(productIds)))
+          ..where(
+            (t) =>
+                t.productId.isIn(productIds) &
+                t.state.isIn(const ['active', 'awaiting_pull']),
+          ))
         .get();
     final deltaByProduct = <String, Decimal>{};
     for (final d in deltas) {
@@ -699,7 +704,11 @@ class PosController extends Notifier<PosState> {
     };
 
     final deltas = await (db.select(db.pendingStockDeltas)
-          ..where((t) => t.productId.isIn(productIds)))
+          ..where(
+            (t) =>
+                t.productId.isIn(productIds) &
+                t.state.isIn(const ['active', 'awaiting_pull']),
+          ))
         .get();
     final deltaByProduct = <String, Decimal>{};
     for (final d in deltas) {
@@ -713,23 +722,35 @@ class PosController extends Notifier<PosState> {
       if (fresh == null || fresh.deletedAt != null) continue;
       final freshStock =
           fresh.serverStock + (deltaByProduct[fresh.id] ?? Decimal.zero);
-      final newTotal = item.enteredByPrice
+      var newQty = item.quantity;
+      var newTotal = item.enteredByPrice
           ? item.lineTotal
           : DecimalUtils.roundMoney(item.quantity * fresh.sellingPrice);
-      final newQty =
-          item.enteredByPrice && fresh.sellingPrice > Decimal.zero
-              ? DecimalUtils.roundQty(
-                  (item.lineTotal / fresh.sellingPrice)
-                      .toDecimal(scaleOnInfinitePrecision: 6),
-                )
-              : item.quantity;
+      var enteredByPrice = item.enteredByPrice;
+      if (item.enteredByPrice && fresh.sellingPrice > Decimal.zero) {
+        final rawQty = DecimalUtils.divideAndRound(
+          item.lineTotal,
+          fresh.sellingPrice,
+          3,
+        );
+        if (rawQty < DumbScaleCalc.minQty) {
+          newQty = DumbScaleCalc.minQty;
+          newTotal = DecimalUtils.roundMoney(newQty * fresh.sellingPrice);
+          enteredByPrice = false;
+        } else {
+          newQty = rawQty;
+          newTotal = item.lineTotal;
+        }
+      }
       updated.add(
-        item.copyWith(
+        CartItem(
+          lineKey: item.lineKey,
           product: fresh,
           effectiveStock: freshStock,
           quantity: newQty,
           unitPrice: fresh.sellingPrice,
           lineTotal: newTotal,
+          enteredByPrice: enteredByPrice,
         ),
       );
     }

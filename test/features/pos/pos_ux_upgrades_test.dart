@@ -302,7 +302,7 @@ void main() {
     final naqdField = tester.widget<TextField>(
       find.widgetWithText(TextField, "Naqd (so'm)"),
     );
-    expect(naqdField.controller?.text, '30000');
+    expect(naqdField.controller?.text, '30 000');
 
     // Switch to Nasiya and verify recent customer chip "Akmal aka" fills the note
     await tester.tap(find.text('Nasiya'));
@@ -447,7 +447,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   });
 
-  testWidgets('CheckoutSheet 360dp 4-col payment selector and editing note clears stale debtCustomerId', (
+  testWidgets('CheckoutSheet 360dp 4-col payment selector and changing customer search clears stale debtCustomerId', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1080, 2400);
@@ -550,8 +550,15 @@ void main() {
     await tester.tap(find.text('Nasiya'));
     await tester.pump();
 
-    // Select debt customer chip, then edit note to a different name -> clears debtCustomerId
+    // Select debt customer chip -> note becomes optional remark.
+    // Changing Mijoz qidirish clears stale debtCustomerId and restores customerNoteLabel.
     await tester.tap(find.textContaining('Sardor aka'));
+    await tester.pump();
+    expect(find.widgetWithText(TextField, 'Izoh (ixtiyoriy)'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Mijoz qidirish'),
+      'Boshqa',
+    );
     await tester.pump();
     await tester.enterText(
       find.widgetWithText(TextField, AppStringsUz.customerNoteLabel),

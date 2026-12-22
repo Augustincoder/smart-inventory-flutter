@@ -34,6 +34,8 @@ Future<DumbScaleResult?> showDumbScaleSheet(
 }) {
   return showModalBottomSheet<DumbScaleResult>(
     context: context,
+    useRootNavigator: true,
+    useSafeArea: true,
     isScrollControlled: true,
     builder: (_) => _DumbScaleSheet(
       entry: entry,
@@ -79,8 +81,8 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
       });
     } else if (widget.initialLineTotal != null) {
       _mode = _ScaleInputMode.price;
-      _controller.text = DecimalUtils.toInputMoneyString(
-        widget.initialLineTotal!,
+      _controller.text = MoneyInputFormatter.format(
+        DecimalUtils.toInputMoneyString(widget.initialLineTotal!),
       );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _recalculate();
@@ -161,9 +163,19 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
         ? StatusTone.danger
         : (stock <= product.minStock ? StatusTone.warning : StatusTone.neutral);
 
-    return SafeArea(
-      top: false,
-      child: Padding(
+    final mutedHintStyle = TextStyle(
+      fontSize: 18,
+      fontWeight: FontWeight.w400,
+      color: AppColors.inkMuted.withValues(alpha: 0.55),
+    );
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.90,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
         padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
         child: SingleChildScrollView(
           child: Column(
@@ -223,12 +235,33 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
                 ],
                 selected: <_ScaleInputMode>{_mode},
                 onSelectionChanged: (selection) {
+                  final nextMode = selection.first;
+                  if (nextMode == _mode) return;
+                  final prev = _computed;
                   setState(() {
-                    _mode = selection.first;
-                    _controller.clear();
-                    _computed = null;
-                    _errorText = null;
+                    _mode = nextMode;
+                    if (prev != null) {
+                      final nextText = nextMode == _ScaleInputMode.weight
+                          ? DecimalUtils.formatQty(prev.quantity)
+                          : MoneyInputFormatter.format(
+                              DecimalUtils.toInputMoneyString(prev.lineTotal),
+                            );
+                      _controller.value = TextEditingValue(
+                        text: nextText,
+                        selection: TextSelection.collapsed(
+                          offset: nextText.length,
+                        ),
+                      );
+                      _errorText = null;
+                    } else {
+                      _controller.clear();
+                      _computed = null;
+                      _errorText = null;
+                    }
                   });
+                  if (prev != null) {
+                    _recalculate();
+                  }
                 },
               ),
           const SizedBox(height: AppSpacing.lg),
@@ -245,6 +278,7 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
               style: AppTypography.tabular(
                 const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
+              decoration: InputDecoration(hintStyle: mutedHintStyle),
               onChanged: (_) => _recalculate(),
               labelText: AppStringsUz.dumbScaleModePrice,
               hintText: '6 500',
@@ -271,6 +305,7 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
               decoration: InputDecoration(
                 labelText: AppStringsUz.dumbScaleModeWeight,
                 hintText: '0.5',
+                hintStyle: mutedHintStyle,
                 errorText: _errorText,
               ),
             ),
@@ -367,6 +402,7 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
