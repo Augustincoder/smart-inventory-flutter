@@ -10,6 +10,8 @@ import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/package_calculator.dart';
+import '../../../core/utils/search_normalizer.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
 import '../../../data/local/app_database.dart';
@@ -19,10 +21,7 @@ import '../../../data/remote/catalog_api.dart';
 import '../../../sync/sync_engine.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 
-final _catalogProductsProvider =
-    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
-      return ref.watch(appDatabaseProvider).productDao.watchActiveProducts();
-    });
+final _catalogProductsProvider = activeProductsProvider;
 
 enum _CatalogSort { nameAsc, lowStockFirst, priceDesc }
 
@@ -36,6 +35,7 @@ class ProductCatalogScreen extends ConsumerStatefulWidget {
 
 class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
   final _searchController = TextEditingController();
+  Timer? _searchDebounce;
   String _query = '';
   String? _selectedCategoryId;
   bool _onlyLowStock = false;
@@ -43,8 +43,107 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
   bool _onlyZeroStock = false;
   _CatalogSort _sort = _CatalogSort.nameAsc;
 
+  // Memoized counts & projected list (`PERF-03`).
+  List<ProductWithEffectiveStock>? _memoSource;
+  String? _memoQuery;
+  String? _memoCategoryId;
+  bool? _memoLow;
+  bool? _memoNeg;
+  bool? _memoZero;
+  _CatalogSort? _memoSort;
+  int _memoLowCount = 0;
+  int _memoNegCount = 0;
+  int _memoZeroCount = 0;
+  List<ProductWithEffectiveStock> _memoFiltered =
+      const <ProductWithEffectiveStock>[];
+
+  void _ensureMemoizedCounts(List<ProductWithEffectiveStock> allList) {
+    if (identical(_memoSource, allList)) return;
+    var low = 0;
+    var neg = 0;
+    var zero = 0;
+    for (final e in allList) {
+      if (e.effectiveStock <= e.product.minStock) low++;
+      if (e.effectiveStock < Decimal.zero) neg++;
+      if (e.effectiveStock == Decimal.zero) zero++;
+    }
+    _memoLowCount = low;
+    _memoNegCount = neg;
+    _memoZeroCount = zero;
+  }
+
+  List<ProductWithEffectiveStock> _projectCatalog(
+    List<ProductWithEffectiveStock> allProducts,
+  ) {
+    if (identical(_memoSource, allProducts) &&
+        _memoQuery == _query &&
+        _memoCategoryId == _selectedCategoryId &&
+        _memoLow == _onlyLowStock &&
+        _memoNeg == _onlyNegativeStock &&
+        _memoZero == _onlyZeroStock &&
+        _memoSort == _sort) {
+      return _memoFiltered;
+    }
+
+    _ensureMemoizedCounts(allProducts);
+    final q = SearchNormalizer.normalize(_query);
+    final filtered = allProducts
+        .where((entry) {
+          final p = entry.product;
+          if (_selectedCategoryId != null &&
+              p.categoryId != _selectedCategoryId) {
+            return false;
+          }
+          if (_onlyLowStock && entry.effectiveStock > p.minStock) {
+            return false;
+          }
+          if (_onlyNegativeStock && entry.effectiveStock >= Decimal.zero) {
+            return false;
+          }
+          if (_onlyZeroStock && entry.effectiveStock != Decimal.zero) {
+            return false;
+          }
+          if (q.isNotEmpty) {
+            final matchName = SearchNormalizer.matches(p.name, q);
+            final matchBarcode =
+                p.barcode?.toLowerCase().contains(q) ?? false;
+            final matchShort =
+                p.shortCode?.toLowerCase().contains(q) ?? false;
+            return matchName || matchBarcode || matchShort;
+          }
+          return true;
+        })
+        .toList(growable: true);
+
+    switch (_sort) {
+      case _CatalogSort.nameAsc:
+        filtered.sort(
+          (a, b) => a.product.name.toLowerCase().compareTo(
+            b.product.name.toLowerCase(),
+          ),
+        );
+      case _CatalogSort.lowStockFirst:
+        filtered.sort((a, b) => a.effectiveStock.compareTo(b.effectiveStock));
+      case _CatalogSort.priceDesc:
+        filtered.sort(
+          (a, b) => b.product.sellingPrice.compareTo(a.product.sellingPrice),
+        );
+    }
+
+    _memoSource = allProducts;
+    _memoQuery = _query;
+    _memoCategoryId = _selectedCategoryId;
+    _memoLow = _onlyLowStock;
+    _memoNeg = _onlyNegativeStock;
+    _memoZero = _onlyZeroStock;
+    _memoSort = _sort;
+    _memoFiltered = filtered;
+    return filtered;
+  }
+
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -87,20 +186,12 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
   }
 
   String? _packBreakdownLabel(LocalProduct p, Decimal effectiveStock) {
-    if (p.packageQty <= Decimal.one || effectiveStock < p.packageQty) {
-      return null;
-    }
-    final packs = (effectiveStock / p.packageQty).toBigInt();
-    final remainder = DecimalUtils.roundQty(
-      effectiveStock - (Decimal.fromBigInt(packs) * p.packageQty),
+    return PackageCalculator.formatPackBreakdown(
+      stock: effectiveStock,
+      packageQty: p.packageQty,
+      packageName: p.packageName,
+      unitType: p.unitType,
     );
-    final packName = (p.packageName != null && p.packageName!.trim().isNotEmpty)
-        ? p.packageName!.trim()
-        : 'qadoq';
-    if (remainder == Decimal.zero) {
-      return '$packs $packName';
-    }
-    return '$packs $packName + ${DecimalUtils.formatQty(remainder, unitType: p.unitType)}';
   }
 
   Future<void> _openProductQuickActions(ProductWithEffectiveStock entry) async {
@@ -247,15 +338,10 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
     final categoriesAsync = ref.watch(activeCategoriesProvider);
     final productsAsync = ref.watch(_catalogProductsProvider);
     final allList = productsAsync.value ?? const <ProductWithEffectiveStock>[];
-    final lowCount = allList
-        .where((e) => e.effectiveStock <= e.product.minStock)
-        .length;
-    final negCount = allList
-        .where((e) => e.effectiveStock < Decimal.zero)
-        .length;
-    final zeroCount = allList
-        .where((e) => e.effectiveStock == Decimal.zero)
-        .length;
+    _ensureMemoizedCounts(allList);
+    final lowCount = _memoLowCount;
+    final negCount = _memoNegCount;
+    final zeroCount = _memoZeroCount;
 
     return Column(
       children: [
@@ -294,7 +380,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   Expanded(
                     child: _CatalogDockTile(
                       icon: Icons.event_note_outlined,
-                      label: 'Srok / Qarz',
+                      label: 'Muddat / Qarz',
                       onTap: () =>
                           context.go('/owner/inventory/alerts?from=inventory'),
                     ),
@@ -307,7 +393,19 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   Expanded(
                     child: TextField(
                       controller: _searchController,
-                      onChanged: (val) => setState(() => _query = val),
+                      onChanged: (val) {
+                        _searchDebounce?.cancel();
+                        _searchDebounce = Timer(
+                          const Duration(milliseconds: 180),
+                          () {
+                            if (mounted) setState(() => _query = val);
+                          },
+                        );
+                      },
+                      onSubmitted: (val) {
+                        _searchDebounce?.cancel();
+                        setState(() => _query = val);
+                      },
                       decoration: InputDecoration(
                         hintText: AppStringsUz.searchProductHint,
                         prefixIcon: const Icon(Icons.search_rounded),
@@ -316,6 +414,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                             : IconButton(
                                 tooltip: 'Tozalash',
                                 onPressed: () {
+                                  _searchDebounce?.cancel();
                                   _searchController.clear();
                                   setState(() => _query = '');
                                 },
@@ -438,55 +537,8 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
               ),
             ),
             data: (allProducts) {
-              final q = _query.trim().toLowerCase();
-              final filtered = allProducts
-                  .where((entry) {
-                    final p = entry.product;
-                    if (_selectedCategoryId != null &&
-                        p.categoryId != _selectedCategoryId) {
-                      return false;
-                    }
-                    if (_onlyLowStock && entry.effectiveStock > p.minStock) {
-                      return false;
-                    }
-                    if (_onlyNegativeStock &&
-                        entry.effectiveStock >= Decimal.zero) {
-                      return false;
-                    }
-                    if (_onlyZeroStock &&
-                        entry.effectiveStock != Decimal.zero) {
-                      return false;
-                    }
-                    if (q.isNotEmpty) {
-                      final matchName = p.name.toLowerCase().contains(q);
-                      final matchBarcode =
-                          p.barcode?.toLowerCase().contains(q) ?? false;
-                      final matchShort =
-                          p.shortCode?.toLowerCase().contains(q) ?? false;
-                      return matchName || matchBarcode || matchShort;
-                    }
-                    return true;
-                  })
-                  .toList(growable: true);
-
-              switch (_sort) {
-                case _CatalogSort.nameAsc:
-                  filtered.sort(
-                    (a, b) => a.product.name.toLowerCase().compareTo(
-                      b.product.name.toLowerCase(),
-                    ),
-                  );
-                case _CatalogSort.lowStockFirst:
-                  filtered.sort(
-                    (a, b) => a.effectiveStock.compareTo(b.effectiveStock),
-                  );
-                case _CatalogSort.priceDesc:
-                  filtered.sort(
-                    (a, b) => b.product.sellingPrice.compareTo(
-                      a.product.sellingPrice,
-                    ),
-                  );
-              }
+              final q = SearchNormalizer.normalize(_query);
+              final filtered = _projectCatalog(allProducts);
 
               final hasActiveFilter =
                   q.isNotEmpty ||
@@ -608,7 +660,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: 12,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.inkSecondary,
                                       ),
@@ -736,7 +788,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                           'PLU: ${p.shortCode!.trim()}',
                                           style: AppTypography.tabular(
                                             const TextStyle(
-                                              fontSize: 11.5,
+                                              fontSize: 12,
                                               color: AppColors.inkMuted,
                                               fontWeight: FontWeight.w600,
                                             ),
@@ -758,7 +810,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                       ].join(' • '),
                                       style: AppTypography.tabular(
                                         const TextStyle(
-                                          fontSize: 11.5,
+                                          fontSize: 12,
                                           color: AppColors.inkMuted,
                                         ),
                                       ),
@@ -828,7 +880,7 @@ class _CatalogDockTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                       color: fg,
                       height: 1.1,

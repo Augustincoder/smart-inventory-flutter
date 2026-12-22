@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/network/dio_client.dart';
+import '../../core/utils/decimal_utils.dart';
 
 final salesApiProvider = Provider<SalesApi>((ref) {
   return SalesApi(ref.watch(dioProvider));
@@ -90,9 +91,10 @@ class RemoteSaleDto {
       cashierName: json['cashier_name'] as String?,
       deviceId: json['device_id'] as String,
       totalAmount: Decimal.parse(json['total_amount'].toString()),
-      discountAmount: json['discount_amount'] == null
-          ? null
-          : Decimal.tryParse(json['discount_amount'].toString()),
+      discountAmount: DecimalUtils.parseOptionalDecimal(
+        json['discount_amount'],
+        'discount_amount',
+      ),
       totalCost:
           json['total_cost'] == null
               ? null

@@ -21,8 +21,8 @@ enum UpdateDownloadStage {
 class UpdateState {
   const UpdateState({
     this.stage = UpdateDownloadStage.idle,
-    this.installedVersionName = '1.2.7',
-    this.installedVersionCode = 2026121601,
+    this.installedVersionName = '',
+    this.installedVersionCode = 0,
     this.availableUpdate,
     this.progress = 0.0,
     this.downloadedBytes = 0,
@@ -131,16 +131,29 @@ class UpdateController extends Notifier<UpdateState> {
       _downloadSub = null;
     });
     unawaited(_restoreDownloadState());
+    unawaited(_loadInstalledAppInfo());
     return const UpdateState();
   }
 
+  Future<void> _loadInstalledAppInfo() async {
+    try {
+      final info = await ref.read(appUpdaterChannelProvider).getAppInfo();
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        installedVersionName: info.versionName,
+        installedVersionCode: info.versionCode,
+      );
+    } catch (_) {}
+  }
+
   /// Called after login and every time the app returns to the foreground.
+  /// Respects `dismissedForSession` so cashiers are never nagged mid-shift (`UPD-01`).
   Future<void> checkOnEntry() async {
     if (ref.read(authControllerProvider).status != AuthStatus.authenticated) {
       return;
     }
     await _restoreDownloadState();
-    await checkForUpdate(silent: true, forcePrompt: true);
+    await checkForUpdate(silent: true, forcePrompt: false);
   }
 
   Future<void> checkOnStartupOnce() async {

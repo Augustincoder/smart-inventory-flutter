@@ -10,6 +10,8 @@ import '../../../sync/sync_state.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../pos/presentation/pos_controller.dart';
+import '../../update/presentation/update_controller.dart';
+import '../../update/presentation/update_dialog.dart';
 import 'sync_status_banner.dart';
 
 class _ShellTab {
@@ -24,7 +26,9 @@ class _ShellTab {
   final IconData icon;
 }
 
-/// Role-aware BottomNavigationBar shell (3 tabs for cashier, 5 tabs for owner).
+enum _AccountMenuAction { settings, lockSession, logout }
+
+/// Role-aware BottomNavigationBar shell (4 tabs for cashier, 5 tabs for owner).
 class RoleShellScreen extends ConsumerWidget {
   const RoleShellScreen({
     required this.currentLocation,
@@ -34,6 +38,20 @@ class RoleShellScreen extends ConsumerWidget {
 
   final String currentLocation;
   final Widget child;
+
+  /// Returns `true` when the child route renders its own [AppSubPageHeader],
+  /// so the outer shell hides its AppBar to avoid stacked double headers (`UX-04`).
+  static bool hasOwnSubPageHeader(String location) {
+    return location.startsWith('/owner/products/') ||
+        location == '/owner/inventory/receipt' ||
+        location == '/owner/inventory/stocktaking' ||
+        location == '/owner/inventory/alerts' ||
+        location == '/owner/finance' ||
+        location == '/owner/users' ||
+        location == '/inventory/receipt' ||
+        location == '/debts' ||
+        location.startsWith('/sales/');
+  }
 
   static const List<_ShellTab> _cashierTabs = [
     _ShellTab(
@@ -123,20 +141,53 @@ class RoleShellScreen extends ConsumerWidget {
         builder: (dialogContext) => AlertDialog(
           title: const Text(AppStringsUz.logoutBlockedTitle),
           content: Text(
-            AppStringsUz.logoutBlockedMessage(result.unsyncedCount),
+            '${AppStringsUz.logoutBlockedMessage(result.unsyncedCount)}\n\n'
+            'Ma\'lumotlarni yo\'qotmasdan chiqish uchun "Sessiyani qulflash"dan foydalaning.',
           ),
           actions: [
             if (user.role == UserRole.owner)
               TextButton(
                 onPressed: () async {
                   Navigator.of(dialogContext).pop();
-                  await ref
-                      .read(authControllerProvider.notifier)
-                      .logout(force: true);
+                  if (!context.mounted) return;
+                  final confirmedForce = await showDialog<bool>(
+                    context: context,
+                    builder: (confirmCtx) => AlertDialog(
+                      title: const Text('Majburiy chiqishni tasdiqlang'),
+                      content: Text(
+                        '${result.unsyncedCount} ta sinxronlanmagan amal BUTUNLAY O\'CHIRILADI va tiklab bo\'lmaydi. Davom etasizmi?',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(confirmCtx).pop(false),
+                          child: const Text(AppStringsUz.cancel),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.crimson,
+                          ),
+                          onPressed: () => Navigator.of(confirmCtx).pop(true),
+                          child: const Text(AppStringsUz.forceLogout),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmedForce == true) {
+                    await ref
+                        .read(authControllerProvider.notifier)
+                        .logout(force: true);
+                  }
                 },
                 style: TextButton.styleFrom(foregroundColor: AppColors.crimson),
                 child: const Text(AppStringsUz.forceLogout),
               ),
+            OutlinedButton(
+              onPressed: () async {
+                Navigator.of(dialogContext).pop();
+                await ref.read(authControllerProvider.notifier).lockSession();
+              },
+              child: const Text('Sessiyani qulflash'),
+            ),
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text(AppStringsUz.understand),
@@ -233,59 +284,161 @@ class RoleShellScreen extends ConsumerWidget {
       syncEngineProvider.select((s) => s.failedCount > 0),
     );
 
+    final hideOuterAppBar = hasOwnSubPageHeader(currentLocation);
+
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: AppSpacing.lg,
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1),
-        ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _resolveAppBarTitle(currentLocation, tabs, activeIndex),
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 18,
-                color: AppColors.inkPrimary,
+      appBar: hideOuterAppBar
+          ? null
+          : AppBar(
+              titleSpacing: AppSpacing.lg,
+              bottom: const PreferredSize(
+                preferredSize: Size.fromHeight(1),
+                child: Divider(height: 1),
               ),
-            ),
-            const SizedBox(height: 2),
-            Row(
-              children: [
-                Text(
-                  user.fullName,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _resolveAppBarTitle(currentLocation, tabs, activeIndex),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 18,
+                      color: AppColors.inkPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          user.fullName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: AppColors.inkSecondary),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      StatusPill(
+                        label: roleLabel,
+                        tone: isOwner ? StatusTone.success : StatusTone.neutral,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              actions: [
+                _CompactSyncAction(isOwner: isOwner),
+                PopupMenuButton<_AccountMenuAction>(
+                  key: const ValueKey('shell_account_menu_button'),
+                  tooltip: AppStringsUz.accountMenuTooltip,
+                  position: PopupMenuPosition.under,
+                  icon: const Icon(
+                    Icons.account_circle_outlined,
                     color: AppColors.inkSecondary,
                   ),
-                ),
-                const SizedBox(width: 6),
-                StatusPill(
-                  label: roleLabel,
-                  tone: isOwner ? StatusTone.success : StatusTone.neutral,
+                  onSelected: (action) {
+                    switch (action) {
+                      case _AccountMenuAction.settings:
+                        context.go('/owner/settings');
+                      case _AccountMenuAction.lockSession:
+                        ref.read(authControllerProvider.notifier).lockSession();
+                      case _AccountMenuAction.logout:
+                        _handleLogout(context, ref, user);
+                    }
+                  },
+                  itemBuilder: (menuContext) => [
+                    PopupMenuItem<_AccountMenuAction>(
+                      enabled: false,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            user.fullName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.inkPrimary,
+                            ),
+                          ),
+                          Text(
+                            roleLabel,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.inkMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                    if (isOwner)
+                      const PopupMenuItem<_AccountMenuAction>(
+                        value: _AccountMenuAction.settings,
+                        child: Row(
+                          children: [
+                            Icon(Icons.settings_outlined, size: 18),
+                            SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                'Sozlamalar',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const PopupMenuItem<_AccountMenuAction>(
+                      value: _AccountMenuAction.lockSession,
+                      child: Row(
+                        children: [
+                          Icon(Icons.lock_outline_rounded, size: 18),
+                          SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              AppStringsUz.lockSession,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem<_AccountMenuAction>(
+                      value: _AccountMenuAction.logout,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.logout_rounded,
+                            size: 18,
+                            color: AppColors.crimson,
+                          ),
+                          SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              AppStringsUz.logout,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: AppColors.crimson),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
+      body: SafeArea(
+        top: hideOuterAppBar,
+        bottom: false,
+        child: Column(
+          children: [
+            const SyncStatusBanner(),
+            const _NonBlockingUpdateBanner(),
+            Expanded(child: child),
           ],
         ),
-        actions: [
-          _CompactSyncAction(isOwner: isOwner),
-          IconButton(
-            tooltip: AppStringsUz.logout,
-            onPressed: () => _handleLogout(context, ref, user),
-            icon: const Icon(
-              Icons.logout_rounded,
-              color: AppColors.inkSecondary,
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          const SyncStatusBanner(),
-          Expanded(child: child),
-        ],
       ),
       bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(
@@ -305,6 +458,82 @@ class RoleShellScreen extends ConsumerWidget {
               )
               .toList(growable: false),
         ),
+      ),
+    );
+  }
+}
+
+/// Compact non-blocking banner shown when a new update is ready or available
+/// without interrupting active checkout or scanning (`UPD-01`).
+class _NonBlockingUpdateBanner extends ConsumerWidget {
+  const _NonBlockingUpdateBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final updateState = ref.watch(updateControllerProvider);
+    final shouldShow =
+        updateState.isDownloadedReady ||
+        (updateState.hasUpdate && !updateState.dismissedForSession);
+    if (!shouldShow) return const SizedBox.shrink();
+
+    final update = updateState.availableUpdate;
+    final label = updateState.isDownloadedReady
+        ? "Yangilanish yuklab olindi — o'rnatishga tayyor"
+        : 'Yangi v${update?.latestVersionName ?? ''} versiyasi tayyor';
+    final isForced = update?.forceUpdate == true;
+
+    return Container(
+      width: double.infinity,
+      color: AppColors.emeraldBg,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.system_update_rounded,
+            size: 16,
+            color: AppColors.emeraldInk,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.emeraldInk,
+              ),
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              minimumSize: const Size(48, 48),
+              foregroundColor: AppColors.emeraldInk,
+            ),
+            onPressed: () => showAppUpdateDialog(context),
+            child: Text(
+              updateState.isDownloadedReady ? "O'rnatish" : 'Yangilash',
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          if (!isForced)
+            IconButton(
+              tooltip: 'Yopish',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              padding: EdgeInsets.zero,
+              icon: const Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: AppColors.emeraldInk,
+              ),
+              onPressed: () => ref
+                  .read(updateControllerProvider.notifier)
+                  .dismissForSession(),
+            ),
+        ],
       ),
     );
   }

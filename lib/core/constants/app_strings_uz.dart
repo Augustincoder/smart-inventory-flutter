@@ -42,6 +42,8 @@ abstract final class AppStringsUz {
   static const String tabSettings = 'Sozlamalar';
 
   // Logout & Logout Guard
+  static const String accountMenuTooltip = 'Hisob menyusi';
+  static const String lockSession = 'Sessiyani qulflash';
   static const String logout = 'Chiqish';
   static const String logoutConfirmTitle = 'Tizimdan chiqish';
   static const String logoutConfirmMessage =
@@ -134,11 +136,11 @@ abstract final class AppStringsUz {
   static const String returnSelectAtLeastOne =
       'Kamida bitta tovar miqdorini kiriting';
   static const String returnNoteHint = 'Sababi (ixtiyoriy)';
-  static const String writeOffTitle = 'Spisaniya';
+  static const String writeOffTitle = 'Hisobdan chiqarish';
   static const String writeOffReasonRequired = 'Sababini yozing';
   static const String writeOffInvalidQty = 'Miqdor 0 dan katta bo\'lsin';
   static const String writeOffSubmit = 'Tasdiqlash';
-  static const String writeOffSuccess = 'Spisaniya saqlandi!';
+  static const String writeOffSuccess = 'Hisobdan chiqarish saqlandi!';
   static const List<String> writeOffQuickReasons = <String>[
     'Muddati o\'tgan',
     'Singan',
@@ -154,7 +156,8 @@ abstract final class AppStringsUz {
   static const String markPickedButton = 'Olindi';
   static String convertToReceiptShort(int count) => 'Kirim ($count)';
   static const String receiptTitle = 'Kirim';
-  static const String supplierNoteHint = 'Postavshik / bozor (ixtiyoriy)';
+  static const String supplierNoteHint =
+      'Yetkazib beruvchi / bozor (ixtiyoriy)';
   static const String receiptSavedSuccess = 'Kirim saqlandi!';
   static const String stocktakingTitle = 'Reviziya';
   static const String systemStockLabel = 'Tizimdagi qoldiq';
@@ -185,7 +188,9 @@ abstract final class AppStringsUz {
   static const String filterNegativeStock = 'Manfiy qoldiq';
   static const String totalRevenueLabel = 'Tushum';
   static const String totalCostLabel = 'Tannarx';
-  static const String grossProfitLabel = 'Sof foyda';
+  static const String netProfitLabel = 'Sof foyda';
+  static const String grossProfitLabel = 'Yalpi foyda';
+  static const String grossMarginLabel = 'Yalpi marja';
   static const String salesCountLabel = 'Cheklar';
   static const String top10ProductsTitle = 'TOP-10 mahsulotlar';
   static const String negativeStockTitle = 'Manfiy qoldiqli tovarlar';

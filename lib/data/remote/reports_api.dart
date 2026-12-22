@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/network/data_snapshot.dart';
 import '../../core/network/dio_client.dart';
 import '../../core/utils/decimal_utils.dart';
 
@@ -10,10 +11,17 @@ final reportsApiProvider = Provider<ReportsApi>((ref) {
   return ReportsApi(ref.watch(dioProvider));
 });
 
-Decimal _parseDec(dynamic raw, [String fallback = '0']) {
-  if (raw == null) return Decimal.parse(fallback);
-  return Decimal.tryParse(raw.toString()) ?? Decimal.parse(fallback);
-}
+Decimal _reqMoney(Object? raw, String field) =>
+    DecimalUtils.parseRequiredMoney(raw, field);
+
+Decimal _reqDec(Object? raw, String field) =>
+    DecimalUtils.parseRequiredDecimal(raw, field);
+
+Decimal? _optDec(Object? raw, String field) =>
+    DecimalUtils.parseOptionalDecimal(raw, field);
+
+Decimal _decOrDefault(Object? raw, String field, [String fallback = '0']) =>
+    DecimalUtils.parseDecimalOrDefault(raw, field, defaultValue: fallback);
 
 class ShoppingListItemDto {
   ShoppingListItemDto({
@@ -75,30 +83,27 @@ class ShoppingListItemDto {
       name: json['name'] as String,
       unitType: json['unit_type'] as String,
       packageName: json['package_name'] as String?,
-      packageQty: _parseDec(json['package_qty'], '1'),
-      currentStock: _parseDec(json['current_stock']),
-      minStock: _parseDec(json['min_stock']),
-      avgDailySales: _parseDec(json['avg_daily_sales']),
-      daysOfStock:
-          json['days_of_stock'] == null
-              ? null
-              : _parseDec(json['days_of_stock']),
-      targetStock: _parseDec(json['target_stock']),
-      recommendedQty: _parseDec(json['recommended_qty']),
+      packageQty: _decOrDefault(json['package_qty'], 'package_qty', '1'),
+      currentStock: _reqDec(json['current_stock'], 'current_stock'),
+      minStock: _reqDec(json['min_stock'], 'min_stock'),
+      avgDailySales: _reqDec(json['avg_daily_sales'], 'avg_daily_sales'),
+      daysOfStock: _optDec(json['days_of_stock'], 'days_of_stock'),
+      targetStock: _decOrDefault(json['target_stock'], 'target_stock'),
+      recommendedQty: _reqDec(json['recommended_qty'], 'recommended_qty'),
       recommendedPackages: (json['recommended_packages'] as num?)?.toInt(),
-      costPrice: _parseDec(json['cost_price']),
-      estimatedCost: _parseDec(json['estimated_cost']),
+      costPrice: _reqMoney(json['cost_price'], 'cost_price'),
+      estimatedCost: _reqMoney(json['estimated_cost'], 'estimated_cost'),
       categoryId: json['category_id'] as String?,
       categoryName: json['category_name'] as String?,
-      sellingPrice: _parseDec(json['selling_price']),
+      sellingPrice: _decOrDefault(json['selling_price'], 'selling_price'),
       urgency: (json['urgency'] as String?) ?? 'normal',
       reason: (json['reason'] as String?) ?? '',
       abcClass: (json['abc_class'] as String?) ?? 'C',
-      packageEstimatedCost:
-          json['package_estimated_cost'] == null
-              ? null
-              : _parseDec(json['package_estimated_cost']),
-      expectedProfit: _parseDec(json['expected_profit']),
+      packageEstimatedCost: _optDec(
+        json['package_estimated_cost'],
+        'package_estimated_cost',
+      ),
+      expectedProfit: _decOrDefault(json['expected_profit'], 'expected_profit'),
       stockoutDays: (json['stockout_days'] as num?)?.toInt() ?? 0,
       withinBudget: json['within_budget'] as bool? ?? true,
     );
@@ -150,6 +155,9 @@ class ShoppingListResponseDto {
     Decimal? urgentEstimatedBudget,
     Decimal? totalPackageBudget,
     Decimal? totalExpectedProfit,
+    this.dataSource = DataSource.remote,
+    this.cachedAt,
+    this.isStale = false,
   }) : urgentEstimatedBudget = urgentEstimatedBudget ?? Decimal.zero,
        totalPackageBudget = totalPackageBudget ?? totalEstimatedBudget,
        totalExpectedProfit = totalExpectedProfit ?? Decimal.zero;
@@ -162,10 +170,36 @@ class ShoppingListResponseDto {
   final Decimal urgentEstimatedBudget;
   final Decimal totalPackageBudget;
   final Decimal totalExpectedProfit;
+  final DataSource dataSource;
+  final DateTime? cachedAt;
+  final bool isStale;
+
+  ShoppingListResponseDto copyWithSource({
+    required DataSource dataSource,
+    DateTime? cachedAt,
+    bool isStale = false,
+  }) {
+    return ShoppingListResponseDto(
+      coverageDays: coverageDays,
+      lookbackDays: lookbackDays,
+      items: items,
+      totalEstimatedBudget: totalEstimatedBudget,
+      urgentCount: urgentCount,
+      urgentEstimatedBudget: urgentEstimatedBudget,
+      totalPackageBudget: totalPackageBudget,
+      totalExpectedProfit: totalExpectedProfit,
+      dataSource: dataSource,
+      cachedAt: cachedAt,
+      isStale: isStale,
+    );
+  }
 
   factory ShoppingListResponseDto.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'] as List<dynamic>? ?? const [];
-    final totalBudget = _parseDec(json['total_estimated_budget']);
+    final totalBudget = _reqMoney(
+      json['total_estimated_budget'],
+      'total_estimated_budget',
+    );
     return ShoppingListResponseDto(
       coverageDays: (json['coverage_days'] as num).toInt(),
       lookbackDays: (json['lookback_days'] as num).toInt(),
@@ -174,12 +208,17 @@ class ShoppingListResponseDto {
           .toList(growable: false),
       totalEstimatedBudget: totalBudget,
       urgentCount: (json['urgent_count'] as num?)?.toInt() ?? 0,
-      urgentEstimatedBudget: _parseDec(json['urgent_estimated_budget']),
+      urgentEstimatedBudget: _decOrDefault(
+        json['urgent_estimated_budget'],
+        'urgent_estimated_budget',
+      ),
       totalPackageBudget:
-          json['total_package_budget'] == null
-              ? totalBudget
-              : _parseDec(json['total_package_budget']),
-      totalExpectedProfit: _parseDec(json['total_expected_profit']),
+          _optDec(json['total_package_budget'], 'total_package_budget') ??
+          totalBudget,
+      totalExpectedProfit: _decOrDefault(
+        json['total_expected_profit'],
+        'total_expected_profit',
+      ),
     );
   }
 
@@ -229,10 +268,10 @@ class TopProductItemDto {
       productId: json['product_id'] as String,
       name: json['name'] as String,
       unitType: json['unit_type'] as String,
-      totalQtySold: _parseDec(json['total_qty_sold']),
-      totalRevenue: _parseDec(json['total_revenue']),
-      totalCost: _parseDec(json['total_cost']),
-      grossProfit: _parseDec(json['gross_profit']),
+      totalQtySold: _reqDec(json['total_qty_sold'], 'total_qty_sold'),
+      totalRevenue: _reqMoney(json['total_revenue'], 'total_revenue'),
+      totalCost: _reqMoney(json['total_cost'], 'total_cost'),
+      grossProfit: _reqMoney(json['gross_profit'], 'gross_profit'),
     );
   }
 }
@@ -255,7 +294,7 @@ class NegativeStockItemDto {
       productId: json['product_id'] as String,
       name: json['name'] as String,
       unitType: json['unit_type'] as String,
-      currentStock: _parseDec(json['current_stock']),
+      currentStock: _reqDec(json['current_stock'], 'current_stock'),
     );
   }
 }
@@ -279,8 +318,8 @@ class DailyTrendPointDto {
     return DailyTrendPointDto(
       dateIso: json['date_iso'] as String,
       label: json['label'] as String,
-      revenue: _parseDec(json['revenue']),
-      profit: _parseDec(json['profit']),
+      revenue: _reqMoney(json['revenue'], 'revenue'),
+      profit: _reqMoney(json['profit'], 'profit'),
       salesCount: (json['sales_count'] as num).toInt(),
     );
   }
@@ -300,7 +339,7 @@ class HourlyActivityPointDto {
   factory HourlyActivityPointDto.fromJson(Map<String, dynamic> json) {
     return HourlyActivityPointDto(
       hour: (json['hour'] as num).toInt(),
-      revenue: _parseDec(json['revenue']),
+      revenue: _reqMoney(json['revenue'], 'revenue'),
       salesCount: (json['sales_count'] as num).toInt(),
     );
   }
@@ -331,12 +370,12 @@ class CategoryPerformanceDto {
     return CategoryPerformanceDto(
       categoryId: json['category_id'] as String?,
       categoryName: json['category_name'] as String,
-      revenue: _parseDec(json['revenue']),
-      cost: _parseDec(json['cost']),
-      profit: _parseDec(json['profit']),
-      marginPct: _parseDec(json['margin_pct']),
-      sharePct: _parseDec(json['share_pct']),
-      itemsSold: _parseDec(json['items_sold']),
+      revenue: _reqMoney(json['revenue'], 'revenue'),
+      cost: _reqMoney(json['cost'], 'cost'),
+      profit: _reqMoney(json['profit'], 'profit'),
+      marginPct: _reqDec(json['margin_pct'], 'margin_pct'),
+      sharePct: _reqDec(json['share_pct'], 'share_pct'),
+      itemsSold: _reqDec(json['items_sold'], 'items_sold'),
     );
   }
 }
@@ -361,8 +400,8 @@ class CashierPerformanceDto {
       cashierId: json['cashier_id'] as String,
       cashierName: json['cashier_name'] as String,
       salesCount: (json['sales_count'] as num).toInt(),
-      revenue: _parseDec(json['revenue']),
-      debtAmount: _parseDec(json['debt_amount']),
+      revenue: _reqMoney(json['revenue'], 'revenue'),
+      debtAmount: _reqMoney(json['debt_amount'], 'debt_amount'),
     );
   }
 }
@@ -389,9 +428,9 @@ class DeadStockItemDto {
       productId: json['product_id'] as String,
       name: json['name'] as String,
       unitType: json['unit_type'] as String,
-      currentStock: _parseDec(json['current_stock']),
-      costPrice: _parseDec(json['cost_price']),
-      tiedUpValue: _parseDec(json['tied_up_value']),
+      currentStock: _reqDec(json['current_stock'], 'current_stock'),
+      costPrice: _reqMoney(json['cost_price'], 'cost_price'),
+      tiedUpValue: _reqMoney(json['tied_up_value'], 'tied_up_value'),
     );
   }
 }
@@ -448,11 +487,14 @@ class SummaryReportResponseDto {
     this.deadStockCount = 0,
     Decimal? deadStockTotalValue,
     Decimal? totalExpenses,
-    Decimal? trueNetProfit,
+    this.trueNetProfit,
     Decimal? totalReceivableDebt,
     Decimal? totalSupplierDebt,
     this.expiringSoonCount = 0,
     this.insights = const <BusinessInsightDto>[],
+    this.dataSource = DataSource.remote,
+    this.cachedAt,
+    this.isStale = false,
   }) : averageBasket = averageBasket ?? Decimal.zero,
        grossMarginPct = grossMarginPct ?? Decimal.zero,
        returnsTotal = returnsTotal ?? Decimal.zero,
@@ -462,7 +504,6 @@ class SummaryReportResponseDto {
        previousProfit = previousProfit ?? Decimal.zero,
        deadStockTotalValue = deadStockTotalValue ?? Decimal.zero,
        totalExpenses = totalExpenses ?? Decimal.zero,
-       trueNetProfit = trueNetProfit ?? (netProfit ?? grossProfit),
        totalReceivableDebt = totalReceivableDebt ?? Decimal.zero,
        totalSupplierDebt = totalSupplierDebt ?? Decimal.zero;
 
@@ -493,18 +534,65 @@ class SummaryReportResponseDto {
   final int deadStockCount;
   final Decimal deadStockTotalValue;
   final Decimal totalExpenses;
-  final Decimal trueNetProfit;
+  final Decimal? trueNetProfit;
   final Decimal totalReceivableDebt;
   final Decimal totalSupplierDebt;
   final int expiringSoonCount;
   final List<BusinessInsightDto> insights;
+  final DataSource dataSource;
+  final DateTime? cachedAt;
+  final bool isStale;
+
+  SummaryReportResponseDto copyWithSource({
+    required DataSource dataSource,
+    DateTime? cachedAt,
+    bool isStale = false,
+  }) {
+    return SummaryReportResponseDto(
+      dateFrom: dateFrom,
+      dateTo: dateTo,
+      totalRevenue: totalRevenue,
+      totalCost: totalCost,
+      grossProfit: grossProfit,
+      salesCount: salesCount,
+      paymentBreakdown: paymentBreakdown,
+      top10Products: top10Products,
+      negativeStockProducts: negativeStockProducts,
+      averageBasket: averageBasket,
+      grossMarginPct: grossMarginPct,
+      returnsTotal: returnsTotal,
+      writeOffsCost: writeOffsCost,
+      netProfit: netProfit,
+      previousRevenue: previousRevenue,
+      previousProfit: previousProfit,
+      previousSalesCount: previousSalesCount,
+      revenueChangePct: revenueChangePct,
+      profitChangePct: profitChangePct,
+      dailySeries: dailySeries,
+      hourlySeries: hourlySeries,
+      categoryBreakdown: categoryBreakdown,
+      cashierBreakdown: cashierBreakdown,
+      deadStockProducts: deadStockProducts,
+      deadStockCount: deadStockCount,
+      deadStockTotalValue: deadStockTotalValue,
+      totalExpenses: totalExpenses,
+      trueNetProfit: trueNetProfit,
+      totalReceivableDebt: totalReceivableDebt,
+      totalSupplierDebt: totalSupplierDebt,
+      expiringSoonCount: expiringSoonCount,
+      insights: insights,
+      dataSource: dataSource,
+      cachedAt: cachedAt,
+      isStale: isStale,
+    );
+  }
 
   factory SummaryReportResponseDto.fromJson(Map<String, dynamic> json) {
     final rawBreakdown =
         json['payment_breakdown'] as Map<String, dynamic>? ?? const {};
     final breakdown = <String, Decimal>{
       for (final e in rawBreakdown.entries)
-        e.key: _parseDec(e.value),
+        e.key: _reqMoney(e.value, 'payment_breakdown.${e.key}'),
     };
     final rawTop = json['top_10_products'] as List<dynamic>? ?? const [];
     final rawNeg =
@@ -516,13 +604,13 @@ class SummaryReportResponseDto {
     final rawDead = json['dead_stock_products'] as List<dynamic>? ?? const [];
     final rawInsights = json['insights'] as List<dynamic>? ?? const [];
 
-    final grossProfit = _parseDec(json['gross_profit']);
+    final grossProfit = _reqMoney(json['gross_profit'], 'gross_profit');
 
     return SummaryReportResponseDto(
       dateFrom: DateTime.parse(json['date_from'] as String),
       dateTo: DateTime.parse(json['date_to'] as String),
-      totalRevenue: _parseDec(json['total_revenue']),
-      totalCost: _parseDec(json['total_cost']),
+      totalRevenue: _reqMoney(json['total_revenue'], 'total_revenue'),
+      totalCost: _reqMoney(json['total_cost'], 'total_cost'),
       grossProfit: grossProfit,
       salesCount: (json['sales_count'] as num).toInt(),
       paymentBreakdown: breakdown,
@@ -534,25 +622,23 @@ class SummaryReportResponseDto {
             (e) => NegativeStockItemDto.fromJson(e as Map<String, dynamic>),
           )
           .toList(growable: false),
-      averageBasket: _parseDec(json['average_basket']),
-      grossMarginPct: _parseDec(json['gross_margin_pct']),
-      returnsTotal: _parseDec(json['returns_total']),
-      writeOffsCost: _parseDec(json['write_offs_cost']),
+      averageBasket: _decOrDefault(json['average_basket'], 'average_basket'),
+      grossMarginPct: _decOrDefault(json['gross_margin_pct'], 'gross_margin_pct'),
+      returnsTotal: _decOrDefault(json['returns_total'], 'returns_total'),
+      writeOffsCost: _decOrDefault(json['write_offs_cost'], 'write_offs_cost'),
       netProfit:
-          json['net_profit'] == null
-              ? grossProfit
-              : _parseDec(json['net_profit']),
-      previousRevenue: _parseDec(json['previous_revenue']),
-      previousProfit: _parseDec(json['previous_profit']),
+          _optDec(json['net_profit'], 'net_profit') ?? grossProfit,
+      previousRevenue: _decOrDefault(
+        json['previous_revenue'],
+        'previous_revenue',
+      ),
+      previousProfit: _decOrDefault(json['previous_profit'], 'previous_profit'),
       previousSalesCount: (json['previous_sales_count'] as num?)?.toInt() ?? 0,
-      revenueChangePct:
-          json['revenue_change_pct'] == null
-              ? null
-              : _parseDec(json['revenue_change_pct']),
-      profitChangePct:
-          json['profit_change_pct'] == null
-              ? null
-              : _parseDec(json['profit_change_pct']),
+      revenueChangePct: _optDec(
+        json['revenue_change_pct'],
+        'revenue_change_pct',
+      ),
+      profitChangePct: _optDec(json['profit_change_pct'], 'profit_change_pct'),
       dailySeries: rawDaily
           .map((e) => DailyTrendPointDto.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
@@ -573,16 +659,20 @@ class SummaryReportResponseDto {
           .map((e) => DeadStockItemDto.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
       deadStockCount: (json['dead_stock_count'] as num?)?.toInt() ?? 0,
-      deadStockTotalValue: _parseDec(json['dead_stock_total_value']),
-      totalExpenses: _parseDec(json['total_expenses']),
-      trueNetProfit:
-          json['true_net_profit'] == null
-              ? (json['net_profit'] == null
-                  ? grossProfit
-                  : _parseDec(json['net_profit']))
-              : _parseDec(json['true_net_profit']),
-      totalReceivableDebt: _parseDec(json['total_receivable_debt']),
-      totalSupplierDebt: _parseDec(json['total_supplier_debt']),
+      deadStockTotalValue: _decOrDefault(
+        json['dead_stock_total_value'],
+        'dead_stock_total_value',
+      ),
+      totalExpenses: _decOrDefault(json['total_expenses'], 'total_expenses'),
+      trueNetProfit: _optDec(json['true_net_profit'], 'true_net_profit'),
+      totalReceivableDebt: _decOrDefault(
+        json['total_receivable_debt'],
+        'total_receivable_debt',
+      ),
+      totalSupplierDebt: _decOrDefault(
+        json['total_supplier_debt'],
+        'total_supplier_debt',
+      ),
       expiringSoonCount: (json['expiring_soon_count'] as num?)?.toInt() ?? 0,
       insights: rawInsights
           .map((e) => BusinessInsightDto.fromJson(e as Map<String, dynamic>))
@@ -611,7 +701,15 @@ class ReportsApi {
             'max_budget': DecimalUtils.toApiMoneyString(maxBudget),
         },
       );
-      return ShoppingListResponseDto.fromJson(response.data!);
+      final dto = ShoppingListResponseDto.fromJson(response.data!);
+      final snap = DataSnapshot.fromDioResponse(response, dto);
+      return snap.isFromCache
+          ? dto.copyWithSource(
+              dataSource: DataSource.cache,
+              cachedAt: snap.savedAt,
+              isStale: snap.isStale,
+            )
+          : dto;
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }
@@ -634,7 +732,15 @@ class ReportsApi {
           'date_to': fmtDate(dateTo),
         },
       );
-      return SummaryReportResponseDto.fromJson(response.data!);
+      final dto = SummaryReportResponseDto.fromJson(response.data!);
+      final snap = DataSnapshot.fromDioResponse(response, dto);
+      return snap.isFromCache
+          ? dto.copyWithSource(
+              dataSource: DataSource.cache,
+              cachedAt: snap.savedAt,
+              isStale: snap.isStale,
+            )
+          : dto;
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);
     }

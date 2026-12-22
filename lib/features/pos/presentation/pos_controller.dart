@@ -6,87 +6,141 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/quantity_policy.dart';
 import '../../../data/local/app_database.dart';
+import '../../../data/local/daos/cart_dao.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../../sync/sync_engine.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../domain/checkout_validator.dart';
 import '../domain/pos_models.dart';
 
-class PosState {
-  const PosState({
-    this.items = const <CartItem>[],
-    this.heldCarts = const <HeldCart>[],
-    this.searchQuery = '',
-    this.isCheckingOut = false,
+/// Precomputed aggregate summary of the active POS cart (`PERF-01`).
+class CartSummary {
+  const CartSummary({
+    required this.totalAmount,
+    required this.totalLineCount,
+    required this.uniqueProductCount,
+    required this.negativeStockProductIds,
+    required this.negativeStockProductNames,
   });
 
-  final List<CartItem> items;
-  final List<HeldCart> heldCarts;
-  final String searchQuery;
-  final bool isCheckingOut;
+  static final empty = CartSummary(
+    totalAmount: Decimal.zero,
+    totalLineCount: 0,
+    uniqueProductCount: 0,
+    negativeStockProductIds: const <String>{},
+    negativeStockProductNames: const <String>[],
+  );
 
-  Decimal get totalAmount {
+  final Decimal totalAmount;
+  final int totalLineCount;
+  final int uniqueProductCount;
+  final Set<String> negativeStockProductIds;
+  final List<String> negativeStockProductNames;
+
+  bool get hasNegativeStock => negativeStockProductNames.isNotEmpty;
+
+  factory CartSummary.fromItems(List<CartItem> items) {
+    if (items.isEmpty) return empty;
     var sum = Decimal.zero;
-    for (final item in items) {
-      sum += item.lineTotal;
-    }
-    return DecimalUtils.roundMoney(sum);
-  }
-
-  int get totalLineCount => items.length;
-
-  Set<String> get negativeStockProductIds {
-    final qtyByProduct = <String, Decimal>{};
-    final stockByProduct = <String, Decimal>{};
-    for (final item in items) {
-      qtyByProduct[item.product.id] =
-          (qtyByProduct[item.product.id] ?? Decimal.zero) + item.quantity;
-      stockByProduct[item.product.id] = item.effectiveStock;
-    }
-    return {
-      for (final entry in qtyByProduct.entries)
-        if ((stockByProduct[entry.key] ?? Decimal.zero) - entry.value <
-            Decimal.zero)
-          entry.key,
-    };
-  }
-
-  List<String> get negativeStockProductNames {
     final qtyByProduct = <String, Decimal>{};
     final stockByProduct = <String, Decimal>{};
     final nameByProduct = <String, String>{};
 
     for (final item in items) {
-      qtyByProduct[item.product.id] =
-          (qtyByProduct[item.product.id] ?? Decimal.zero) + item.quantity;
-      stockByProduct[item.product.id] = item.effectiveStock;
-      nameByProduct[item.product.id] = item.product.name;
+      sum += item.lineTotal;
+      final id = item.product.id;
+      qtyByProduct[id] = (qtyByProduct[id] ?? Decimal.zero) + item.quantity;
+      stockByProduct[id] = item.effectiveStock;
+      nameByProduct[id] = item.product.name;
     }
 
-    final warnings = <String>[];
+    final negIds = <String>{};
+    final negNames = <String>[];
     for (final entry in qtyByProduct.entries) {
       final available = stockByProduct[entry.key] ?? Decimal.zero;
       if (available - entry.value < Decimal.zero) {
-        warnings.add(nameByProduct[entry.key]!);
+        negIds.add(entry.key);
+        negNames.add(nameByProduct[entry.key]!);
       }
     }
-    return warnings;
-  }
 
-  bool get hasNegativeStock => negativeStockProductNames.isNotEmpty;
+    return CartSummary(
+      totalAmount: DecimalUtils.roundMoney(sum),
+      totalLineCount: items.length,
+      uniqueProductCount: qtyByProduct.length,
+      negativeStockProductIds: Set<String>.unmodifiable(negIds),
+      negativeStockProductNames: List<String>.unmodifiable(negNames),
+    );
+  }
+}
+
+class PosScannerActiveNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setActive(bool active) {
+    if (state != active) state = active;
+  }
+}
+
+final posScannerActiveProvider =
+    NotifierProvider<PosScannerActiveNotifier, bool>(
+      PosScannerActiveNotifier.new,
+    );
+
+class PosState {
+  PosState({
+    this.cartId = '',
+    this.cartRevision = 0,
+    this.items = const <CartItem>[],
+    this.heldCarts = const <HeldCart>[],
+    this.searchQuery = '',
+    this.isCheckingOut = false,
+    CartSummary? summary,
+  }) : summary = summary ?? CartSummary.fromItems(items);
+
+  final String cartId;
+  final int cartRevision;
+  final List<CartItem> items;
+  final List<HeldCart> heldCarts;
+  final String searchQuery;
+  final bool isCheckingOut;
+  final CartSummary summary;
+
+  Decimal get totalAmount => summary.totalAmount;
+
+  int get totalLineCount => summary.totalLineCount;
+
+  int get uniqueProductCount => summary.uniqueProductCount;
+
+  Set<String> get negativeStockProductIds => summary.negativeStockProductIds;
+
+  List<String> get negativeStockProductNames =>
+      summary.negativeStockProductNames;
+
+  bool get hasNegativeStock => summary.hasNegativeStock;
 
   PosState copyWith({
+    String? cartId,
+    int? cartRevision,
     List<CartItem>? items,
     List<HeldCart>? heldCarts,
     String? searchQuery,
     bool? isCheckingOut,
   }) {
+    final nextItems = items ?? this.items;
     return PosState(
-      items: items ?? this.items,
+      cartId: cartId ?? this.cartId,
+      cartRevision: cartRevision ?? this.cartRevision,
+      items: nextItems,
       heldCarts: heldCarts ?? this.heldCarts,
       searchQuery: searchQuery ?? this.searchQuery,
       isCheckingOut: isCheckingOut ?? this.isCheckingOut,
+      summary: items == null ? summary : CartSummary.fromItems(nextItems),
     );
   }
 }
@@ -111,18 +165,171 @@ final posSearchResultsProvider =
 
 class PosController extends Notifier<PosState> {
   static const _uuid = Uuid();
+  bool _hasLocalCartMutation = false;
+
+  PosState _freshEmptyState({List<HeldCart>? heldCarts}) => PosState(
+    cartId: _uuid.v4(),
+    cartRevision: 1,
+    heldCarts: heldCarts ?? const <HeldCart>[],
+  );
 
   @override
   PosState build() {
+    _hasLocalCartMutation = false;
+    final initialUserId = ref.read(authControllerProvider).user?.id;
+
     ref.listen<String?>(
       authControllerProvider.select((s) => s.user?.id),
       (prev, next) {
         if (prev != null && prev != next) {
-          state = const PosState();
+          _hasLocalCartMutation = false;
+          state = _freshEmptyState();
+          if (next != null) {
+            unawaited(_restorePersistedCarts(next));
+          }
         }
       },
     );
-    return const PosState();
+    ref.listen<String>(
+      apiBaseUrlProvider,
+      (prev, next) {
+        if (prev != null && prev != next) {
+          _hasLocalCartMutation = false;
+          state = _freshEmptyState();
+        }
+      },
+    );
+
+    if (initialUserId != null) {
+      unawaited(_restorePersistedCarts(initialUserId));
+    }
+
+    return _freshEmptyState();
+  }
+
+  Future<void> _restorePersistedCarts(String userId) async {
+    try {
+      final records = await ref
+          .read(appDatabaseProvider)
+          .cartDao
+          .loadUserCarts(userId);
+      if (records.isEmpty || _hasLocalCartMutation) return;
+      final activeUserId = ref.read(authControllerProvider).user?.id;
+      if (activeUserId != userId) return;
+
+      PersistedCartRecord? activeRecord;
+      final restoredHeld = <HeldCart>[];
+      for (final record in records) {
+        final items = record.items
+            .map(
+              (item) => CartItem(
+                lineKey: item.lineKey,
+                product: item.product,
+                effectiveStock: item.effectiveStock,
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                lineTotal: item.lineTotal,
+                enteredByPrice: item.enteredByPrice,
+              ),
+            )
+            .toList(growable: false);
+
+        if (record.status == 'active' && activeRecord == null) {
+          activeRecord = record;
+        } else {
+          restoredHeld.add(
+            HeldCart(
+              id: record.id,
+              items: List<CartItem>.unmodifiable(items),
+              createdAt: record.createdAt,
+              revision: record.revision,
+              label: record.label,
+            ),
+          );
+        }
+      }
+
+      if (activeRecord != null) {
+        final activeItems = activeRecord.items
+            .map(
+              (item) => CartItem(
+                lineKey: item.lineKey,
+                product: item.product,
+                effectiveStock: item.effectiveStock,
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                lineTotal: item.lineTotal,
+                enteredByPrice: item.enteredByPrice,
+              ),
+            )
+            .toList(growable: false);
+        state = state.copyWith(
+          cartId: activeRecord.id,
+          cartRevision: activeRecord.revision,
+          items: activeItems,
+          heldCarts: restoredHeld,
+        );
+      } else if (restoredHeld.isNotEmpty) {
+        state = state.copyWith(heldCarts: restoredHeld);
+      }
+    } catch (_) {
+      // Never block POS startup if persisted cart recovery fails.
+    }
+  }
+
+  void _persistCartsAsync() {
+    final userId = ref.read(authControllerProvider).user?.id;
+    if (userId == null) return;
+    final snapshot = state;
+    final carts = <CartSnapshotInput>[
+      if (snapshot.items.isNotEmpty)
+        CartSnapshotInput(
+          id: snapshot.cartId.isEmpty ? _uuid.v4() : snapshot.cartId,
+          status: 'active',
+          revision: snapshot.cartRevision,
+          createdAt: DateTime.now().toUtc(),
+          items: snapshot.items
+              .map(
+                (i) => CartSnapshotItemInput(
+                  lineKey: i.lineKey,
+                  productId: i.product.id,
+                  quantity: i.quantity,
+                  unitPrice: i.unitPrice,
+                  lineTotal: i.lineTotal,
+                  enteredByPrice: i.enteredByPrice,
+                ),
+              )
+              .toList(growable: false),
+        ),
+      ...snapshot.heldCarts.map(
+        (h) => CartSnapshotInput(
+          id: h.id,
+          status: 'held',
+          revision: h.revision,
+          createdAt: h.createdAt,
+          label: h.label,
+          items: h.items
+              .map(
+                (i) => CartSnapshotItemInput(
+                  lineKey: i.lineKey,
+                  productId: i.product.id,
+                  quantity: i.quantity,
+                  unitPrice: i.unitPrice,
+                  lineTotal: i.lineTotal,
+                  enteredByPrice: i.enteredByPrice,
+                ),
+              )
+              .toList(growable: false),
+        ),
+      ),
+    ];
+    unawaited(
+      ref
+          .read(appDatabaseProvider)
+          .cartDao
+          .saveUserCarts(userId: userId, carts: carts)
+          .catchError((_) {}),
+    );
   }
 
   void setSearchQuery(String query) {
@@ -138,6 +345,12 @@ class PosController extends Notifier<PosState> {
     Decimal? quantity,
   }) {
     final qty = DecimalUtils.roundQty(quantity ?? Decimal.one);
+    final qtyErr = QuantityPolicy.validate(entry.product.unitType, qty);
+    if (qtyErr != null) {
+      throw ArgumentError(qtyErr);
+    }
+
+    _hasLocalCartMutation = true;
     final product = entry.product;
     final existingIdx = state.items.indexWhere(
       (item) => item.product.id == product.id && !item.enteredByPrice,
@@ -155,7 +368,11 @@ class PosController extends Notifier<PosState> {
         quantity: updatedQty,
         lineTotal: updatedTotal,
       );
-      state = state.copyWith(items: updatedList);
+      state = state.copyWith(
+        items: updatedList,
+        cartRevision: state.cartRevision + 1,
+      );
+      _persistCartsAsync();
       return;
     }
 
@@ -169,7 +386,11 @@ class PosController extends Notifier<PosState> {
       lineTotal: lineTotal,
       enteredByPrice: false,
     );
-    state = state.copyWith(items: [...state.items, newItem]);
+    state = state.copyWith(
+      items: [...state.items, newItem],
+      cartRevision: state.cartRevision + 1,
+    );
+    _persistCartsAsync();
   }
 
   void addWeightedProduct(
@@ -178,6 +399,7 @@ class PosController extends Notifier<PosState> {
     required Decimal lineTotal,
     required bool enteredByPrice,
   }) {
+    _hasLocalCartMutation = true;
     final newItem = CartItem(
       lineKey: _uuid.v4(),
       product: entry.product,
@@ -187,13 +409,18 @@ class PosController extends Notifier<PosState> {
       lineTotal: DecimalUtils.roundMoney(lineTotal),
       enteredByPrice: enteredByPrice,
     );
-    state = state.copyWith(items: [...state.items, newItem]);
+    state = state.copyWith(
+      items: [...state.items, newItem],
+      cartRevision: state.cartRevision + 1,
+    );
+    _persistCartsAsync();
   }
 
   void incrementLine(String lineKey) {
     final idx = state.items.indexWhere((i) => i.lineKey == lineKey);
     if (idx < 0) return;
 
+    _hasLocalCartMutation = true;
     final item = state.items[idx];
     final step =
         item.product.unitType == 'kg' ? Decimal.parse('0.500') : Decimal.one;
@@ -210,7 +437,11 @@ class PosController extends Notifier<PosState> {
       lineTotal: newTotal,
       enteredByPrice: false,
     );
-    state = state.copyWith(items: updated);
+    state = state.copyWith(
+      items: updated,
+      cartRevision: state.cartRevision + 1,
+    );
+    _persistCartsAsync();
   }
 
   void decrementLine(String lineKey) {
@@ -226,6 +457,7 @@ class PosController extends Notifier<PosState> {
       return;
     }
 
+    _hasLocalCartMutation = true;
     final newTotal = DecimalUtils.roundMoney(newQty * item.unitPrice);
     final updated = List<CartItem>.from(state.items);
     updated[idx] = CartItem(
@@ -237,7 +469,11 @@ class PosController extends Notifier<PosState> {
       lineTotal: newTotal,
       enteredByPrice: false,
     );
-    state = state.copyWith(items: updated);
+    state = state.copyWith(
+      items: updated,
+      cartRevision: state.cartRevision + 1,
+    );
+    _persistCartsAsync();
   }
 
   void setLineQuantity(String lineKey, Decimal newQuantity) {
@@ -251,6 +487,12 @@ class PosController extends Notifier<PosState> {
     if (idx < 0) return;
 
     final item = state.items[idx];
+    final qtyErr = QuantityPolicy.validate(item.product.unitType, roundedQty);
+    if (qtyErr != null) {
+      throw ArgumentError(qtyErr);
+    }
+
+    _hasLocalCartMutation = true;
     final newTotal = DecimalUtils.roundMoney(roundedQty * item.unitPrice);
     final updated = List<CartItem>.from(state.items);
     updated[idx] = CartItem(
@@ -262,7 +504,11 @@ class PosController extends Notifier<PosState> {
       lineTotal: newTotal,
       enteredByPrice: false,
     );
-    state = state.copyWith(items: updated);
+    state = state.copyWith(
+      items: updated,
+      cartRevision: state.cartRevision + 1,
+    );
+    _persistCartsAsync();
   }
 
   void updateWeightedLine(
@@ -274,6 +520,7 @@ class PosController extends Notifier<PosState> {
     final idx = state.items.indexWhere((i) => i.lineKey == lineKey);
     if (idx < 0) return;
 
+    _hasLocalCartMutation = true;
     final item = state.items[idx];
     final updated = List<CartItem>.from(state.items);
     updated[idx] = CartItem(
@@ -285,34 +532,52 @@ class PosController extends Notifier<PosState> {
       lineTotal: DecimalUtils.roundMoney(lineTotal),
       enteredByPrice: enteredByPrice,
     );
-    state = state.copyWith(items: updated);
+    state = state.copyWith(
+      items: updated,
+      cartRevision: state.cartRevision + 1,
+    );
+    _persistCartsAsync();
   }
 
   void removeLine(String lineKey) {
+    _hasLocalCartMutation = true;
     state = state.copyWith(
       items: state.items.where((i) => i.lineKey != lineKey).toList(),
+      cartRevision: state.cartRevision + 1,
     );
+    _persistCartsAsync();
   }
 
   void clearCart() {
-    state = state.copyWith(items: const <CartItem>[]);
+    _hasLocalCartMutation = true;
+    state = state.copyWith(
+      cartId: _uuid.v4(),
+      cartRevision: state.cartRevision + 1,
+      items: const <CartItem>[],
+    );
+    _persistCartsAsync();
   }
 
   bool holdCurrentCart({String? label}) {
     if (state.items.isEmpty || state.heldCarts.length >= 3) {
       return false;
     }
+    _hasLocalCartMutation = true;
     final parked = HeldCart(
-      id: _uuid.v4(),
+      id: state.cartId.isEmpty ? _uuid.v4() : state.cartId,
       items: List<CartItem>.unmodifiable(state.items),
-      createdAt: DateTime.now(),
+      createdAt: DateTime.now().toUtc(),
+      revision: state.cartRevision,
       label: label,
     );
     state = state.copyWith(
+      cartId: _uuid.v4(),
+      cartRevision: 1,
       items: const <CartItem>[],
       heldCarts: [...state.heldCarts, parked],
       searchQuery: '',
     );
+    _persistCartsAsync();
     return true;
   }
 
@@ -320,40 +585,173 @@ class PosController extends Notifier<PosState> {
     final targetIdx = state.heldCarts.indexWhere((c) => c.id == id);
     if (targetIdx < 0) return;
 
+    _hasLocalCartMutation = true;
     final target = state.heldCarts[targetIdx];
     final remaining = List<HeldCart>.from(state.heldCarts)..removeAt(targetIdx);
 
     if (state.items.isNotEmpty) {
       remaining.add(
         HeldCart(
-          id: _uuid.v4(),
+          id: state.cartId.isEmpty ? _uuid.v4() : state.cartId,
           items: List<CartItem>.unmodifiable(state.items),
-          createdAt: DateTime.now(),
+          createdAt: DateTime.now().toUtc(),
+          revision: state.cartRevision,
         ),
       );
     }
 
     state = state.copyWith(
+      cartId: target.id,
+      cartRevision: target.revision,
       items: List<CartItem>.from(target.items),
       heldCarts: remaining,
       searchQuery: '',
     );
+    _persistCartsAsync();
   }
 
   void discardHeldCart(String id) {
+    _hasLocalCartMutation = true;
     state = state.copyWith(
-      heldCarts: state.heldCarts.where((c) => c.id != id).toList(growable: false),
+      heldCarts:
+          state.heldCarts.where((c) => c.id != id).toList(growable: false),
+    );
+    _persistCartsAsync();
+  }
+
+  /// Checks active cart items against latest local catalog prices & active flags
+  /// before checkout (`POS-06`). Refreshes `effectiveStock` silently.
+  Future<CartRevalidationReport> revalidateCartAgainstCatalog() async {
+    if (state.items.isEmpty) return const CartRevalidationReport();
+    final db = ref.read(appDatabaseProvider);
+    final productIds =
+        state.items.map((i) => i.product.id).toSet().toList(growable: false);
+
+    final freshProducts = await (db.select(db.localProducts)
+          ..where((t) => t.id.isIn(productIds)))
+        .get();
+    final productById = <String, LocalProduct>{
+      for (final p in freshProducts) p.id: p,
+    };
+
+    final deltas = await (db.select(db.pendingStockDeltas)
+          ..where((t) => t.productId.isIn(productIds)))
+        .get();
+    final deltaByProduct = <String, Decimal>{};
+    for (final d in deltas) {
+      deltaByProduct[d.productId] =
+          (deltaByProduct[d.productId] ?? Decimal.zero) + d.delta;
+    }
+
+    final priceChanges = <CartPriceChange>[];
+    final removedNames = <String>{};
+    final refreshedItems = <CartItem>[];
+
+    for (final item in state.items) {
+      final fresh = productById[item.product.id];
+      if (fresh == null || fresh.deletedAt != null) {
+        removedNames.add(item.product.name);
+        refreshedItems.add(item);
+        continue;
+      }
+      final freshStock =
+          fresh.serverStock + (deltaByProduct[fresh.id] ?? Decimal.zero);
+      refreshedItems.add(
+        item.copyWith(
+          product: fresh,
+          effectiveStock: freshStock,
+        ),
+      );
+      if (fresh.sellingPrice != item.unitPrice) {
+        priceChanges.add(
+          CartPriceChange(
+            lineKey: item.lineKey,
+            productId: fresh.id,
+            productName: fresh.name,
+            oldUnitPrice: item.unitPrice,
+            newUnitPrice: fresh.sellingPrice,
+          ),
+        );
+      }
+    }
+
+    state = state.copyWith(items: refreshedItems);
+
+    return CartRevalidationReport(
+      priceChanges: priceChanges,
+      removedProductNames: removedNames.toList(growable: false),
     );
   }
 
-  /// Commits sale to Drift (`local_sales`, `local_sale_items`, `sync_outbox`,
-  /// `pending_stock_deltas`) in ONE transaction and triggers non-blocking sync.
+  /// Applies latest catalog prices and removes deactivated/deleted products (`POS-06`).
+  Future<void> applyFreshCatalogPrices() async {
+    if (state.items.isEmpty) return;
+    _hasLocalCartMutation = true;
+    final db = ref.read(appDatabaseProvider);
+    final productIds =
+        state.items.map((i) => i.product.id).toSet().toList(growable: false);
+
+    final freshProducts = await (db.select(db.localProducts)
+          ..where((t) => t.id.isIn(productIds)))
+        .get();
+    final productById = <String, LocalProduct>{
+      for (final p in freshProducts) p.id: p,
+    };
+
+    final deltas = await (db.select(db.pendingStockDeltas)
+          ..where((t) => t.productId.isIn(productIds)))
+        .get();
+    final deltaByProduct = <String, Decimal>{};
+    for (final d in deltas) {
+      deltaByProduct[d.productId] =
+          (deltaByProduct[d.productId] ?? Decimal.zero) + d.delta;
+    }
+
+    final updated = <CartItem>[];
+    for (final item in state.items) {
+      final fresh = productById[item.product.id];
+      if (fresh == null || fresh.deletedAt != null) continue;
+      final freshStock =
+          fresh.serverStock + (deltaByProduct[fresh.id] ?? Decimal.zero);
+      final newTotal = item.enteredByPrice
+          ? item.lineTotal
+          : DecimalUtils.roundMoney(item.quantity * fresh.sellingPrice);
+      final newQty =
+          item.enteredByPrice && fresh.sellingPrice > Decimal.zero
+              ? DecimalUtils.roundQty(
+                  (item.lineTotal / fresh.sellingPrice)
+                      .toDecimal(scaleOnInfinitePrecision: 6),
+                )
+              : item.quantity;
+      updated.add(
+        item.copyWith(
+          product: fresh,
+          effectiveStock: freshStock,
+          quantity: newQty,
+          unitPrice: fresh.sellingPrice,
+          lineTotal: newTotal,
+        ),
+      );
+    }
+
+    state = state.copyWith(
+      items: updated,
+      cartRevision: state.cartRevision + 1,
+    );
+    _persistCartsAsync();
+  }
+
+  /// Commits sale to Drift (`local_sales`, `local_sale_items`,
+  /// `local_sale_payments`, `sync_outbox`, `pending_stock_deltas`) in ONE
+  /// transaction and triggers non-blocking sync.
   Future<PosCheckoutResult> completeSale({
     required PaymentType paymentType,
     String? note,
     Decimal? cashReceived,
     Decimal? discountAmount,
     String? debtCustomerId,
+    List<SalePayment>? mixedPayments,
+    String? checkoutDraftKey,
   }) async {
     if (state.isCheckingOut) {
       throw StateError('Sotuv allaqachon yakunlanmoqda');
@@ -361,6 +759,21 @@ class PosController extends Notifier<PosState> {
     if (state.items.isEmpty) {
       throw StateError('Cannot complete sale with an empty cart');
     }
+
+    final subtotal = state.totalAmount;
+    final cleanDiscount =
+        discountAmount == null || discountAmount <= Decimal.zero
+            ? Decimal.zero
+            : DecimalUtils.roundMoney(discountAmount);
+    final role = ref.read(authControllerProvider).user?.role;
+
+    final resolvedPayments = CheckoutValidator.validateAndResolvePayments(
+      paymentType: paymentType,
+      subtotal: subtotal,
+      discount: cleanDiscount,
+      role: role,
+      mixedPayments: mixedPayments,
+    );
 
     state = state.copyWith(isCheckingOut: true);
     try {
@@ -372,15 +785,8 @@ class PosController extends Notifier<PosState> {
           cleanedNote == null || cleanedNote.isEmpty ? null : cleanedNote;
 
       final currentItems = List<CartItem>.from(state.items);
-      final subtotal = state.totalAmount;
-      final cleanDiscount =
-          discountAmount == null || discountAmount <= Decimal.zero
-              ? Decimal.zero
-              : DecimalUtils.roundMoney(discountAmount);
-      final totalAmount =
-          subtotal > cleanDiscount
-              ? DecimalUtils.roundMoney(subtotal - cleanDiscount)
-              : Decimal.zero;
+      final completedCartId = state.cartId;
+      final totalAmount = DecimalUtils.roundMoney(subtotal - cleanDiscount);
       final negativeWarnings = state.negativeStockProductNames;
       final roundedCash =
           cashReceived == null ? null : DecimalUtils.roundMoney(cashReceived);
@@ -389,6 +795,7 @@ class PosController extends Notifier<PosState> {
               ? null
               : DecimalUtils.roundMoney(roundedCash - totalAmount);
 
+      // Keep outgoing sync/push payload 100% backward-compatible with backend contract.
       final payload = <String, dynamic>{
         'payment_type': paymentType.value,
         if (cleanDiscount > Decimal.zero)
@@ -404,6 +811,7 @@ class PosController extends Notifier<PosState> {
       final saleCompanion = LocalSalesCompanion.insert(
         id: saleId,
         totalAmount: totalAmount,
+        discountAmount: Value(cleanDiscount),
         paymentType: paymentType.value,
         note: Value(finalNote),
         soldAt: nowUtc,
@@ -420,6 +828,18 @@ class PosController extends Notifier<PosState> {
               quantity: item.quantity,
               unitPrice: item.unitPrice,
               lineTotal: item.lineTotal,
+            ),
+          )
+          .toList(growable: false);
+
+      final paymentCompanions = resolvedPayments
+          .map(
+            (p) => LocalSalePaymentsCompanion.insert(
+              id: _uuid.v4(),
+              saleId: saleId,
+              method: p.method.value,
+              amount: p.amount,
+              createdAt: nowUtc,
             ),
           )
           .toList(growable: false);
@@ -447,9 +867,15 @@ class PosController extends Notifier<PosState> {
         items: saleItemCompanions,
         outboxEvent: outboxCompanion,
         deltas: deltaCompanions,
+        payments: paymentCompanions,
+        completedCartId: completedCartId.isEmpty ? null : completedCartId,
+        checkoutDraftKey: checkoutDraftKey,
       );
 
+      _hasLocalCartMutation = true;
       state = state.copyWith(
+        cartId: _uuid.v4(),
+        cartRevision: 1,
         items: const <CartItem>[],
         searchQuery: '',
         isCheckingOut: false,

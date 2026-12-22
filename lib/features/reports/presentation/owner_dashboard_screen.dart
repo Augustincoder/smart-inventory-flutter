@@ -7,20 +7,20 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
-import '../../../core/network/api_exception.dart';
+import '../../../core/network/data_snapshot.dart';
+import '../../../core/network/failure_mapper.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/business_clock.dart';
+import '../../../core/utils/business_date_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
-import '../../../data/local/app_database.dart';
-import '../../../data/local/daos/product_dao.dart';
+import '../../../data/local/catalog_providers.dart';
 import '../../../data/remote/reports_api.dart';
 import '../../pos/domain/pos_models.dart';
 import 'analytics_charts.dart';
+import 'widgets/dashboard_financial_cards.dart';
 
-final _dashboardProductsProvider =
-    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
-      return ref.watch(appDatabaseProvider).productDao.watchActiveProducts();
-    });
+final _dashboardProductsProvider = activeProductsProvider;
 
 enum _DashboardPeriod {
   today('Bugun'),
@@ -70,8 +70,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
   int _loadSeq = 0;
 
   (DateTime, DateTime) _resolveRange() {
-    final t = DateTime.now().toUtc().add(const Duration(hours: 5));
-    final today = DateTime(t.year, t.month, t.day);
+    final today = BusinessClock.todayTashkent();
     return switch (_period) {
       _DashboardPeriod.today => (today, today),
       _DashboardPeriod.yesterday => (
@@ -111,17 +110,10 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
           _loading = false;
         });
       }
-    } on ApiException catch (e) {
+    } catch (e) {
       if (mounted && seq == _loadSeq) {
         setState(() {
-          _errorText = e.message;
-          _loading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted && seq == _loadSeq) {
-        setState(() {
-          _errorText = AppStringsUz.unknownError;
+          _errorText = FailureMapper.toUserMessage(e);
           _loading = false;
         });
       }
@@ -130,7 +122,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
 
   Future<void> _selectPeriod(_DashboardPeriod period) async {
     if (period == _DashboardPeriod.custom) {
-      final now = DateTime.now();
+      final now = BusinessClock.todayTashkent();
       final picked = await showDateRangePicker(
         context: context,
         firstDate: DateTime(now.year - 2),
@@ -154,14 +146,14 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
   String? _marginPercentLabel(SummaryReportResponseDto report) {
     if (report.totalRevenue <= Decimal.zero) return null;
     if (report.grossMarginPct > Decimal.zero) {
-      return '${report.grossMarginPct}% marja';
+      return '${report.grossMarginPct}% yalpi marja';
     }
     final pct = DecimalUtils.divideAndRound(
       report.grossProfit * Decimal.fromInt(100),
       report.totalRevenue,
       1,
     );
-    return '$pct% marja';
+    return '$pct% yalpi marja';
   }
 
   AppAlertTone _insightTone(String raw) {
@@ -311,6 +303,19 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               ),
               const SizedBox(height: AppSpacing.sm),
             ],
+            if (_report!.dataSource == DataSource.cache) ...[
+              AppAlertBanner(
+                message: [
+                  "Oflayn ma'lumot",
+                  if (_report!.cachedAt != null)
+                    '${DateFormat('HH:mm').format(BusinessClock.toTashkentWallClock(_report!.cachedAt!))} da saqlangan',
+                  if (_report!.isStale) "eski bo'lishi mumkin",
+                ].join(' • '),
+                tone: AppAlertTone.warning,
+                icon: Icons.offline_pin_outlined,
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
             if (_errorText != null) ...[
               AppAlertBanner(
                 message: _errorText!,
@@ -318,7 +323,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               ),
               const SizedBox(height: AppSpacing.md),
             ],
-            _ExecutiveFinancialCard(
+            DashboardExecutiveCard(
               report: _report!,
               marginLabel: _marginPercentLabel(_report!),
             ),
@@ -345,7 +350,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
             Row(
               children: [
                 Expanded(
-                  child: _QuickActionTile(
+                  child: DashboardQuickActionTile(
                     icon: Icons.add_box_outlined,
                     label: 'Kirim',
                     onTap: () => context.go('/owner/inventory/receipt'),
@@ -353,7 +358,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _QuickActionTile(
+                  child: DashboardQuickActionTile(
                     icon: Icons.fact_check_outlined,
                     label: 'Reviziya',
                     onTap: () => context.go('/owner/inventory/stocktaking'),
@@ -361,7 +366,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _QuickActionTile(
+                  child: DashboardQuickActionTile(
                     icon: Icons.shopping_cart_outlined,
                     label: 'Xarid rejasi',
                     onTap: () => context.go('/owner/shopping-list'),
@@ -369,7 +374,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _QuickActionTile(
+                  child: DashboardQuickActionTile(
                     icon: Icons.receipt_long_rounded,
                     label: 'Cheklar',
                     onTap: () => context.go('/sales'),
@@ -381,7 +386,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
             Row(
               children: [
                 Expanded(
-                  child: _QuickActionTile(
+                  child: DashboardQuickActionTile(
                     icon: Icons.menu_book_outlined,
                     label: 'Nasiya',
                     onTap: () => context.go('/debts'),
@@ -389,7 +394,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _QuickActionTile(
+                  child: DashboardQuickActionTile(
                     icon: Icons.point_of_sale_outlined,
                     label: 'Kassa',
                     onTap: () => context.go('/owner/finance'),
@@ -397,18 +402,10 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _QuickActionTile(
+                  child: DashboardQuickActionTile(
                     icon: Icons.event_busy_outlined,
-                    label: 'Srok/Qarz',
+                    label: 'Muddat/Qarz',
                     onTap: () => context.go('/owner/inventory/alerts'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _QuickActionTile(
-                    icon: Icons.people_outline_rounded,
-                    label: 'Xodimlar',
-                    onTap: () => context.go('/owner/users'),
                   ),
                 ),
               ],
@@ -442,7 +439,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                         color: AppColors.crimson,
                       ),
                       label: Text(
-                        'Postavshik qarzi: ${DecimalUtils.formatUzs(_report!.totalSupplierDebt)}',
+                        'Yetkazib beruvchi qarzi: ${DecimalUtils.formatUzs(_report!.totalSupplierDebt)}',
                       ),
                       onPressed: () => context.go('/owner/inventory/alerts?tab=1'),
                     ),
@@ -478,16 +475,23 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                 if (allProducts.isEmpty) return const SizedBox.shrink();
                 var lowCount = 0;
                 var negCount = 0;
+                var positiveCount = 0;
+                var valuedCount = 0;
                 var totalValue = Decimal.zero;
                 for (final entry in allProducts) {
                   final stock = entry.effectiveStock;
                   if (stock < Decimal.zero) negCount++;
                   if (stock <= entry.product.minStock) lowCount++;
                   final cost = entry.product.costPrice;
-                  if (stock > Decimal.zero && cost != null && cost > Decimal.zero) {
-                    totalValue += stock * cost;
+                  if (stock > Decimal.zero) {
+                    positiveCount++;
+                    if (cost != null && cost > Decimal.zero) {
+                      valuedCount++;
+                      totalValue += stock * cost;
+                    }
                   }
                 }
+                final missingCostCount = positiveCount - valuedCount;
                 totalValue = DecimalUtils.roundMoney(totalValue);
                 return Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.md),
@@ -497,56 +501,72 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                       vertical: 12,
                     ),
                     onTap: () => context.go('/owner/inventory'),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Ombor holati (tannarxda)',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.inkSecondary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                DecimalUtils.formatUzs(totalValue),
-                                style: AppTypography.tabular(
-                                  const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.inkPrimary,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                        Row(
                           children: [
-                            StatusPill(
-                              label: '${allProducts.length} xil tovar',
-                              tone: StatusTone.neutral,
-                            ),
-                            if (lowCount > 0 || negCount > 0) ...[
-                              const SizedBox(height: 4),
-                              StatusPill(
-                                label:
-                                    negCount > 0
-                                        ? '$negCount manfiy • $lowCount kam'
-                                        : '$lowCount ta kam qolgan',
-                                tone:
-                                    negCount > 0
-                                        ? StatusTone.danger
-                                        : StatusTone.warning,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Ombor holati (tannarxda)',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.inkSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    DecimalUtils.formatUzs(totalValue),
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                StatusPill(
+                                  label: '${allProducts.length} xil tovar',
+                                  tone: StatusTone.neutral,
+                                ),
+                                if (lowCount > 0 || negCount > 0) ...[
+                                  const SizedBox(height: 4),
+                                  StatusPill(
+                                    label:
+                                        negCount > 0
+                                            ? '$negCount manfiy • $lowCount kam'
+                                            : '$lowCount ta kam qolgan',
+                                    tone:
+                                        negCount > 0
+                                            ? StatusTone.danger
+                                            : StatusTone.warning,
+                                  ),
+                                ],
+                              ],
+                            ),
                           ],
                         ),
+                        if (missingCostCount > 0) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'Tannarxi mavjud: $valuedCount/$positiveCount • $missingCostCount ta hisobga olinmagan',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.amberInk,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -576,10 +596,23 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                       .map(
                         (e) => InkWell(
                           borderRadius: BorderRadius.circular(AppRadius.sm),
-                          onTap:
-                              () => context.go(
-                                '/sales?payment=${e.key}&period=${_period.name}',
-                              ),
+                          onTap: () {
+                            final (from, to) = _resolveRange();
+                            final params = <String, String>{
+                              'payment': e.key,
+                              'period': _period.name,
+                              if (_period == _DashboardPeriod.custom) ...{
+                                'dateFrom':
+                                    BusinessDateFormatter.formatIsoDate(from),
+                                'dateTo':
+                                    BusinessDateFormatter.formatIsoDate(to),
+                              },
+                            };
+                            context.go(
+                              Uri(path: '/sales', queryParameters: params)
+                                  .toString(),
+                            );
+                          },
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               vertical: 6,
@@ -822,6 +855,19 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                           ),
                         ),
                         const SizedBox(height: 10),
+                        if (_topSort != _TopSortMode.revenue) ...[
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              "Tushum bo'yicha TOP-10 ichida saralangan",
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.inkMuted,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
                         ...List.generate(sortedTop.length, (i) {
                         final item = sortedTop[i];
                         final marginPct =
@@ -849,7 +895,7 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                                   '${i + 1}',
                                   style: AppTypography.tabular(
                                     const TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w700,
                                       color: AppColors.inkSecondary,
                                     ),
@@ -975,221 +1021,6 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
               ),
             ],
           ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ExecutiveFinancialCard extends StatelessWidget {
-  const _ExecutiveFinancialCard({
-    required this.report,
-    this.marginLabel,
-  });
-
-  final SummaryReportResponseDto report;
-  final String? marginLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final profDelta = report.profitChangePct;
-    final revDelta = report.revenueChangePct;
-    final hasDeductions =
-        report.writeOffsCost > Decimal.zero || report.returnsTotal > Decimal.zero;
-
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        color: AppColors.inkPrimary,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Text(
-                AppStringsUz.grossProfitLabel,
-                style: TextStyle(
-                  color: Color(0xFF94A3B8),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const Spacer(),
-              if (profDelta != null) ...[
-                StatusPill(
-                  label: '${profDelta >= Decimal.zero ? '↑ +' : '↓ '}$profDelta%',
-                  tone:
-                      profDelta >= Decimal.zero
-                          ? StatusTone.success
-                          : StatusTone.danger,
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (marginLabel != null)
-                StatusPill(
-                  label: marginLabel!,
-                  tone: report.grossProfit >= Decimal.zero
-                      ? StatusTone.success
-                      : StatusTone.danger,
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              DecimalUtils.formatUzs(report.grossProfit),
-              style: AppTypography.tabular(
-                const TextStyle(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.5,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Container(height: 1, color: const Color(0xFF334155)),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: _DarkStatColumn(
-                  label:
-                      revDelta != null
-                          ? '${AppStringsUz.totalRevenueLabel} (${revDelta >= Decimal.zero ? '+' : ''}$revDelta%)'
-                          : AppStringsUz.totalRevenueLabel,
-                  value: DecimalUtils.formatUzs(report.totalRevenue),
-                ),
-              ),
-              Expanded(
-                child: _DarkStatColumn(
-                  label: AppStringsUz.totalCostLabel,
-                  value: DecimalUtils.formatUzs(report.totalCost),
-                ),
-              ),
-              _DarkStatColumn(
-                label: AppStringsUz.salesCountLabel,
-                value: '${report.salesCount} ta',
-                alignEnd: true,
-              ),
-            ],
-          ),
-          if (report.averageBasket > Decimal.zero ||
-              hasDeductions ||
-              report.totalExpenses > Decimal.zero) ...[
-            const SizedBox(height: 10),
-            Text(
-              [
-                if (report.averageBasket > Decimal.zero)
-                  "O'rtacha chek: ${DecimalUtils.formatUzs(report.averageBasket)}",
-                if (report.returnsTotal > Decimal.zero)
-                  'Vozvrat: ${DecimalUtils.formatUzs(report.returnsTotal)}',
-                if (report.writeOffsCost > Decimal.zero)
-                  'Spisaniya: -${DecimalUtils.formatUzs(report.writeOffsCost)}',
-                if (report.totalExpenses > Decimal.zero)
-                  'Xarajatlar: -${DecimalUtils.formatUzs(report.totalExpenses)}',
-                if (report.totalExpenses > Decimal.zero ||
-                    report.writeOffsCost > Decimal.zero)
-                  'Haqiqiy sof foyda: ${DecimalUtils.formatUzs(report.trueNetProfit)}',
-              ].join(' • '),
-              style: AppTypography.tabular(
-                const TextStyle(
-                  color: Color(0xFFCBD5E1),
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _DarkStatColumn extends StatelessWidget {
-  const _DarkStatColumn({
-    required this.label,
-    required this.value,
-    this.alignEnd = false,
-  });
-
-  final String label;
-  final String value;
-  final bool alignEnd;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment:
-          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: Color(0xFF94A3B8),
-            fontSize: 11.5,
-          ),
-        ),
-        const SizedBox(height: 2),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: alignEnd ? Alignment.centerRight : Alignment.centerLeft,
-          child: Text(
-            value,
-            style: AppTypography.tabular(
-              const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _QuickActionTile extends StatelessWidget {
-  const _QuickActionTile({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppSurfaceCard(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-      borderRadius: AppRadius.md,
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 20, color: AppColors.brandSlate),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 11.5,
-              color: AppColors.inkPrimary,
-            ),
-          ),
         ],
       ),
     );

@@ -2,12 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:decimal/decimal.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/data_snapshot.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/remote/reports_api.dart';
+import '../../auth/domain/user_model.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../inventory/domain/receipt_models.dart';
 import '../../inventory/presentation/inventory_controller.dart';
 
@@ -84,10 +90,120 @@ final shoppingListControllerProvider =
 
 class ShoppingListController extends Notifier<ShoppingListState> {
   static const String _cacheKey = 'cached_shopping_list_json';
+  static const _uuid = Uuid();
   int _loadSeq = 0;
+  bool _hasLocalPickedMutation = false;
+  String? _pendingReceiptEventId;
+
+  String _pickedDraftKey(String? userId) =>
+      'bozorlik_picked:${userId ?? 'anon'}';
 
   @override
-  ShoppingListState build() => const ShoppingListState();
+  ShoppingListState build() {
+    _hasLocalPickedMutation = false;
+    _pendingReceiptEventId = null;
+    final initialUserId = ref.read(authControllerProvider).user?.id;
+
+    // Isolate shopping list state strictly per authenticated user/role and
+    // server origin so no data ever leaks across accounts (AUTH-01).
+    ref.listen<(String?, UserRole?)>(
+      authControllerProvider.select((s) => (s.user?.id, s.user?.role)),
+      (prev, next) {
+        if (prev != null && prev != next) {
+          _loadSeq++;
+          _hasLocalPickedMutation = false;
+          _pendingReceiptEventId = null;
+          state = const ShoppingListState();
+          unawaited(_restorePickedDraft(next.$1));
+        }
+      },
+    );
+    ref.listen<String>(
+      apiBaseUrlProvider,
+      (prev, next) {
+        if (prev != null && prev != next) {
+          _loadSeq++;
+          _hasLocalPickedMutation = false;
+          _pendingReceiptEventId = null;
+          state = const ShoppingListState();
+        }
+      },
+    );
+
+    unawaited(_restorePickedDraft(initialUserId));
+    return const ShoppingListState();
+  }
+
+  Future<void> _restorePickedDraft(String? userId) async {
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final key = _pickedDraftKey(userId);
+      final row = await (db.select(db.formDrafts)
+            ..where((t) => t.draftKey.equals(key)))
+          .getSingleOrNull();
+      if (!ref.mounted || _hasLocalPickedMutation || row == null) return;
+      final activeUserId = ref.read(authControllerProvider).user?.id;
+      if (activeUserId != userId) return;
+
+      final decoded = jsonDecode(row.payloadJson) as Map<String, dynamic>;
+      final rawItems = decoded['pickedItems'];
+      final restored = <String, ReceiptLineDraft>{};
+      if (rawItems is Map) {
+        for (final entry in rawItems.entries) {
+          final val = entry.value;
+          if (val is Map) {
+            final draft = ReceiptLineDraft.fromDraftJson(
+              val.cast<String, dynamic>(),
+            );
+            restored[draft.productId] = draft;
+          }
+        }
+      }
+      final savedEventId = decoded['pendingReceiptEventId'] as String?;
+      if (savedEventId != null && savedEventId.trim().isNotEmpty) {
+        _pendingReceiptEventId = savedEventId.trim();
+      }
+      if (restored.isNotEmpty) {
+        state = state.copyWith(pickedItems: restored);
+      }
+    } catch (_) {
+      // Never block Bozorlik startup if persisted draft recovery fails.
+    }
+  }
+
+  void _persistPickedDraftAsync() {
+    final userId = ref.read(authControllerProvider).user?.id;
+    final db = ref.read(appDatabaseProvider);
+    final key = _pickedDraftKey(userId);
+    final items = state.pickedItems;
+    if (items.isEmpty) {
+      unawaited(
+        (db.delete(db.formDrafts)..where((t) => t.draftKey.equals(key)))
+            .go()
+            .catchError((_) => 0),
+      );
+      return;
+    }
+    final payload = jsonEncode(<String, dynamic>{
+      'pendingReceiptEventId': _pendingReceiptEventId,
+      'pickedItems': <String, dynamic>{
+        for (final entry in items.entries)
+          entry.key: entry.value.toDraftJson(),
+      },
+    });
+    unawaited(
+      db
+          .into(db.formDrafts)
+          .insertOnConflictUpdate(
+            FormDraftsCompanion(
+              draftKey: Value(key),
+              payloadJson: Value(payload),
+              updatedAt: Value(DateTime.now().toUtc()),
+            ),
+          )
+          .catchError((_) => 0),
+    );
+  }
 
   Future<void> load({
     int? coverageDays,
@@ -120,14 +236,17 @@ class ShoppingListController extends Notifier<ShoppingListState> {
         maxBudget: targetBudget,
       );
       if (!ref.mounted || seq != _loadSeq) return;
-      await db.syncDao.setMeta(cacheKey, jsonEncode(resp.toJson()));
-      if (targetDays == 7 && targetBudget == null) {
-        await db.syncDao.setMeta(_cacheKey, jsonEncode(resp.toJson()));
+      final isFromCache = resp.dataSource == DataSource.cache;
+      if (!isFromCache) {
+        await db.syncDao.setMeta(cacheKey, jsonEncode(resp.toJson()));
+        if (targetDays == 7 && targetBudget == null) {
+          await db.syncDao.setMeta(_cacheKey, jsonEncode(resp.toJson()));
+        }
       }
       if (!ref.mounted || seq != _loadSeq) return;
       state = state.copyWith(
         isLoading: false,
-        fromCache: false,
+        fromCache: isFromCache,
         coverageDays: targetDays,
         maxBudget: targetBudget,
         clearMaxBudget: clearMaxBudget,
@@ -172,21 +291,31 @@ class ShoppingListController extends Notifier<ShoppingListState> {
   }
 
   void markItemPicked(ReceiptLineDraft draft) {
+    _hasLocalPickedMutation = true;
+    _pendingReceiptEventId ??= _uuid.v4();
     final updated = Map<String, ReceiptLineDraft>.from(state.pickedItems);
     updated[draft.productId] = draft;
     state = state.copyWith(pickedItems: updated);
+    _persistPickedDraftAsync();
   }
 
   void unmarkItem(String productId) {
     if (!state.pickedItems.containsKey(productId)) return;
+    _hasLocalPickedMutation = true;
     final updated = Map<String, ReceiptLineDraft>.from(state.pickedItems)
       ..remove(productId);
+    if (updated.isEmpty) {
+      _pendingReceiptEventId = null;
+    }
     state = state.copyWith(pickedItems: updated);
+    _persistPickedDraftAsync();
   }
 
   /// Converts all picked Bozorlik items into a single offline `receipt` event.
   Future<ReceiptSubmitResult> convertPickedToReceipt({
     String? supplierNote,
+    String paymentStatus = 'paid',
+    Decimal? paidAmount,
   }) async {
     if (state.isSubmitting) {
       throw const InventoryOperationException(
@@ -195,17 +324,28 @@ class ShoppingListController extends Notifier<ShoppingListState> {
     }
     final lines = state.pickedItems.values.toList(growable: false);
     final submittedIds = lines.map((l) => l.productId).toSet();
+    final eventId = _pendingReceiptEventId ?? _uuid.v4();
+    _pendingReceiptEventId = eventId;
     state = state.copyWith(isSubmitting: true);
     try {
       final result = await ref
           .read(inventoryControllerProvider)
-          .submitOfflineReceipt(lines: lines, supplierNote: supplierNote);
+          .submitOfflineReceipt(
+            lines: lines,
+            supplierNote: supplierNote,
+            paymentStatus: paymentStatus,
+            paidAmount: paidAmount,
+            eventId: eventId,
+          );
 
       if (!ref.mounted) return result;
       if (result.status != ReceiptSubmitStatus.syncError) {
+        _hasLocalPickedMutation = true;
         final remaining = Map<String, ReceiptLineDraft>.from(state.pickedItems)
           ..removeWhere((key, _) => submittedIds.contains(key));
+        _pendingReceiptEventId = remaining.isEmpty ? null : _uuid.v4();
         state = state.copyWith(isSubmitting: false, pickedItems: remaining);
+        _persistPickedDraftAsync();
         if (result.status == ReceiptSubmitStatus.synced) {
           unawaited(load());
         }

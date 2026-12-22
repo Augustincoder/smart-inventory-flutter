@@ -14,8 +14,8 @@ import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/remote/finance_api.dart';
-import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../domain/checkout_validator.dart';
 import '../domain/pos_models.dart';
 import 'pos_controller.dart';
 
@@ -40,7 +40,12 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
   final _discountController = TextEditingController();
   final _mixedCardController = TextEditingController();
   final _mixedCashController = TextEditingController();
+  final _debtSearchController = TextEditingController();
   final _noteController = TextEditingController();
+
+  late final String _draftKey;
+  late final String _openedCartId;
+  late final int _openedCartRevision;
 
   PaymentType _paymentType = PaymentType.cash;
   String? _noteError;
@@ -49,15 +54,19 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
   bool _showDiscountInput = false;
   List<String> _recentDebtNotes = const <String>[];
   List<DebtCustomerDto> _debtCustomers = const <DebtCustomerDto>[];
+  bool _debtRemoteLoaded = false;
+  bool _debtRemoteLoading = false;
   DebtCustomerDto? _selectedDebtCustomer;
   String? _draftDebtCustomerId;
   bool _submitting = false;
 
   @override
-  String get draftKey => 'checkout:draft';
+  String get draftKey => _draftKey;
 
   @override
   Map<String, dynamic> collectDraft() => {
+    'cartId': _openedCartId,
+    'cartRevision': _openedCartRevision,
     'cartSubtotal': DecimalUtils.toApiMoneyString(
       ref.read(posControllerProvider).totalAmount,
     ),
@@ -66,6 +75,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
     'cash': _cashController.text,
     'mixedCard': _mixedCardController.text,
     'mixedCash': _mixedCashController.text,
+    'debtSearch': _debtSearchController.text,
     'note': _noteController.text,
     'debtCustomerId': _selectedDebtCustomer?.id ?? _draftDebtCustomerId,
     'showDiscountInput': _showDiscountInput,
@@ -73,6 +83,12 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
 
   @override
   void applyDraft(Map<String, dynamic> data) {
+    final savedCartId = data['cartId'] as String?;
+    final savedRevision = data['cartRevision'] as int?;
+    if (savedCartId != _openedCartId || savedRevision != _openedCartRevision) {
+      unawaited(clearDraft());
+      return;
+    }
     final currentSubtotal = DecimalUtils.toApiMoneyString(
       ref.read(posControllerProvider).totalAmount,
     );
@@ -94,41 +110,56 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
     _cashController.text = money('cash');
     _mixedCardController.text = money('mixedCard');
     _mixedCashController.text = money('mixedCash');
+    _debtSearchController.text = (data['debtSearch'] as String?) ?? '';
     _noteController.text = (data['note'] as String?) ?? '';
     _draftDebtCustomerId = data['debtCustomerId'] as String?;
     _showDiscountInput = (data['showDiscountInput'] as bool?) ?? false;
+    if (_paymentType == PaymentType.debt) {
+      unawaited(_ensureDebtCustomersLoaded());
+    }
     _tryMatchDebtCustomer();
   }
 
+  /// Strictly matches saved `debtCustomerId` only — never auto-matches by name (`POS-04`).
   void _tryMatchDebtCustomer() {
     if (_selectedDebtCustomer != null || _debtCustomers.isEmpty) return;
-    if (_draftDebtCustomerId != null) {
-      for (final c in _debtCustomers) {
-        if (c.id == _draftDebtCustomerId) {
-          _selectedDebtCustomer = c;
-          return;
-        }
+    final targetId = _draftDebtCustomerId;
+    if (targetId == null || targetId.isEmpty) return;
+    for (final c in _debtCustomers) {
+      if (c.id == targetId) {
+        _selectedDebtCustomer = c;
+        return;
       }
     }
-    final note = _noteController.text.trim().toLowerCase();
-    if (note.isNotEmpty) {
-      for (final c in _debtCustomers) {
-        if (c.fullName.trim().toLowerCase() == note) {
-          _selectedDebtCustomer = c;
-          return;
-        }
-      }
+  }
+
+  String _formatPhoneSuffix(String? phone) {
+    if (phone == null) return '';
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 4) return '';
+    return ' ***${digits.substring(digits.length - 4)}';
+  }
+
+  String _cartCountLabel(PosState posState) {
+    if (posState.totalLineCount != posState.uniqueProductCount) {
+      return '${posState.uniqueProductCount} xil (${posState.totalLineCount} qator)';
     }
+    return '${posState.uniqueProductCount} xil';
   }
 
   @override
   void initState() {
     super.initState();
+    final userId = ref.read(authControllerProvider).user?.id ?? 'anon';
+    final posState = ref.read(posControllerProvider);
+    _openedCartId = posState.cartId;
+    _openedCartRevision = posState.cartRevision;
+    _draftKey = 'checkout:$userId:$_openedCartId:$_openedCartRevision';
     unawaited(restoreDraft());
-    unawaited(_loadDebtOptions());
+    unawaited(_loadLocalDebtNotes());
   }
 
-  Future<void> _loadDebtOptions() async {
+  Future<void> _loadLocalDebtNotes() async {
     try {
       final notes = await ref
           .read(appDatabaseProvider)
@@ -138,16 +169,26 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
         setState(() => _recentDebtNotes = notes);
       }
     } catch (_) {}
+  }
 
+  /// Lazily fetches remote debt customers only when `PaymentType.debt` is selected (`POS-03`).
+  Future<void> _ensureDebtCustomersLoaded() async {
+    if (_debtRemoteLoaded || _debtRemoteLoading) return;
+    _debtRemoteLoading = true;
     try {
       final res = await ref.read(financeApiProvider).listDebtCustomers();
+      _debtRemoteLoaded = true;
       if (mounted && res.customers.isNotEmpty) {
         setState(() {
           _debtCustomers = res.customers;
           _tryMatchDebtCustomer();
         });
       }
-    } catch (_) {}
+    } catch (_) {
+      // Offline or error: allow retry on next explicit selection if needed.
+    } finally {
+      _debtRemoteLoading = false;
+    }
   }
 
   @override
@@ -157,6 +198,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
     _discountController.dispose();
     _mixedCardController.dispose();
     _mixedCashController.dispose();
+    _debtSearchController.dispose();
     _noteController.dispose();
     super.dispose();
   }
@@ -177,22 +219,11 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
   }
 
   String? _validateDiscount(Decimal subtotal, Decimal discount) {
-    if (discount <= Decimal.zero) return null;
-    if (discount > subtotal) {
-      return 'Chegirma jami summadan oshishi mumkin emas';
-    }
-    final isCashier =
-        ref.read(authControllerProvider).user?.role == UserRole.cashier;
-    if (isCashier) {
-      final maxUzs = Decimal.fromInt(10000);
-      final exceedsPct =
-          subtotal <= Decimal.zero ||
-          (discount * Decimal.fromInt(100)) > (subtotal * Decimal.fromInt(10));
-      if (discount > maxUzs || exceedsPct) {
-        return 'Sotuvchi uchun maks. chegirma: 10% va 10 000 so\'m';
-      }
-    }
-    return null;
+    return DiscountPolicy.validate(
+      subtotal: subtotal,
+      discount: discount,
+      role: ref.read(authControllerProvider).user?.role,
+    );
   }
 
   List<Decimal> _suggestRoundingDiscounts(Decimal subtotal) {
@@ -254,7 +285,8 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
       setState(() {
         _debtCustomers = [created, ..._debtCustomers];
         _selectedDebtCustomer = created;
-        _noteController.text = created.fullName;
+        _draftDebtCustomerId = created.id;
+        _debtSearchController.text = created.fullName;
         _noteError = null;
       });
       scheduleDraftSave();
@@ -287,6 +319,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
       finalNote = _selectedDebtCustomer!.fullName;
     }
 
+    List<SalePayment>? mixedPayments;
     if (_paymentType == PaymentType.mixed) {
       final cardAmt =
           DecimalUtils.tryParse(_mixedCardController.text) ?? Decimal.zero;
@@ -302,6 +335,10 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
         );
         return;
       }
+      mixedPayments = <SalePayment>[
+        SalePayment(method: PaymentType.card, amount: cardAmt),
+        SalePayment(method: PaymentType.cash, amount: cashAmt),
+      ];
       final splitNote =
           'Karta: ${DecimalUtils.formatUzs(cardAmt)}, Naqd: ${DecimalUtils.formatUzs(cashAmt)}';
       finalNote = finalNote.isEmpty ? splitNote : '$splitNote • $finalNote';
@@ -323,10 +360,23 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
             debtCustomerId: _paymentType == PaymentType.debt
                 ? _selectedDebtCustomer?.id
                 : null,
+            mixedPayments: mixedPayments,
+            checkoutDraftKey: _draftKey,
           );
       if (mounted) {
         await clearDraft();
         if (mounted) Navigator.of(context).pop(result);
+      }
+    } on CheckoutValidationException catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          if (_paymentType == PaymentType.mixed) {
+            _mixedError = e.message;
+          } else {
+            _discountError = e.message;
+          }
+        });
       }
     } catch (_) {
       if (mounted) {
@@ -359,7 +409,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
         changeDue != null &&
         changeDue < Decimal.zero;
     final cashSuggestions = DecimalUtils.suggestUzsCashAmounts(total);
-    final debtSearch = _noteController.text.trim().toLowerCase();
+    final debtSearch = _debtSearchController.text.trim().toLowerCase();
     final filteredDebtCustomers =
         debtSearch.isEmpty ||
             (_selectedDebtCustomer != null &&
@@ -405,7 +455,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                   const SizedBox(width: 8),
                   StatusPill(
                     icon: Icons.shopping_bag_outlined,
-                    label: '${posState.totalLineCount} xil',
+                    label: _cartCountLabel(posState),
                   ),
                 ],
               ),
@@ -493,11 +543,15 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                         label: PaymentType.values[i].labelUz,
                         selected: _paymentType == PaymentType.values[i],
                         onTap: () {
+                          final nextType = PaymentType.values[i];
                           setState(() {
-                            _paymentType = PaymentType.values[i];
+                            _paymentType = nextType;
                             _noteError = null;
                             _mixedError = null;
                           });
+                          if (nextType == PaymentType.debt) {
+                            unawaited(_ensureDebtCustomersLoaded());
+                          }
                           scheduleDraftSave();
                         },
                       ),
@@ -716,6 +770,40 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                       ),
                     ],
                   ),
+                  if (_debtCustomers.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _debtSearchController,
+                      onChanged: (val) {
+                        setState(() {
+                          if (_selectedDebtCustomer != null &&
+                              val.trim() != _selectedDebtCustomer!.fullName) {
+                            _selectedDebtCustomer = null;
+                            _draftDebtCustomerId = null;
+                          }
+                        });
+                        scheduleDraftSave();
+                      },
+                      decoration: InputDecoration(
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        labelText: 'Mijoz qidirish',
+                        suffixIcon: _debtSearchController.text.isEmpty
+                            ? null
+                            : IconButton(
+                                onPressed: () {
+                                  _debtSearchController.clear();
+                                  setState(() {
+                                    _selectedDebtCustomer = null;
+                                    _draftDebtCustomerId = null;
+                                  });
+                                  scheduleDraftSave();
+                                },
+                                icon: const Icon(Icons.clear_rounded, size: 18),
+                              ),
+                      ),
+                    ),
+                  ],
                   if (filteredDebtCustomers.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Wrap(
@@ -723,25 +811,32 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                       runSpacing: 6,
                       children: filteredDebtCustomers
                           .map(
-                            (c) => ChoiceChip(
-                              showCheckmark: false,
-                              label: Text(
-                                c.currentBalance > Decimal.zero
-                                    ? '${c.fullName} (${DecimalUtils.formatUzs(c.currentBalance, withSuffix: false)})'
-                                    : c.fullName,
-                              ),
-                              selected: _selectedDebtCustomer?.id == c.id,
-                              onSelected: (sel) {
-                                setState(() {
-                                  _selectedDebtCustomer = sel ? c : null;
-                                  if (sel) {
-                                    _noteController.text = c.fullName;
-                                    _noteError = null;
-                                  }
-                                });
-                                scheduleDraftSave();
-                              },
-                            ),
+                            (c) {
+                              final phoneSuffix = _formatPhoneSuffix(c.phone);
+                              final baseLabel = '${c.fullName}$phoneSuffix';
+                              return ChoiceChip(
+                                showCheckmark: false,
+                                label: Text(
+                                  c.currentBalance > Decimal.zero
+                                      ? '$baseLabel (${DecimalUtils.formatUzs(c.currentBalance, withSuffix: false)})'
+                                      : baseLabel,
+                                ),
+                                selected: _selectedDebtCustomer?.id == c.id,
+                                onSelected: (sel) {
+                                  setState(() {
+                                    _selectedDebtCustomer = sel ? c : null;
+                                    _draftDebtCustomerId = sel ? c.id : null;
+                                    if (sel) {
+                                      _debtSearchController.text = c.fullName;
+                                      _noteError = null;
+                                    } else {
+                                      _debtSearchController.clear();
+                                    }
+                                  });
+                                  scheduleDraftSave();
+                                },
+                              );
+                            },
                           )
                           .toList(growable: false),
                     ),
@@ -765,6 +860,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                       if (_selectedDebtCustomer != null &&
                           val.trim() != _selectedDebtCustomer!.fullName) {
                         _selectedDebtCustomer = null;
+                        _draftDebtCustomerId = null;
                       }
                     });
                     scheduleDraftSave();

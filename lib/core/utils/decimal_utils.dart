@@ -1,5 +1,7 @@
 import 'package:decimal/decimal.dart';
 
+import 'business_clock.dart';
+
 /// Exact decimal utilities for UZS currency (scale 2) and quantities (scale 3).
 ///
 /// Uses [Decimal] everywhere (never `double`) and Python-compatible
@@ -25,6 +27,59 @@ abstract final class DecimalUtils {
     final normalized = _normalizeInput(raw);
     if (normalized.isEmpty) return null;
     return Decimal.tryParse(normalized);
+  }
+
+  /// Strictly parses a required money field from JSON/API payloads.
+  /// Throws [FormatException] when null, empty, or malformed instead of
+  /// silently coercing corrupted data to zero.
+  static Decimal parseRequiredMoney(Object? raw, String field) {
+    if (raw == null) {
+      throw FormatException('Missing required money field: $field');
+    }
+    final parsed = tryParse(raw.toString());
+    if (parsed == null) {
+      throw FormatException('Invalid money field "$field": $raw');
+    }
+    return parsed;
+  }
+
+  /// Strictly parses a required decimal quantity/metric field from JSON/API.
+  static Decimal parseRequiredDecimal(Object? raw, String field) {
+    if (raw == null) {
+      throw FormatException('Missing required decimal field: $field');
+    }
+    final parsed = tryParse(raw.toString());
+    if (parsed == null) {
+      throw FormatException('Invalid decimal field "$field": $raw');
+    }
+    return parsed;
+  }
+
+  /// Parses an optional decimal field: returns `null` only when [raw] is `null`.
+  /// Throws [FormatException] when [raw] is present but malformed.
+  static Decimal? parseOptionalDecimal(Object? raw, String field) {
+    if (raw == null) return null;
+    final parsed = tryParse(raw.toString());
+    if (parsed == null) {
+      throw FormatException('Invalid optional decimal field "$field": $raw');
+    }
+    return parsed;
+  }
+
+  /// Parses a backward-compatible field that defaults to [defaultValue] only
+  /// when [raw] is absent (`null`). Throws [FormatException] when present but
+  /// malformed.
+  static Decimal parseDecimalOrDefault(
+    Object? raw,
+    String field, {
+    String defaultValue = '0',
+  }) {
+    if (raw == null) return Decimal.parse(defaultValue);
+    final parsed = tryParse(raw.toString());
+    if (parsed == null) {
+      throw FormatException('Invalid decimal field "$field": $raw');
+    }
+    return parsed;
   }
 
   static String _normalizeInput(String raw) {
@@ -101,9 +156,10 @@ abstract final class DecimalUtils {
       })
     >
     items,
+    Decimal? discountAmount,
     String? note,
   }) {
-    final local = soldAt.toLocal();
+    final local = BusinessClock.toTashkentWallClock(soldAt);
     String two(int n) => n.toString().padLeft(2, '0');
     final dateStr =
         '${two(local.day)}.${two(local.month)}.${local.year} ${two(local.hour)}:${two(local.minute)}';
@@ -111,21 +167,38 @@ abstract final class DecimalUtils {
         ? '#${saleId.substring(0, 6).toUpperCase()}'
         : '#$saleId';
 
+    var subtotal = Decimal.zero;
     final buf = StringBuffer()
       ..writeln('Smart Ombor')
       ..writeln('Chek: $shortId • $dateStr')
       ..writeln('---');
 
     for (final item in items) {
+      subtotal += item.lineTotal;
       buf.writeln(
         '${item.name} — ${formatQty(item.quantity, unitType: item.unitType)} × ${formatUzs(item.unitPrice)} = ${formatUzs(item.lineTotal)}',
       );
     }
 
-    buf
-      ..writeln('---')
-      ..writeln('Jami: ${formatUzs(totalAmount)}')
-      ..writeln('To\'lov: $paymentLabel');
+    subtotal = roundMoney(subtotal);
+    final roundedTotal = roundMoney(totalAmount);
+    final effectiveDiscount =
+        discountAmount != null && discountAmount > Decimal.zero
+            ? roundMoney(discountAmount)
+            : (subtotal > roundedTotal
+                ? roundMoney(subtotal - roundedTotal)
+                : Decimal.zero);
+
+    buf.writeln('---');
+    if (effectiveDiscount > Decimal.zero) {
+      buf
+        ..writeln('Mahsulotlar: ${formatUzs(subtotal)}')
+        ..writeln('Chegirma: -${formatUzs(effectiveDiscount)}')
+        ..writeln('To\'landi: ${formatUzs(roundedTotal)}');
+    } else {
+      buf.writeln('Jami: ${formatUzs(roundedTotal)}');
+    }
+    buf.writeln('To\'lov: $paymentLabel');
 
     final trimmedNote = note?.trim();
     if (trimmedNote != null && trimmedNote.isNotEmpty) {

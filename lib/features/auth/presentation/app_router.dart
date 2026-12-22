@@ -96,6 +96,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 (context, state) => SalesHistoryScreen(
                   initialPayment: state.uri.queryParameters['payment'],
                   initialPeriod: state.uri.queryParameters['period'],
+                  initialDateFrom: state.uri.queryParameters['dateFrom'],
+                  initialDateTo: state.uri.queryParameters['dateTo'],
                 ),
           ),
           GoRoute(
@@ -104,7 +106,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/sales/write-off',
-            builder: (context, state) => const WriteOffScreen(),
+            builder: (context, state) => WriteOffScreen(
+              initialProductId: state.uri.queryParameters['productId'],
+              initialQty: state.uri.queryParameters['qty'],
+              initialReason: state.uri.queryParameters['reason'],
+            ),
           ),
           GoRoute(
             path: '/sales/:saleId',

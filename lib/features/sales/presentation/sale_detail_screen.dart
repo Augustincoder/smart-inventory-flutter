@@ -6,17 +6,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/financial_error_helper.dart';
 import '../../../core/theme/app_tokens.dart';
-import '../../../core/utils/decimal_input_formatter.dart';
+import '../../../core/utils/business_clock.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/quantity_policy.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/remote/sales_api.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../pos/domain/pos_models.dart';
+import '../domain/refund_calculator.dart';
 import 'sales_controller.dart';
 
 class _ReturnTargetItem {
@@ -105,23 +109,25 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
   }
 
   Future<void> _openReturnSheet({
-    required List<_ReturnTargetItem> items,
+    required List<_ReturnTargetItem> allItems,
     required bool isRemoteOnly,
     required Decimal saleTotalAmount,
+    required String paymentType,
+    Decimal? discountAmount,
   }) async {
-    final returnable = items
-        .where((i) => i.remaining > Decimal.zero)
-        .toList(growable: false);
-    if (returnable.isEmpty) return;
+    final hasReturnable = allItems.any((i) => i.remaining > Decimal.zero);
+    if (!hasReturnable) return;
 
     final updatedRemote = await showModalBottomSheet<RemoteSaleDto?>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _ReturnSheet(
         saleId: widget.saleId,
-        items: returnable,
+        allItems: allItems,
         isRemoteOnly: isRemoteOnly,
         saleTotalAmount: saleTotalAmount,
+        discountAmount: discountAmount,
+        paymentType: paymentType,
       ),
     );
 
@@ -292,6 +298,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
 
             return _buildDetailBody(
               totalAmount: localSale.totalAmount,
+              discountAmount: localSale.discountAmount,
               totalCost: _remoteSale?.totalCost,
               paymentType: localSale.paymentType,
               soldAt: localSale.soldAt,
@@ -334,6 +341,22 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     final profit = totalCost != null
         ? DecimalUtils.roundMoney(totalAmount - totalCost)
         : null;
+    final refundSummary = RefundCalculator.calculate(
+      lines: items
+          .map(
+            (i) => RefundSaleLineInput(
+              saleItemId: i.saleItemId,
+              quantity: i.quantity,
+              returnedQuantity: i.returnedQuantity,
+              unitPrice: i.unitPrice,
+              lineTotal: i.lineTotal,
+            ),
+          )
+          .toList(growable: false),
+      saleTotalAmount: totalAmount,
+      discountAmount: discountAmount,
+    );
+    final effectiveDiscount = refundSummary.effectiveDiscount;
 
     return PopScope(
       canPop: false,
@@ -344,7 +367,8 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
         children: [
           AppSubPageHeader(
             title: 'Chek $shortId',
-            subtitle: DateFormat('dd.MM.yyyy • HH:mm').format(soldAt.toLocal()),
+            subtitle: DateFormat('dd.MM.yyyy • HH:mm')
+                .format(BusinessClock.toTashkentWallClock(soldAt)),
             onBack: () => context.go('/sales'),
             trailing: StatusPill(label: _paymentLabel(paymentType)),
           ),
@@ -395,6 +419,96 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                             ),
                         ],
                       ),
+                      if (effectiveDiscount > Decimal.zero) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  const Text(
+                                    'Mahsulotlar',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.inkSecondary,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    DecimalUtils.formatUzs(
+                                      refundSummary.grossSubtotal,
+                                    ),
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.inkSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  const Text(
+                                    'Chegirma',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.emeraldInk,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    '-${DecimalUtils.formatUzs(effectiveDiscount)}',
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.emeraldInk,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  const Text(
+                                    'To\'landi',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.inkPrimary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  Text(
+                                    DecimalUtils.formatUzs(totalAmount),
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (isFullyReturned || hasAnyReturn) ...[
                         const SizedBox(height: 8),
                         StatusPill(
@@ -456,7 +570,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                   color: AppColors.inkMuted,
                                 ),
                               ),
@@ -565,7 +679,7 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                                     'Tannarx: ${DecimalUtils.formatUzs(item.unitCostSnapshot!)}',
                                     style: AppTypography.tabular(
                                       const TextStyle(
-                                        fontSize: 11.5,
+                                        fontSize: 12,
                                         color: AppColors.inkMuted,
                                       ),
                                     ),
@@ -617,7 +731,9 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                           soldAt: soldAt,
                           paymentLabel: _paymentLabel(paymentType),
                           totalAmount: totalAmount,
-                          note: note,
+                          discountAmount: effectiveDiscount,
+                          // Internal staff note is intentionally excluded from
+                          // customer-shared receipt text (FIN-07).
                           items: items
                               .map(
                                 (i) => (
@@ -659,9 +775,11 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
                       onPressed: hasReturnable
                           ? () => unawaited(
                               _openReturnSheet(
-                                items: items,
+                                allItems: items,
                                 isRemoteOnly: isRemoteOnly,
                                 saleTotalAmount: totalAmount,
+                                discountAmount: discountAmount,
+                                paymentType: paymentType,
                               ),
                             )
                           : null,
@@ -685,31 +803,41 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
 class _ReturnSheet extends ConsumerStatefulWidget {
   const _ReturnSheet({
     required this.saleId,
-    required this.items,
+    required this.allItems,
     required this.isRemoteOnly,
     required this.saleTotalAmount,
+    required this.paymentType,
+    this.discountAmount,
   });
 
   final String saleId;
-  final List<_ReturnTargetItem> items;
+  final List<_ReturnTargetItem> allItems;
   final bool isRemoteOnly;
   final Decimal saleTotalAmount;
+  final Decimal? discountAmount;
+  final String paymentType;
 
   @override
   ConsumerState<_ReturnSheet> createState() => _ReturnSheetState();
 }
 
 class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
+  late final List<_ReturnTargetItem> _returnableItems;
   late final Map<String, TextEditingController> _qtyControllers;
   final _noteController = TextEditingController();
+  final _returnIdempotencyKey = 'ret-${const Uuid().v4()}';
   String? _errorText;
   bool _submitting = false;
 
   @override
   void initState() {
     super.initState();
+    _returnableItems = widget.allItems
+        .where((i) => i.remaining > Decimal.zero)
+        .toList(growable: false);
     _qtyControllers = {
-      for (final item in widget.items) item.saleItemId: TextEditingController(),
+      for (final item in _returnableItems)
+        item.saleItemId: TextEditingController(),
     };
   }
 
@@ -724,7 +852,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
 
   Future<void> _submit() async {
     final lines = <ReturnLineInput>[];
-    for (final item in widget.items) {
+    for (final item in _returnableItems) {
       final raw = _qtyControllers[item.saleItemId]!.text.trim();
       if (raw.isEmpty) continue;
       final parsed = DecimalUtils.tryParse(raw);
@@ -763,6 +891,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
               saleId: widget.saleId,
               lines: lines,
               note: _noteController.text,
+              idempotencyKey: _returnIdempotencyKey,
             );
         if (mounted) {
           Navigator.of(context).pop(updated);
@@ -801,7 +930,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
-          _errorText = e.message;
+          _errorText = formatFinancialError(e);
           _submitting = false;
         });
       }
@@ -816,7 +945,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
   }
 
   void _fillAllMax() {
-    for (final item in widget.items) {
+    for (final item in _returnableItems) {
       _qtyControllers[item.saleItemId]!.text = DecimalUtils.formatQty(
         item.remaining,
       );
@@ -834,27 +963,38 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
   bool get _hasAnyInput =>
       _qtyControllers.values.any((c) => c.text.trim().isNotEmpty);
 
-  Decimal _computeRefundTotal() {
-    var total = Decimal.zero;
-    for (final item in widget.items) {
+  RefundCalculationResult _computeRefund() {
+    final requested = <String, Decimal>{};
+    for (final item in _returnableItems) {
       final raw = _qtyControllers[item.saleItemId]!.text.trim();
       if (raw.isEmpty) continue;
       final parsed = DecimalUtils.tryParse(raw);
       if (parsed == null || parsed <= Decimal.zero) continue;
-      total += DecimalUtils.roundMoney(parsed * item.unitPrice);
+      requested[item.saleItemId] = parsed;
     }
-    final rounded = DecimalUtils.roundMoney(total);
-    if (widget.saleTotalAmount > Decimal.zero &&
-        rounded > widget.saleTotalAmount) {
-      return widget.saleTotalAmount;
-    }
-    return rounded;
+    return RefundCalculator.calculate(
+      lines: widget.allItems
+          .map(
+            (i) => RefundSaleLineInput(
+              saleItemId: i.saleItemId,
+              quantity: i.quantity,
+              returnedQuantity: i.returnedQuantity,
+              unitPrice: i.unitPrice,
+              lineTotal: i.lineTotal,
+            ),
+          )
+          .toList(growable: false),
+      saleTotalAmount: widget.saleTotalAmount,
+      discountAmount: widget.discountAmount,
+      requestedQuantities: requested,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final refundTotal = _computeRefundTotal();
+    final refund = _computeRefund();
+    final refundTotal = refund.requestedRefundAmount;
 
     return SafeArea(
       top: false,
@@ -882,7 +1022,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              ...widget.items.map((item) {
+              ..._returnableItems.map((item) {
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Row(
@@ -926,11 +1066,13 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                         child: TextField(
                           controller: _qtyControllers[item.saleItemId],
                           textAlign: TextAlign.center,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
+                          keyboardType: TextInputType.numberWithOptions(
+                            decimal: QuantityPolicy.allowsFraction(
+                              item.unitType,
+                            ),
                           ),
                           inputFormatters: [
-                            DecimalTextInputFormatter(decimalRange: 3),
+                            QuantityPolicy.formatterForUnit(item.unitType),
                           ],
                           onChanged: (_) => setState(() => _errorText = null),
                           decoration: const InputDecoration(
@@ -959,30 +1101,66 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
                     borderRadius: BorderRadius.circular(AppRadius.md),
                     border: Border.all(color: AppColors.crimsonBorder),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Expanded(
-                        child: Text(
-                          'Qaytariladigan summa',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Qaytariladigan summa',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.crimsonInk,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            DecimalUtils.formatUzs(refundTotal),
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                color: AppColors.crimsonInk,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (refund.effectiveDiscount > Decimal.zero) ...[
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Chegirma proporsional hisobga olindi',
                           style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.crimsonInk,
+                          ),
+                        ),
+                      ],
+                      if (widget.paymentType == 'debt') ...[
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Nasiya qarzidan kamaytiriladi',
+                          style: TextStyle(
+                            fontSize: 12,
                             color: AppColors.crimsonInk,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        DecimalUtils.formatUzs(refundTotal),
-                        style: AppTypography.tabular(
-                          const TextStyle(
+                      ] else if (widget.paymentType == 'mixed') ...[
+                        const SizedBox(height: 4),
+                        const Text(
+                          "Aralash to'lov — kassa bo'yicha tekshiring",
+                          style: TextStyle(
+                            fontSize: 12,
                             color: AppColors.crimsonInk,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

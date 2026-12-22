@@ -10,6 +10,9 @@ mixin _$SyncDaoMixin on DatabaseAccessor<AppDatabase> {
   $PendingStockDeltasTable get pendingStockDeltas =>
       attachedDatabase.pendingStockDeltas;
   $LocalSalesTable get localSales => attachedDatabase.localSales;
+  $LocalSaleItemsTable get localSaleItems => attachedDatabase.localSaleItems;
+  $LocalReturnEventsTable get localReturnEvents =>
+      attachedDatabase.localReturnEvents;
   $SyncMetadataTable get syncMetadata => attachedDatabase.syncMetadata;
   SyncDaoManager get managers => SyncDaoManager(this);
 }
@@ -33,6 +36,16 @@ class SyncDaoManager {
       );
   $$LocalSalesTableTableManager get localSales =>
       $$LocalSalesTableTableManager(_db.attachedDatabase, _db.localSales);
+  $$LocalSaleItemsTableTableManager get localSaleItems =>
+      $$LocalSaleItemsTableTableManager(
+        _db.attachedDatabase,
+        _db.localSaleItems,
+      );
+  $$LocalReturnEventsTableTableManager get localReturnEvents =>
+      $$LocalReturnEventsTableTableManager(
+        _db.attachedDatabase,
+        _db.localReturnEvents,
+      );
   $$SyncMetadataTableTableManager get syncMetadata =>
       $$SyncMetadataTableTableManager(_db.attachedDatabase, _db.syncMetadata);
 }

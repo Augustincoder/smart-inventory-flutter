@@ -23,6 +23,7 @@ class ReceiptLineDraft {
     required this.inputMode,
     required this.inputQty,
     required this.inputCost,
+    this.originalLineTotal,
     this.expiryDate,
     this.newSellingPrice,
   });
@@ -36,6 +37,7 @@ class ReceiptLineDraft {
   final ReceiptInputMode inputMode;
   final Decimal inputQty;
   final Decimal inputCost;
+  final Decimal? originalLineTotal;
   final DateTime? expiryDate;
   final Decimal? newSellingPrice;
 
@@ -55,7 +57,9 @@ class ReceiptLineDraft {
     return DecimalUtils.roundQty(inputQty);
   }
 
-  Decimal get lineCost => DecimalUtils.roundMoney(inputQty * inputCost);
+  Decimal get lineCost => originalLineTotal != null
+      ? DecimalUtils.roundMoney(originalLineTotal!)
+      : DecimalUtils.roundMoney(inputQty * inputCost);
 
   Decimal get resolvedUnitCost {
     if (inputMode == ReceiptInputMode.package &&
@@ -76,12 +80,14 @@ class ReceiptLineDraft {
     'inputMode': inputMode.value,
     'inputQty': inputQty.toString(),
     'inputCost': inputCost.toString(),
+    'originalLineTotal': originalLineTotal?.toString(),
     'expiryDate': expiryDate?.toIso8601String(),
     'newSellingPrice': newSellingPrice?.toString(),
   };
 
   factory ReceiptLineDraft.fromDraftJson(Map<String, dynamic> json) {
     final packageQtyOverride = json['packageQtyOverride'] as String?;
+    final originalLineTotal = json['originalLineTotal'] as String?;
     final expiry = json['expiryDate'] as String?;
     final newSelling = json['newSellingPrice'] as String?;
     return ReceiptLineDraft(
@@ -99,6 +105,9 @@ class ReceiptLineDraft {
       ),
       inputQty: Decimal.parse(json['inputQty'] as String),
       inputCost: Decimal.parse(json['inputCost'] as String),
+      originalLineTotal: originalLineTotal == null
+          ? null
+          : Decimal.parse(originalLineTotal),
       expiryDate: expiry == null ? null : DateTime.tryParse(expiry),
       newSellingPrice: newSelling == null ? null : Decimal.parse(newSelling),
     );

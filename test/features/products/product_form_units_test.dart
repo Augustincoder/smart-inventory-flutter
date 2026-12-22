@@ -390,7 +390,7 @@ void main() {
         await tester.enterText(sellingFinder, '12000');
 
         // Scroll to optional expiry date button and pick a date without initial stock
-        final expiryBtn = find.text('Yaroqlilik muddati — srok (ixtiyoriy)');
+        final expiryBtn = find.text('Yaroqlilik muddati (ixtiyoriy)');
         await tester.scrollUntilVisible(
           expiryBtn,
           200,
@@ -408,9 +408,9 @@ void main() {
             '${expectedDate.year.toString().padLeft(4, '0')}-'
             '${expectedDate.month.toString().padLeft(2, '0')}-'
             '${expectedDate.day.toString().padLeft(2, '0')}';
-        expect(find.text('Srok: $expectedStr'), findsOneWidget);
+        expect(find.text('Muddat: $expectedStr'), findsOneWidget);
         expect(
-          find.textContaining("Srok saqlanishi uchun boshlang'ich qoldiqni ham kiriting"),
+          find.textContaining("Yaroqlilik muddati saqlanishi uchun boshlang'ich qoldiqni ham kiriting"),
           findsOneWidget,
         );
 
@@ -424,22 +424,22 @@ void main() {
         await tester.tap(saveBtn);
         await tester.pump();
         expect(
-          find.text("Srok ko'rsatilganda boshlang'ich qoldiq 0 dan katta bo'lishi kerak"),
+          find.text("Yaroqlilik muddati ko'rsatilganda boshlang'ich qoldiq 0 dan katta bo'lishi kerak"),
           findsOneWidget,
         );
         verifyNever(() => mockCatalogApi.createProduct(any()));
 
         // Clear expiry date -> clears cleanly, then re-pick and add initial stock
         await tester.scrollUntilVisible(
-          find.byTooltip('Srokni tozalash'),
+          find.byTooltip('Muddatni tozalash'),
           -150,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(find.byTooltip('Srokni tozalash'));
+        await tester.tap(find.byTooltip('Muddatni tozalash'));
         await tester.pump();
-        expect(find.text('Yaroqlilik muddati — srok (ixtiyoriy)'), findsOneWidget);
+        expect(find.text('Yaroqlilik muddati (ixtiyoriy)'), findsOneWidget);
 
-        await tester.tap(find.text('Yaroqlilik muddati — srok (ixtiyoriy)'));
+        await tester.tap(find.text('Yaroqlilik muddati (ixtiyoriy)'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('OK'));
         await tester.pumpAndSettle();
@@ -454,7 +454,7 @@ void main() {
         await tester.pump();
 
         expect(
-          find.textContaining("Omborga darhol qo'shiladi: +5 dona • Srok: $expectedStr"),
+          find.textContaining("Omborga darhol qo'shiladi: +5 dona • Muddat: $expectedStr"),
           findsOneWidget,
         );
 

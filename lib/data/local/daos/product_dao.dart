@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:decimal/decimal.dart';
 import 'package:drift/drift.dart';
 
+import '../../../core/utils/search_normalizer.dart';
 import '../app_database.dart';
 import '../tables/local_categories.dart';
 import '../tables/local_products.dart';
@@ -41,7 +42,10 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
               ..where((t) => t.deletedAt.isNull())
               ..orderBy([(t) => OrderingTerm.asc(t.name)]))
             .watch();
-    final deltasStream = select(pendingStockDeltas).watch();
+    final deltasStream =
+        (select(pendingStockDeltas)
+              ..where((t) => t.state.isIn(const ['active', 'awaiting_pull'])))
+            .watch();
 
     return _combineLatest2(
       productsStream,
@@ -56,7 +60,11 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
               ..where((t) => t.id.equals(id) & t.deletedAt.isNull()))
             .watchSingleOrNull();
     final deltasStream =
-        (select(pendingStockDeltas)..where((t) => t.productId.equals(id)))
+        (select(pendingStockDeltas)..where(
+              (t) =>
+                  t.productId.equals(id) &
+                  t.state.isIn(const ['active', 'awaiting_pull']),
+            ))
             .watch();
 
     return _combineLatest2(productStream, deltasStream, (product, deltas) {
@@ -80,7 +88,10 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
               )
               ..orderBy([(t) => OrderingTerm.asc(t.name)]))
             .watch();
-    final deltasStream = select(pendingStockDeltas).watch();
+    final deltasStream =
+        (select(pendingStockDeltas)
+              ..where((t) => t.state.isIn(const ['active', 'awaiting_pull'])))
+            .watch();
 
     return _combineLatest2(
       productsStream,
@@ -94,19 +105,44 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
     if (trimmed.isEmpty) {
       return watchActiveProducts();
     }
-    final pattern = '%$trimmed%';
-    final productsStream =
-        (select(localProducts)
-              ..where(
-                (t) =>
-                    t.deletedAt.isNull() &
-                    (t.barcode.equals(trimmed) |
-                        t.shortCode.equals(trimmed) |
-                        t.name.like(pattern)),
-              )
-              ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+    final normalized = SearchNormalizer.normalize(trimmed);
+    final deltasStream =
+        (select(pendingStockDeltas)
+              ..where((t) => t.state.isIn(const ['active', 'awaiting_pull'])))
             .watch();
-    final deltasStream = select(pendingStockDeltas).watch();
+
+    // When query contains an Uzbek apostrophe (e.g. o‘simlik / o'simlik / yog‘),
+    // match across all active products after normalizing apostrophe variants (PERF-02).
+    final Stream<List<LocalProduct>> productsStream;
+    if (normalized.contains("'")) {
+      productsStream = (select(localProducts)
+            ..where((t) => t.deletedAt.isNull())
+            ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+          .watch()
+          .map(
+            (rows) => rows
+                .where(
+                  (p) =>
+                      p.barcode == trimmed ||
+                      p.shortCode == trimmed ||
+                      SearchNormalizer.matches(p.name, normalized),
+                )
+                .toList(growable: false),
+          );
+    } else {
+      final pattern = '%$trimmed%';
+      productsStream =
+          (select(localProducts)
+                ..where(
+                  (t) =>
+                      t.deletedAt.isNull() &
+                      (t.barcode.equals(trimmed) |
+                          t.shortCode.equals(trimmed) |
+                          t.name.like(pattern)),
+                )
+                ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+              .watch();
+    }
 
     return _combineLatest2(
       productsStream,
@@ -133,8 +169,11 @@ class ProductDao extends DatabaseAccessor<AppDatabase> with _$ProductDaoMixin {
     if (matchedProduct == null) return null;
 
     final deltas =
-        await (select(pendingStockDeltas)
-              ..where((t) => t.productId.equals(matchedProduct.id)))
+        await (select(pendingStockDeltas)..where(
+              (t) =>
+                  t.productId.equals(matchedProduct.id) &
+                  t.state.isIn(const ['active', 'awaiting_pull']),
+            ))
             .get();
     var deltaSum = Decimal.zero;
     for (final d in deltas) {

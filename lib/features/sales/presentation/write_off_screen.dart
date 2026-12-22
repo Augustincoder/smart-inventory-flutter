@@ -18,7 +18,16 @@ import '../../scanner/presentation/android_camera_scanner.dart';
 import 'sales_controller.dart';
 
 class WriteOffScreen extends ConsumerStatefulWidget {
-  const WriteOffScreen({super.key});
+  const WriteOffScreen({
+    this.initialProductId,
+    this.initialQty,
+    this.initialReason,
+    super.key,
+  });
+
+  final String? initialProductId;
+  final String? initialQty;
+  final String? initialReason;
 
   @override
   ConsumerState<WriteOffScreen> createState() => _WriteOffScreenState();
@@ -37,6 +46,10 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
 
   @override
   String get draftKey => 'write_off:new';
+
+  @override
+  bool get draftEnabled =>
+      widget.initialProductId == null || widget.initialProductId!.isEmpty;
 
   @override
   Map<String, dynamic> collectDraft() => {
@@ -60,7 +73,24 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
   @override
   void initState() {
     super.initState();
-    unawaited(restoreDraft());
+    final prefillId = widget.initialProductId;
+    if (prefillId != null && prefillId.isNotEmpty) {
+      final qty = widget.initialQty;
+      if (qty != null && qty.trim().isNotEmpty) {
+        final parsed = DecimalUtils.tryParse(qty);
+        _qtyController.text =
+            parsed != null && parsed > Decimal.zero
+                ? DecimalUtils.formatQty(parsed)
+                : qty.trim();
+      }
+      final reason = widget.initialReason;
+      if (reason != null && reason.trim().isNotEmpty) {
+        _noteController.text = reason.trim();
+      }
+      unawaited(_loadProductById(prefillId));
+    } else {
+      unawaited(restoreDraft());
+    }
   }
 
   Future<void> _loadProductById(String id) async {
@@ -327,7 +357,7 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
                       icon: Icons.remove_shopping_cart_outlined,
                       title: 'Tovarni tanlang',
                       subtitle:
-                          'Spisaniya qilish uchun tovarni qidiring yoki skanerlang',
+                          'Hisobdan chiqarish uchun tovarni qidiring yoki skanerlang',
                       actionLabel: AppStringsUz.scannerOpen,
                       onAction: _scanProduct,
                     ),
@@ -434,7 +464,7 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
                               const SizedBox(height: 8),
                               const AppAlertBanner(
                                 message:
-                                    'Diqqat: spisaniyadan keyin qoldiq minusga o\'tadi',
+                                    'Diqqat: hisobdan chiqarishdan keyin qoldiq minusga o\'tadi',
                                 tone: AppAlertTone.warning,
                               ),
                             ],

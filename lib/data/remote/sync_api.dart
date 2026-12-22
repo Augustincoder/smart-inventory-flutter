@@ -217,23 +217,45 @@ class SyncPullResponseDto {
     required this.serverTime,
     required this.categories,
     required this.products,
+    this.isComplete = true,
+    this.expectedProductCount,
   });
 
   final DateTime serverTime;
   final List<SyncCategoryDto> categories;
   final List<SyncProductDto> products;
+  final bool isComplete;
+  final int? expectedProductCount;
 
   factory SyncPullResponseDto.fromJson(Map<String, dynamic> json) {
-    final rawCategories = json['categories'] as List<dynamic>? ?? const [];
-    final rawProducts = json['products'] as List<dynamic>? ?? const [];
+    final rawServerTime = json['server_time'];
+    if (rawServerTime is! String || rawServerTime.isEmpty) {
+      throw const FormatException(
+        'Invalid sync pull response: missing server_time',
+      );
+    }
+    if (!json.containsKey('categories') || json['categories'] is! List) {
+      throw const FormatException(
+        'Invalid sync pull response: missing categories list',
+      );
+    }
+    if (!json.containsKey('products') || json['products'] is! List) {
+      throw const FormatException(
+        'Invalid sync pull response: missing products list',
+      );
+    }
+    final rawCategories = json['categories'] as List<dynamic>;
+    final rawProducts = json['products'] as List<dynamic>;
     return SyncPullResponseDto(
-      serverTime: DateTime.parse(json['server_time'] as String).toUtc(),
+      serverTime: DateTime.parse(rawServerTime).toUtc(),
       categories: rawCategories
           .map((e) => SyncCategoryDto.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
       products: rawProducts
           .map((e) => SyncProductDto.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
+      isComplete: (json['is_complete'] as bool?) ?? true,
+      expectedProductCount: (json['expected_product_count'] as num?)?.toInt(),
     );
   }
 }

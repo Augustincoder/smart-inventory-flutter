@@ -24,6 +24,8 @@ class InvoiceReviewLine {
     this.confidence = 'medium',
     this.warning,
     this.included = true,
+    this.hasInvalidQuantity = false,
+    this.hasInvalidCost = false,
   });
 
   final String lineKey;
@@ -44,8 +46,16 @@ class InvoiceReviewLine {
   final String confidence;
   final String? warning;
   final bool included;
+  final bool hasInvalidQuantity;
+  final bool hasInvalidCost;
 
   bool get isMatched => matchedProductId != null;
+
+  bool get hasValidationError =>
+      hasInvalidQuantity ||
+      hasInvalidCost ||
+      inputQty <= Decimal.zero ||
+      inputCost < Decimal.zero;
 
   Decimal get effectivePackageQty {
     final override = packageQtyOverride;
@@ -118,6 +128,8 @@ class InvoiceReviewLine {
     String? warning,
     bool clearWarning = false,
     bool? included,
+    bool? hasInvalidQuantity,
+    bool? hasInvalidCost,
   }) {
     return InvoiceReviewLine(
       lineKey: lineKey,
@@ -142,6 +154,8 @@ class InvoiceReviewLine {
       confidence: confidence ?? this.confidence,
       warning: clearWarning ? null : (warning ?? this.warning),
       included: included ?? this.included,
+      hasInvalidQuantity: hasInvalidQuantity ?? this.hasInvalidQuantity,
+      hasInvalidCost: hasInvalidCost ?? this.hasInvalidCost,
     );
   }
 
@@ -154,6 +168,12 @@ class InvoiceReviewLine {
         dto.packageSize != null && dto.packageSize! > Decimal.one
             ? dto.packageSize
             : null;
+    final isHighConfidence = dto.confidence.toLowerCase() == 'high';
+    final isValidNumbers =
+        !dto.hasInvalidQuantity &&
+        !dto.hasInvalidCost &&
+        dto.inputQty > Decimal.zero &&
+        dto.inputCost >= Decimal.zero;
     return InvoiceReviewLine(
       lineKey: lineKey,
       rawName: dto.rawName,
@@ -170,7 +190,9 @@ class InvoiceReviewLine {
       inputCost: dto.inputCost,
       confidence: dto.confidence,
       warning: dto.warning,
-      included: true,
+      hasInvalidQuantity: dto.hasInvalidQuantity,
+      hasInvalidCost: dto.hasInvalidCost,
+      included: dto.matchedProductId != null && isHighConfidence && isValidNumbers,
     );
   }
 }

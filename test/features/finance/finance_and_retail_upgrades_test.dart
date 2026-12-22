@@ -1,16 +1,35 @@
 import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smart_inventory_app/core/config/app_config.dart';
+import 'package:smart_inventory_app/data/local/app_database.dart';
 import 'package:smart_inventory_app/data/remote/finance_api.dart';
 import 'package:smart_inventory_app/data/remote/reports_api.dart';
+import 'package:smart_inventory_app/data/remote/sync_api.dart';
 import 'package:smart_inventory_app/features/auth/domain/user_model.dart';
 import 'package:smart_inventory_app/features/auth/presentation/app_router.dart';
 import 'package:smart_inventory_app/features/auth/presentation/auth_controller.dart';
 import 'package:smart_inventory_app/features/finance/presentation/debt_ledger_screen.dart';
 import 'package:smart_inventory_app/features/inventory/domain/receipt_models.dart';
 import 'package:smart_inventory_app/features/inventory/presentation/receipt_line_sheet.dart';
+import 'package:smart_inventory_app/sync/connectivity_watcher.dart';
+
+class _FakeOfflineConnectivity implements ConnectivityWatcher {
+  @override
+  Future<bool> isOnline() async => false;
+
+  @override
+  Stream<bool> get onOnlineChanged => const Stream<bool>.empty();
+}
+
+class _FakeSyncApi implements SyncApi {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _FakeFinanceApi extends FinanceApi {
   _FakeFinanceApi() : super(Dio());
@@ -256,24 +275,31 @@ void main() {
         ReceiptLineDraft? result;
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => ElevatedButton(
-                  onPressed: () async {
-                    result = await showReceiptLineSheet(
-                      context,
-                      productId: 'p1',
-                      productName: 'Choy',
-                      unitType: 'pcs',
-                      packageQty: Decimal.one,
-                      defaultUnitCost: Decimal.fromInt(10000),
-                      sellingPrice: Decimal.fromInt(12000),
-                      initialQty: Decimal.fromInt(2),
-                      initialCost: Decimal.fromInt(12000),
-                    );
-                  },
-                  child: const Text('Open'),
+          ProviderScope(
+            overrides: [
+              authControllerProvider.overrideWith(
+                () => _FakeAuthController(UserRole.owner),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => ElevatedButton(
+                    onPressed: () async {
+                      result = await showReceiptLineSheet(
+                        context,
+                        productId: 'p1',
+                        productName: 'Choy',
+                        unitType: 'pcs',
+                        packageQty: Decimal.one,
+                        defaultUnitCost: Decimal.fromInt(10000),
+                        sellingPrice: Decimal.fromInt(12000),
+                        initialQty: Decimal.fromInt(2),
+                        initialCost: Decimal.fromInt(12000),
+                      );
+                    },
+                    child: const Text('Open'),
+                  ),
                 ),
               ),
             ),
@@ -325,14 +351,26 @@ void main() {
     testWidgets(
       'AppRouter RBAC redirects cashier away from owner finance routes',
       (tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final prefs = await SharedPreferences.getInstance();
+        final db = AppDatabase(NativeDatabase.memory());
         final container = ProviderContainer(
           overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            appDatabaseProvider.overrideWithValue(db),
+            syncApiProvider.overrideWithValue(_FakeSyncApi()),
+            connectivityWatcherProvider.overrideWithValue(
+              _FakeOfflineConnectivity(),
+            ),
             authControllerProvider.overrideWith(
               () => _FakeAuthController(UserRole.cashier),
             ),
           ],
         );
-        addTearDown(container.dispose);
+        addTearDown(() async {
+          container.dispose();
+          await db.close();
+        });
 
         final router = container.read(appRouterProvider);
         await tester.pumpWidget(
@@ -350,6 +388,9 @@ void main() {
         router.go('/owner/inventory/alerts');
         await tester.pumpAndSettle();
         expect(router.routerDelegate.currentConfiguration.uri.path, '/pos');
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
       },
     );
   });

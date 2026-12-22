@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
@@ -31,12 +34,8 @@ import 'invoice_review_screen.dart';
 import 'receipt_line_sheet.dart';
 
 final _negativeStockProductsProvider =
-    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
-      return ref
-          .watch(appDatabaseProvider)
-          .productDao
-          .watchActiveProducts()
-          .map(
+    Provider.autoDispose<AsyncValue<List<ProductWithEffectiveStock>>>((ref) {
+      return ref.watch(activeProductsProvider).whenData(
             (list) => list
                 .where((e) => e.effectiveStock < Decimal.zero)
                 .toList(growable: false),
@@ -56,11 +55,13 @@ class StandaloneStockReceiptScreen extends ConsumerStatefulWidget {
 class _StandaloneStockReceiptScreenState
     extends ConsumerState<StandaloneStockReceiptScreen>
     with DraftFormMixin<StandaloneStockReceiptScreen> {
+  static const _uuid = Uuid();
   final _supplierController = TextEditingController();
   final _searchController = TextEditingController();
   final _paidAmountController = TextEditingController();
   final _picker = ImagePicker();
   final List<ReceiptLineDraft> _lines = <ReceiptLineDraft>[];
+  String _draftEventId = const Uuid().v4();
   String _query = '';
   String _paymentStatus = 'paid';
   bool _submitting = false;
@@ -78,6 +79,7 @@ class _StandaloneStockReceiptScreenState
 
   @override
   Map<String, dynamic> collectDraft() => {
+    'eventId': _draftEventId,
     'supplierNote': _supplierController.text,
     'paymentStatus': _paymentStatus,
     'paidAmount': _paidAmountController.text,
@@ -86,6 +88,10 @@ class _StandaloneStockReceiptScreenState
 
   @override
   void applyDraft(Map<String, dynamic> data) {
+    final savedEventId = data['eventId'] as String?;
+    if (savedEventId != null && savedEventId.trim().isNotEmpty) {
+      _draftEventId = savedEventId.trim();
+    }
     _supplierController.text = (data['supplierNote'] as String?) ?? '';
     _paymentStatus = (data['paymentStatus'] as String?) ?? 'paid';
     final paid = data['paidAmount'] as String?;
@@ -110,11 +116,28 @@ class _StandaloneStockReceiptScreenState
     if (draftEnabled) {
       unawaited(restoreDraft());
     }
+    unawaited(_recoverLostInvoiceImage());
     if (widget.initialProductId != null &&
         widget.initialProductId!.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_openInitialProduct(widget.initialProductId!));
       });
+    }
+  }
+
+  Future<void> _recoverLostInvoiceImage() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final response = await _picker.retrieveLostData();
+      if (response.isEmpty || response.file == null || !mounted) return;
+      final file = response.file!;
+      final filename = file.name.isEmpty ? 'invoice.jpg' : file.name;
+      await _openInvoiceReview(
+        imagePath: file.path,
+        filename: filename,
+      );
+    } catch (_) {
+      // Ignore if platform channel is unavailable (e.g., tests or unsupported OEM).
     }
   }
 
@@ -331,24 +354,34 @@ class _StandaloneStockReceiptScreenState
     );
     if (file == null || !mounted) return;
 
-    final bytes = await file.readAsBytes();
-    if (!mounted) return;
-
     final filename = file.name.isEmpty ? 'invoice.jpg' : file.name;
+    await _openInvoiceReview(
+      imagePath: file.path,
+      filename: filename,
+    );
+  }
+
+  Future<void> _openInvoiceReview({
+    required String imagePath,
+    required String filename,
+  }) async {
     final result = await Navigator.of(context).push<InvoiceReviewResult>(
       MaterialPageRoute<InvoiceReviewResult>(
         builder: (_) => InvoiceReviewScreen(
-          imageBytes: bytes,
+          imagePath: imagePath,
           filename: filename,
           mimeType: _guessMimeType(filename),
+          hasExistingDraftLines: _lines.isNotEmpty,
         ),
       ),
     );
 
     if (result == null || !mounted) return;
     if (result.committed) {
-      await clearDraft();
-      if (mounted) context.go(_backRoute);
+      if (_lines.isEmpty) {
+        await clearDraft();
+        if (mounted) context.go(_backRoute);
+      }
       return;
     }
 
@@ -378,6 +411,7 @@ class _StandaloneStockReceiptScreenState
             paidAmount: _paymentStatus == 'partial'
                 ? DecimalUtils.tryParse(_paidAmountController.text)
                 : null,
+            eventId: _draftEventId,
           );
       if (!mounted) return;
       if (result.status == ReceiptSubmitStatus.syncError) {
@@ -395,6 +429,7 @@ class _StandaloneStockReceiptScreenState
       final msg = result.status == ReceiptSubmitStatus.synced
           ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
           : AppStringsUz.receiptSavedSuccess;
+      _draftEventId = _uuid.v4();
       await clearDraft();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -445,7 +480,7 @@ class _StandaloneStockReceiptScreenState
             onBack: _handleBack,
             trailing: FilledButton.tonalIcon(
               style: FilledButton.styleFrom(
-                minimumSize: const Size(48, 40),
+                minimumSize: const Size(48, 48),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 8,
@@ -524,7 +559,7 @@ class _StandaloneStockReceiptScreenState
                           const Text(
                             "Manfiy qoldiqlar — tez qo'shish:",
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.crimsonInk,
                             ),
@@ -738,7 +773,7 @@ class _StandaloneStockReceiptScreenState
                                             StatusPill(
                                               icon: Icons.event_outlined,
                                               label:
-                                                  'Srok: ${line.expiryDate!.year}-${line.expiryDate!.month.toString().padLeft(2, '0')}-${line.expiryDate!.day.toString().padLeft(2, '0')}',
+                                                  'Muddat: ${line.expiryDate!.year}-${line.expiryDate!.month.toString().padLeft(2, '0')}-${line.expiryDate!.day.toString().padLeft(2, '0')}',
                                               tone: StatusTone.neutral,
                                             ),
                                           if (line.newSellingPrice != null)
@@ -842,14 +877,16 @@ class _StandaloneStockReceiptScreenState
                         if (totalCost > Decimal.zero) ...[
                           const SizedBox(height: 4),
                           Text(
-                            partialPaid >= totalCost
-                                ? "To'langan summa jami summadan kam bo'lishi kerak"
-                                : 'Postavshikka qarz: ${DecimalUtils.formatUzs(remainingDebt)}',
+                            (partialPaid <= Decimal.zero ||
+                                    partialPaid >= totalCost)
+                                ? "To'langan summa 0 dan katta va jami summadan kam bo'lishi kerak"
+                                : 'Yetkazib beruvchiga qarz: ${DecimalUtils.formatUzs(remainingDebt)}',
                             style: AppTypography.tabular(
                               TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: partialPaid >= totalCost
+                                color: (partialPaid <= Decimal.zero ||
+                                        partialPaid >= totalCost)
                                     ? AppColors.crimsonInk
                                     : AppColors.amberInk,
                               ),
@@ -857,6 +894,14 @@ class _StandaloneStockReceiptScreenState
                           ),
                         ],
                       ],
+                      const SizedBox(height: 10),
+                    ] else ...[
+                      const AppAlertBanner(
+                        message:
+                            'Sotuvchi kirimi "to\'lanmagan / egasi tekshirishi kutilmoqda" holatida saqlanadi.',
+                        tone: AppAlertTone.info,
+                        icon: Icons.info_outline_rounded,
+                      ),
                       const SizedBox(height: 10),
                     ],
                     Row(
@@ -884,9 +929,21 @@ class _StandaloneStockReceiptScreenState
                           ),
                         ),
                         TactilePress(
-                          enabled: _lines.isNotEmpty && !_submitting,
+                          enabled:
+                              _lines.isNotEmpty &&
+                              !_submitting &&
+                              (!isOwner ||
+                                  _paymentStatus != 'partial' ||
+                                  (partialPaid > Decimal.zero &&
+                                      partialPaid < totalCost)),
                           child: FilledButton(
-                            onPressed: _lines.isEmpty || _submitting
+                            onPressed:
+                                _lines.isEmpty ||
+                                    _submitting ||
+                                    (isOwner &&
+                                        _paymentStatus == 'partial' &&
+                                        (partialPaid <= Decimal.zero ||
+                                            partialPaid >= totalCost))
                                 ? null
                                 : _saveReceipt,
                             child: _submitting

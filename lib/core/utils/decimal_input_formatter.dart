@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 class DecimalTextInputFormatter extends TextInputFormatter {
   DecimalTextInputFormatter({this.decimalRange = 2})
     : assert(decimalRange >= 0),
-      _pattern = RegExp('^\\d*[.,]?\\d{0,$decimalRange}\$');
+      _pattern = decimalRange == 0
+          ? RegExp(r'^\d*$')
+          : RegExp('^\\d*[.,]?\\d{0,$decimalRange}\$');
 
   final int decimalRange;
   final RegExp _pattern;

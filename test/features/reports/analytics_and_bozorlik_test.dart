@@ -236,8 +236,9 @@ void main() {
         expect(find.text('7 kun'), findsOneWidget);
         expect(find.text('Coca-Cola 1.5L'), findsOneWidget);
         expect(find.text('Tugagan (0) — sotuv to\'xtagan'), findsOneWidget);
-        // Category and ABC class share the trailing column of the row.
-        expect(find.text('Ichimliklar · A'), findsOneWidget);
+        // ABC class is hidden from the main card (SHOP-04).
+        expect(find.text('Ichimliklar'), findsOneWidget);
+        expect(find.text('Ichimliklar · A'), findsNothing);
         expect(find.text("180 000 so'm"), findsOneWidget);
 
         // Coverage horizon is still one tap away through the compact pill.
@@ -483,7 +484,7 @@ void main() {
         await tester.pump();
 
         expect(find.text('↑ +18.5%'), findsOneWidget);
-        expect(find.text('30% marja'), findsOneWidget);
+        expect(find.text('30% yalpi marja'), findsOneWidget);
         expect(
           find.text("Sotuv o'sishi: Tushum +12.0% ga oshdi."),
           findsOneWidget,

@@ -50,7 +50,7 @@ abstract final class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? AppColors.inkPrimary : AppColors.inkMuted,
           );
@@ -91,6 +91,12 @@ abstract final class AppTheme {
           foregroundColor: AppColors.brandSlate,
           minimumSize: const Size(48, 48),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          tapTargetSize: MaterialTapTargetSize.padded,
         ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(

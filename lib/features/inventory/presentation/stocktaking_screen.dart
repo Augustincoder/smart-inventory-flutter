@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
@@ -21,12 +22,8 @@ import '../../scanner/presentation/android_camera_scanner.dart';
 import 'inventory_controller.dart';
 
 final _stocktakingNegativeProvider =
-    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
-      return ref
-          .watch(appDatabaseProvider)
-          .productDao
-          .watchActiveProducts()
-          .map(
+    Provider.autoDispose<AsyncValue<List<ProductWithEffectiveStock>>>((ref) {
+      return ref.watch(activeProductsProvider).whenData(
             (list) => list
                 .where((e) => e.effectiveStock < Decimal.zero)
                 .toList(growable: false),
@@ -50,8 +47,13 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
   final _looseCountController = TextEditingController();
   final _noteController = TextEditingController(text: 'Reviziya');
 
+  static const _uuid = Uuid();
   String _query = '';
   ProductWithEffectiveStock? _selected;
+  int? _expectedVersion;
+  Decimal? _baselineStock;
+  DateTime? _countedAt;
+  String _idempotencyKey = 'adj-${const Uuid().v4()}';
   String? _errorText;
   bool _submitting = false;
   int _auditedCount = 0;
@@ -66,6 +68,10 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
   void _selectProduct(ProductWithEffectiveStock entry) {
     setState(() {
       _selected = entry;
+      _expectedVersion = entry.product.version;
+      _baselineStock = entry.effectiveStock;
+      _countedAt = DateTime.now().toUtc();
+      _idempotencyKey = 'adj-${_uuid.v4()}';
       _query = '';
       _searchController.clear();
       _actualController.clear();
@@ -81,6 +87,9 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
     unawaited(HapticFeedback.selectionClick());
     setState(() {
       _selected = null;
+      _expectedVersion = null;
+      _baselineStock = null;
+      _countedAt = null;
       _actualController.clear();
       _packCountController.clear();
       _looseCountController.clear();
@@ -100,6 +109,7 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
     final nextRaw = DecimalUtils.roundQty(current + delta);
     final next = nextRaw < Decimal.zero ? Decimal.zero : nextRaw;
     _actualController.text = DecimalUtils.formatQty(next);
+    _countedAt = DateTime.now().toUtc();
     setState(() => _errorText = null);
     scheduleDraftSave();
   }
@@ -107,6 +117,10 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
   @override
   Map<String, dynamic> collectDraft() => {
     'selectedProductId': _selected?.product.id,
+    'expectedVersion': _expectedVersion,
+    'baselineStock': _baselineStock?.toString(),
+    'countedAt': _countedAt?.toIso8601String(),
+    'idempotencyKey': _idempotencyKey,
     'actual': _actualController.text,
     'packCount': _packCountController.text,
     'looseCount': _looseCountController.text,
@@ -117,6 +131,15 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
 
   @override
   void applyDraft(Map<String, dynamic> data) {
+    final savedIdemp = data['idempotencyKey'] as String?;
+    if (savedIdemp != null && savedIdemp.isNotEmpty) {
+      _idempotencyKey = savedIdemp;
+    }
+    _expectedVersion = data['expectedVersion'] as int?;
+    final rawBase = data['baselineStock'] as String?;
+    _baselineStock = rawBase == null ? null : Decimal.tryParse(rawBase);
+    final rawCounted = data['countedAt'] as String?;
+    _countedAt = rawCounted == null ? null : DateTime.tryParse(rawCounted);
     final actual = data['actual'] as String?;
     if (actual != null && actual.isNotEmpty) _actualController.text = actual;
     final packCount = data['packCount'] as String?;
@@ -170,6 +193,7 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
       (packs * selected.product.packageQty) + loose,
     );
     _actualController.text = DecimalUtils.formatQty(total);
+    _countedAt = DateTime.now().toUtc();
     setState(() => _errorText = null);
     scheduleDraftSave();
   }
@@ -181,7 +205,12 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
         .watchProductById(id)
         .first;
     if (entry != null && mounted) {
-      setState(() => _selected = entry);
+      setState(() {
+        _selected = entry;
+        _expectedVersion ??= entry.product.version;
+        _baselineStock ??= entry.effectiveStock;
+        _countedAt ??= DateTime.now().toUtc();
+      });
     }
   }
 
@@ -229,6 +258,10 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
             productId: selected.product.id,
             actualQty: actual,
             note: _noteController.text,
+            idempotencyKey: _idempotencyKey,
+            expectedVersion: _expectedVersion,
+            baselineStock: _baselineStock,
+            countedAt: _countedAt,
           );
       if (!mounted) return;
       unawaited(HapticFeedback.mediumImpact());
@@ -244,6 +277,10 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
       setState(() {
         _auditedCount += 1;
         _selected = null;
+        _expectedVersion = null;
+        _baselineStock = null;
+        _countedAt = null;
+        _idempotencyKey = 'adj-${_uuid.v4()}';
         _actualController.clear();
         _packCountController.clear();
         _looseCountController.clear();
@@ -254,8 +291,21 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
       });
       await clearDraft();
     } on InventoryOperationException catch (e) {
+      // Refresh selected product snapshot on conflict so user sees fresh stock (INV-09).
+      final fresh = await ref
+          .read(appDatabaseProvider)
+          .productDao
+          .watchProductById(selected.product.id)
+          .first;
       if (mounted) {
         setState(() {
+          if (fresh != null) {
+            _selected = fresh;
+            _expectedVersion = fresh.product.version;
+            _baselineStock = fresh.effectiveStock;
+            _countedAt = DateTime.now().toUtc();
+            _idempotencyKey = 'adj-${_uuid.v4()}';
+          }
           _errorText = e.message;
           _submitting = false;
         });
@@ -509,7 +559,7 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                                         const Text(
                                           AppStringsUz.systemStockLabel,
                                           style: TextStyle(
-                                            fontSize: 11.5,
+                                            fontSize: 12,
                                             color: AppColors.inkSecondary,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -552,7 +602,7 @@ class _StocktakingScreenState extends ConsumerState<StocktakingScreen>
                                         const Text(
                                           AppStringsUz.diffLabel,
                                           style: TextStyle(
-                                            fontSize: 11.5,
+                                            fontSize: 12,
                                             color: AppColors.inkSecondary,
                                             fontWeight: FontWeight.w600,
                                           ),

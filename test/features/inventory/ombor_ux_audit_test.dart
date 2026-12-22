@@ -166,7 +166,7 @@ void main() {
       expect(find.text(AppStringsUz.newProductButton), findsOneWidget);
       expect(find.text('Kirim'), findsOneWidget);
       expect(find.text('Reviziya'), findsOneWidget);
-      expect(find.text('Srok / Qarz'), findsOneWidget);
+      expect(find.text('Muddat / Qarz'), findsOneWidget);
 
       // Sort pill cycles cleanly
       expect(find.text('Saralash: A–Z'), findsOneWidget);
@@ -270,7 +270,7 @@ void main() {
       await tester.tap(addBtn);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Srok: '), findsOneWidget);
+      expect(find.textContaining('Muddat: '), findsOneWidget);
 
       await disposeTreeAndCloseDb(tester);
     },
@@ -393,7 +393,7 @@ void main() {
       expect(find.text('Sut 1L (Tabiiy)'), findsOneWidget);
       expect(find.text('1 ta muddati yaqin'), findsOneWidget);
 
-      await tester.tap(find.text('Postavshik qarzlari'));
+      await tester.tap(find.text('Yetkazib beruvchi qarzlari'));
       await tester.pumpAndSettle();
 
       expect(find.text('1 ta ochiq qarz'), findsOneWidget);

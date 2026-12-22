@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:decimal/decimal.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,14 +9,23 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/financial_error_helper.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/money_input_formatter.dart';
+import '../../../core/utils/phone_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
+import '../../../data/local/app_database.dart';
+import '../../../data/local/daos/sales_dao.dart';
 import '../../../data/remote/finance_api.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
+
+final pendingOfflineDebtSummaryProvider =
+    StreamProvider.autoDispose<PendingDebtSummary>((ref) {
+      return ref.watch(appDatabaseProvider).salesDao.watchPendingDebtSummary();
+    });
 
 class DebtLedgerScreen extends ConsumerStatefulWidget {
   const DebtLedgerScreen({super.key});
@@ -25,6 +36,8 @@ class DebtLedgerScreen extends ConsumerStatefulWidget {
 
 class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
   final _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  int _loadSeq = 0;
   bool _onlyWithBalance = true;
   bool _loading = true;
   String? _error;
@@ -38,11 +51,21 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
+  void _onSearchChanged(String _) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) unawaited(_load());
+    });
+  }
+
   Future<void> _load() async {
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
@@ -56,13 +79,13 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                 : _searchController.text.trim(),
             onlyWithBalance: _onlyWithBalance,
           );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _data = res;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _error = e is ApiException ? e.message : AppStringsUz.unknownError;
         _loading = false;
@@ -84,11 +107,17 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
 
   Future<void> _openCustomerDetail(DebtCustomerDto customer) async {
     var mutated = false;
+    final pendingSummary = ref
+        .read(pendingOfflineDebtSummaryProvider)
+        .asData
+        ?.value;
+    final pendingAmount = pendingSummary?.amountByCustomerId[customer.id];
     final changed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _DebtCustomerDetailSheet(
         customer: customer,
+        pendingOfflineAmount: pendingAmount,
         onMutated: () => mutated = true,
       ),
     );
@@ -104,6 +133,10 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
     final totalReceivable = _data?.totalReceivable ?? Decimal.zero;
     final isOwner =
         ref.watch(authControllerProvider).user?.role == UserRole.owner;
+    final pendingSummary = ref
+        .watch(pendingOfflineDebtSummaryProvider)
+        .asData
+        ?.value;
 
     final body = Material(
       color: AppColors.canvas,
@@ -201,7 +234,7 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                         ),
                         const Text(
                           'Mijoz',
-                          style: TextStyle(color: Colors.white70, fontSize: 11),
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
                         ),
                       ],
                     ),
@@ -210,6 +243,17 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
               ),
             ),
           ),
+          if (pendingSummary != null && pendingSummary.count > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              child: AppAlertBanner(
+                tone: AppAlertTone.info,
+                icon: Icons.cloud_upload_outlined,
+                message:
+                    'Sinxronlanmagan ${pendingSummary.count} ta oflayn nasiya sotuvi '
+                    '(${DecimalUtils.formatUzs(pendingSummary.totalAmount)}) — sinxronlangach balansga qo\'shiladi.',
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Row(
@@ -217,8 +261,11 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                 Expanded(
                   child: TextField(
                     controller: _searchController,
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) => _load(),
+                    onChanged: _onSearchChanged,
+                    onSubmitted: (_) {
+                      _searchDebounce?.cancel();
+                      unawaited(_load());
+                    },
                     decoration: InputDecoration(
                       hintText: 'Ism yoki telefon bo\'yicha qidirish',
                       prefixIcon: const Icon(Icons.search, size: 20),
@@ -232,8 +279,9 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                           ? IconButton(
                               icon: const Icon(Icons.clear, size: 18),
                               onPressed: () {
+                                _searchDebounce?.cancel();
                                 _searchController.clear();
-                                _load();
+                                unawaited(_load());
                               },
                             )
                           : null,
@@ -246,7 +294,7 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                   label: const Text('Faqat qarzdorlar'),
                   onSelected: (v) {
                     setState(() => _onlyWithBalance = v);
-                    _load();
+                    unawaited(_load());
                   },
                 ),
               ],
@@ -292,6 +340,17 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                       itemBuilder: (context, index) {
                         final c = customers[index];
                         final hasDebt = c.currentBalance > Decimal.zero;
+                        final pendingAmt =
+                            pendingSummary?.amountByCustomerId[c.id];
+                        final formattedPhone = PhoneUtils.formatDisplay(c.phone);
+                        final isOverLimit =
+                            c.creditLimit != null &&
+                            c.creditLimit! > Decimal.zero &&
+                            c.currentBalance > c.creditLimit!;
+                        final isOverdue =
+                            hasDebt &&
+                            c.dueDate != null &&
+                            c.dueDate!.isBefore(DateTime.now());
                         return Material(
                           color: AppColors.surface,
                           borderRadius: BorderRadius.circular(AppRadius.md),
@@ -304,7 +363,11 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                                 borderRadius: BorderRadius.circular(
                                   AppRadius.md,
                                 ),
-                                border: Border.all(color: AppColors.border),
+                                border: Border.all(
+                                  color: isOverdue || isOverLimit
+                                      ? AppColors.crimsonBorder
+                                      : AppColors.border,
+                                ),
                               ),
                               child: Row(
                                 children: [
@@ -338,10 +401,9 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                                             color: AppColors.inkPrimary,
                                           ),
                                         ),
-                                        if (c.phone != null &&
-                                            c.phone!.isNotEmpty)
+                                        if (formattedPhone.isNotEmpty)
                                           Text(
-                                            c.phone!,
+                                            formattedPhone,
                                             style: const TextStyle(
                                               fontSize: 12,
                                               color: AppColors.inkMuted,
@@ -358,6 +420,35 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                                               color: AppColors.inkSecondary,
                                             ),
                                           ),
+                                        if (pendingAmt != null &&
+                                            pendingAmt > Decimal.zero ||
+                                            isOverdue ||
+                                            isOverLimit) ...[
+                                          const SizedBox(height: 4),
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 4,
+                                            children: [
+                                              if (pendingAmt != null &&
+                                                  pendingAmt > Decimal.zero)
+                                                StatusPill(
+                                                  label:
+                                                      'Oflayn +${DecimalUtils.formatUzs(pendingAmt, withSuffix: false)}',
+                                                  tone: StatusTone.brand,
+                                                ),
+                                              if (isOverdue)
+                                                const StatusPill(
+                                                  label: 'Muddati o\'tgan',
+                                                  tone: StatusTone.danger,
+                                                ),
+                                              if (isOverLimit)
+                                                const StatusPill(
+                                                  label: 'Limitdan oshgan',
+                                                  tone: StatusTone.danger,
+                                                ),
+                                            ],
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -380,7 +471,7 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                                       const Text(
                                         'Batafsil >',
                                         style: TextStyle(
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           color: AppColors.inkMuted,
                                         ),
                                       ),
@@ -418,10 +509,12 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
 class _DebtCustomerDetailSheet extends ConsumerStatefulWidget {
   const _DebtCustomerDetailSheet({
     required this.customer,
+    this.pendingOfflineAmount,
     this.onMutated,
   });
 
   final DebtCustomerDto customer;
+  final Decimal? pendingOfflineAmount;
   final VoidCallback? onMutated;
 
   @override
@@ -497,6 +590,7 @@ class _DebtCustomerDetailSheetState
   Widget build(BuildContext context) {
     final customer = _detail?.customer ?? widget.customer;
     final entries = _detail?.entries ?? const <DebtLedgerEntryDto>[];
+    final pendingAmt = widget.pendingOfflineAmount;
 
     return SafeArea(
       child: DraggableScrollableSheet(
@@ -542,6 +636,16 @@ class _DebtCustomerDetailSheetState
                   ],
                 ),
               ),
+              if (pendingAmt != null && pendingAmt > Decimal.zero)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: AppAlertBanner(
+                    tone: AppAlertTone.info,
+                    icon: Icons.cloud_upload_outlined,
+                    message:
+                        'Oflayn navbatda +${DecimalUtils.formatUzs(pendingAmt)} nasiya sotuvi bor (sinxronlangach balansga qo\'shiladi).',
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
@@ -591,7 +695,7 @@ class _DebtCustomerDetailSheetState
                             'charge' => 'Nasiya qo\'shildi',
                             'adjustment' =>
                               isReduction
-                                  ? 'Qaytarish (Vozvrat)'
+                                  ? 'Qaytarish'
                                   : 'Boshlang\'ich qarz / Tuzatish',
                             _ =>
                               isReduction
@@ -641,7 +745,7 @@ class _DebtCustomerDetailSheetState
                                         '${e.occurredAt.toLocal().year}-${e.occurredAt.toLocal().month.toString().padLeft(2, '0')}-${e.occurredAt.toLocal().day.toString().padLeft(2, '0')} '
                                         '${e.occurredAt.toLocal().hour.toString().padLeft(2, '0')}:${e.occurredAt.toLocal().minute.toString().padLeft(2, '0')}',
                                         style: const TextStyle(
-                                          fontSize: 11,
+                                          fontSize: 12,
                                           color: AppColors.inkMuted,
                                         ),
                                       ),
@@ -663,7 +767,7 @@ class _DebtCustomerDetailSheetState
                                     Text(
                                       'Qoldiq: ${DecimalUtils.formatUzs(e.balanceAfter)}',
                                       style: const TextStyle(
-                                        fontSize: 11,
+                                        fontSize: 12,
                                         color: AppColors.inkMuted,
                                       ),
                                     ),
@@ -716,6 +820,12 @@ class _CreateDebtCustomerDialogState
       setState(() => _error = 'Mijoz ismini kiriting');
       return;
     }
+    final phoneErr = PhoneUtils.validateUzPhone(_phoneCtrl.text);
+    if (phoneErr != null) {
+      setState(() => _error = phoneErr);
+      return;
+    }
+    final normalizedPhone = PhoneUtils.normalizeUzPhone(_phoneCtrl.text);
     final opening = DecimalUtils.tryParse(_openingCtrl.text);
     setState(() {
       _saving = true;
@@ -726,7 +836,7 @@ class _CreateDebtCustomerDialogState
           .read(financeApiProvider)
           .createDebtCustomer(
             fullName: name,
-            phone: _phoneCtrl.text.trim().isEmpty ? null : _phoneCtrl.text.trim(),
+            phone: normalizedPhone,
             note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
             openingBalance: opening,
           );
@@ -815,6 +925,7 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
   late final TextEditingController _amountCtrl;
   final _noteCtrl = TextEditingController();
   final _idempotencyKey = const Uuid().v4();
+  late Decimal _currentBalance;
   String _method = 'cash';
   bool _saving = false;
   String? _error;
@@ -822,18 +933,27 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
   @override
   void initState() {
     super.initState();
+    _currentBalance = widget.customer.currentBalance;
     _amountCtrl = TextEditingController(
       text: MoneyInputFormatter.format(
-        DecimalUtils.toInputMoneyString(widget.customer.currentBalance),
+        DecimalUtils.toInputMoneyString(_currentBalance),
       ),
     );
+    _amountCtrl.addListener(_onAmountChanged);
   }
 
   @override
   void dispose() {
+    _amountCtrl.removeListener(_onAmountChanged);
     _amountCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
+  }
+
+  void _onAmountChanged() {
+    if (mounted) {
+      setState(() => _error = null);
+    }
   }
 
   Future<void> _submit() async {
@@ -843,10 +963,10 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
       setState(() => _error = 'To\'g\'ri summa kiriting');
       return;
     }
-    if (amount > widget.customer.currentBalance) {
+    if (amount > _currentBalance) {
       setState(
         () => _error =
-            'To\'lov joriy qarzdan (${DecimalUtils.formatUzs(widget.customer.currentBalance)}) oshmasligi kerak',
+            'To\'lov joriy qarzdan (${DecimalUtils.formatUzs(_currentBalance)}) oshmasligi kerak',
       );
       return;
     }
@@ -855,21 +975,35 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
       _error = null;
     });
     try {
-      await ref
-          .read(financeApiProvider)
-          .payDebt(
-            customerId: widget.customer.id,
-            idempotencyKey: _idempotencyKey,
-            amount: amount,
-            paymentMethod: _method,
-            note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
-          );
+      final api = ref.read(financeApiProvider);
+      // Verify fresh server balance before applying payment (DEBT-06).
+      final fresh = await api.getDebtCustomerDetail(widget.customer.id);
+      if (!mounted) return;
+      if (fresh.customer.currentBalance != _currentBalance &&
+          amount > fresh.customer.currentBalance) {
+        setState(() {
+          _currentBalance = fresh.customer.currentBalance;
+          _saving = false;
+          _error =
+              'Mijoz qarzi yangilandi (${DecimalUtils.formatUzs(_currentBalance)}). Summani tekshiring.';
+        });
+        return;
+      }
+      _currentBalance = fresh.customer.currentBalance;
+
+      await api.payDebt(
+        customerId: widget.customer.id,
+        idempotencyKey: _idempotencyKey,
+        amount: amount,
+        paymentMethod: _method,
+        note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+      );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
+        _error = formatFinancialError(e);
       });
     }
   }
@@ -877,10 +1011,16 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
   @override
   Widget build(BuildContext context) {
     final half = DecimalUtils.divideAndRound(
-      widget.customer.currentBalance,
+      _currentBalance,
       Decimal.fromInt(2),
       2,
     );
+    final parsed = DecimalUtils.tryParse(_amountCtrl.text);
+    final remainingAfter =
+        parsed != null && parsed > Decimal.zero
+            ? DecimalUtils.roundMoney(_currentBalance - parsed)
+            : null;
+
     return PopScope(
       canPop: !_saving,
       child: AlertDialog(
@@ -891,7 +1031,7 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Joriy qarz: ${DecimalUtils.formatUzs(widget.customer.currentBalance)}',
+                'Joriy qarz: ${DecimalUtils.formatUzs(_currentBalance)}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 10),
@@ -910,9 +1050,7 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
                     label: const Text('To\'liq'),
                     onPressed: () {
                       _amountCtrl.text = MoneyInputFormatter.format(
-                        DecimalUtils.toInputMoneyString(
-                          widget.customer.currentBalance,
-                        ),
+                        DecimalUtils.toInputMoneyString(_currentBalance),
                       );
                     },
                   ),
@@ -924,6 +1062,37 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
                 labelText: 'To\'lov summasi',
                 suffixText: "so'm",
               ),
+              if (remainingAfter != null) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: remainingAfter < Decimal.zero
+                        ? AppColors.crimsonBg
+                        : remainingAfter == Decimal.zero
+                        ? AppColors.emeraldBg
+                        : AppColors.amberBg,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                  ),
+                  child: Text(
+                    remainingAfter < Decimal.zero
+                        ? 'Summa qarzdan ${DecimalUtils.formatUzs(remainingAfter.abs())} ortiq'
+                        : remainingAfter == Decimal.zero
+                        ? 'To\'lovdan keyingi qoldiq: 0 so\'m (to\'liq yopiladi)'
+                        : 'To\'lovdan keyingi qoldiq: ${DecimalUtils.formatUzs(remainingAfter)}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: remainingAfter < Decimal.zero
+                          ? AppColors.crimsonInk
+                          : remainingAfter == Decimal.zero
+                          ? AppColors.emeraldInk
+                          : AppColors.amberInk,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               SegmentedButton<String>(
                 segments: const [

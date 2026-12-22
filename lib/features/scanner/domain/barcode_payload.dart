@@ -71,6 +71,22 @@ abstract final class BarcodePayload {
     return 'QR kod matni - shtrix-kod emas';
   }
 
+  static final RegExp _controlChars = RegExp(r'[\x00-\x1F\x7F]');
+
+  /// Validates a QR payload when the user explicitly turns on QR mode (`SCAN-04`).
+  static bool isSafeQrPayload(String raw) {
+    final code = raw.trim();
+    if (code.isEmpty || code.length > maxLength) return false;
+    if (_controlChars.hasMatch(code)) return false;
+    if ((code.startsWith('{') && code.endsWith('}')) ||
+        (code.startsWith('[') && code.endsWith(']'))) {
+      return false;
+    }
+    final whitespaceRuns = RegExp(r'\s+').allMatches(code).length;
+    if (whitespaceRuns > 1) return false;
+    return true;
+  }
+
   /// Prioritizes 1D retail barcodes when a label has both a barcode and a QR
   /// code in the same camera frame.
   static BarcodeFrameDecision selectFromCandidates(
@@ -95,7 +111,12 @@ abstract final class BarcodePayload {
 
     // Pass 2: no valid 1D barcode found in this frame.
     if (allowQr) {
-      return BarcodeFrameDecision(acceptedCode: firstNonEmptyRaw);
+      if (isSafeQrPayload(firstNonEmptyRaw)) {
+        return BarcodeFrameDecision(acceptedCode: firstNonEmptyRaw);
+      }
+      return const BarcodeFrameDecision(
+        rejectionHint: 'QR kod juda uzun yoki yaroqsiz formatda',
+      );
     }
 
     return BarcodeFrameDecision(

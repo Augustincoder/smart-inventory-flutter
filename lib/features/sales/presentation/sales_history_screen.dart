@@ -9,9 +9,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/business_clock.dart';
+import '../../../core/utils/business_date_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
-import '../../../data/local/app_database.dart';
+import '../../../data/local/daos/sales_dao.dart';
 import '../../../data/remote/sales_api.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -30,11 +32,15 @@ class SalesHistoryScreen extends ConsumerStatefulWidget {
   const SalesHistoryScreen({
     this.initialPayment,
     this.initialPeriod,
+    this.initialDateFrom,
+    this.initialDateTo,
     super.key,
   });
 
   final String? initialPayment;
   final String? initialPeriod;
+  final String? initialDateFrom;
+  final String? initialDateTo;
 
   @override
   ConsumerState<SalesHistoryScreen> createState() => _SalesHistoryScreenState();
@@ -47,6 +53,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   Timer? _searchDebounce;
 
   int _requestSeq = 0;
+  int _remoteOffset = 0;
 
   bool _loadingRemote = true;
   bool _loadingMore = false;
@@ -61,12 +68,17 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     _searchController.text = ref.read(salesHistoryFilterProvider).searchQuery;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (widget.initialPeriod != null || widget.initialPayment != null) {
+      if (widget.initialPeriod != null ||
+          widget.initialPayment != null ||
+          widget.initialDateFrom != null ||
+          widget.initialDateTo != null) {
         ref
             .read(salesHistoryFilterProvider.notifier)
             .applyInitialRouteFilters(
               initialPeriod: widget.initialPeriod,
               initialPayment: widget.initialPayment,
+              initialDateFrom: widget.initialDateFrom,
+              initialDateTo: widget.initialDateTo,
             );
         _searchController.clear();
       }
@@ -77,9 +89,16 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   @override
   void didUpdateWidget(covariant SalesHistoryScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ((oldWidget.initialPayment != widget.initialPayment ||
-            oldWidget.initialPeriod != widget.initialPeriod) &&
-        (widget.initialPayment != null || widget.initialPeriod != null)) {
+    final changed =
+        oldWidget.initialPayment != widget.initialPayment ||
+        oldWidget.initialPeriod != widget.initialPeriod ||
+        oldWidget.initialDateFrom != widget.initialDateFrom ||
+        oldWidget.initialDateTo != widget.initialDateTo;
+    if (changed &&
+        (widget.initialPayment != null ||
+            widget.initialPeriod != null ||
+            widget.initialDateFrom != null ||
+            widget.initialDateTo != null)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ref
@@ -87,6 +106,8 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
             .applyInitialRouteFilters(
               initialPeriod: widget.initialPeriod,
               initialPayment: widget.initialPayment,
+              initialDateFrom: widget.initialDateFrom,
+              initialDateTo: widget.initialDateTo,
             );
         _searchController.clear();
         unawaited(_loadRemote(reset: true));
@@ -102,8 +123,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   }
 
   (DateTime, DateTime) _resolveRange(SalesHistoryFilterState filter) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+    final today = BusinessClock.todayTashkent();
     return switch (filter.period) {
       SalesPeriod.today => (today, today),
       SalesPeriod.yesterday => (
@@ -132,7 +152,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     final seq = ++_requestSeq;
     final filter = ref.read(salesHistoryFilterProvider);
     final (from, to) = _resolveRange(filter);
-    final offset = reset ? 0 : _remoteSales.length;
+    final offset = reset ? 0 : _remoteOffset;
 
     try {
       final rows = await ref
@@ -149,8 +169,20 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
       final mapped = rows
           .map(SaleRecordSummary.fromRemote)
           .toList(growable: false);
+      final List<SaleRecordSummary> nextList;
+      if (reset) {
+        nextList = mapped;
+        _remoteOffset = rows.length;
+      } else {
+        final seenIds = _remoteSales.map((r) => r.id).toSet();
+        final deduped = mapped
+            .where((r) => seenIds.add(r.id))
+            .toList(growable: false);
+        nextList = [..._remoteSales, ...deduped];
+        _remoteOffset += rows.length;
+      }
       setState(() {
-        _remoteSales = reset ? mapped : [..._remoteSales, ...mapped];
+        _remoteSales = nextList;
         _hasMore = rows.length >= _pageSize;
         _isOfflineFallback = false;
         _loadingRemote = false;
@@ -195,7 +227,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     DateTime? customFrom;
     DateTime? customTo;
     if (period == SalesPeriod.custom) {
-      final now = DateTime.now();
+      final now = BusinessClock.todayTashkent();
       final initialRange =
           filter.customFrom != null && filter.customTo != null
           ? DateTimeRange(start: filter.customFrom!, end: filter.customTo!)
@@ -326,15 +358,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   }
 
   String _dateHeader(DateTime utc) {
-    final local = utc.toLocal();
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final target = DateTime(local.year, local.month, local.day);
-    if (target == today) return AppStringsUz.todayLabel;
-    if (target == today.subtract(const Duration(days: 1))) {
-      return AppStringsUz.yesterdayLabel;
-    }
-    return DateFormat('dd.MM.yyyy').format(local);
+    return BusinessDateFormatter.formatUzDayHeading(utc);
   }
 
   String _paymentLabel(String raw) {
@@ -359,21 +383,22 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
   }
 
   List<SaleRecordSummary> _mergeSales(
-    List<LocalSale> localSales,
+    List<LocalSaleWithStatus> localSales,
     SalesHistoryFilterState filter,
   ) {
     final (from, to) = _resolveRange(filter);
-    final startLocal = DateTime(from.year, from.month, from.day);
-    final endLocal = DateTime(to.year, to.month, to.day, 23, 59, 59, 999);
+    final startUtc = BusinessClock.tashkentDayStartUtc(from);
+    final endUtc = BusinessClock.tashkentDayEndUtc(to);
     final q = filter.searchQuery.trim().toLowerCase();
 
-    bool matchesLocalFilter(LocalSale s) {
+    bool matchesLocalFilter(LocalSaleWithStatus entry) {
+      final s = entry.sale;
       if (filter.paymentFilter != null &&
           s.paymentType != filter.paymentFilter) {
         return false;
       }
-      final localTime = s.soldAt.toLocal();
-      if (localTime.isBefore(startLocal) || localTime.isAfter(endLocal)) {
+      final utcTime = s.soldAt.toUtc();
+      if (utcTime.isBefore(startUtc) || utcTime.isAfter(endUtc)) {
         return false;
       }
       if (q.isNotEmpty) {
@@ -387,19 +412,20 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
     if (_isOfflineFallback) {
       return localSales
           .where(matchesLocalFilter)
-          .map((s) => SaleRecordSummary.fromLocal(s))
+          .map(SaleRecordSummary.fromLocalWithStatus)
           .toList(growable: false);
     }
 
     final remoteIds = _remoteSales.map((r) => r.id).toSet();
     final pendingLocal = localSales
         .where(
-          (s) =>
-              (s.syncStatus == 'pending' || s.syncStatus == 'failed') &&
-              !remoteIds.contains(s.id) &&
-              matchesLocalFilter(s),
+          (entry) =>
+              (entry.sale.syncStatus == 'pending' ||
+                  entry.sale.syncStatus == 'failed') &&
+              !remoteIds.contains(entry.sale.id) &&
+              matchesLocalFilter(entry),
         )
-        .map((s) => SaleRecordSummary.fromLocal(s))
+        .map(SaleRecordSummary.fromLocalWithStatus)
         .toList(growable: false);
 
     return [...pendingLocal, ..._remoteSales];
@@ -407,7 +433,7 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final localSalesAsync = ref.watch(recentSalesProvider);
+    final localSalesAsync = ref.watch(recentSalesWithStatusProvider);
     final filter = ref.watch(salesHistoryFilterProvider);
     final isOwner =
         ref.watch(authControllerProvider).user?.role == UserRole.owner;
@@ -556,13 +582,26 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
               final merged = _mergeSales(localSales, filter);
               var periodTotal = Decimal.zero;
               var periodCost = Decimal.zero;
+              var pendingCount = 0;
+              var pendingTotal = Decimal.zero;
+              var failedCount = 0;
+              var validRevenueCount = 0;
               final byPayment = <String, Decimal>{};
-              // Profit is only shown when every receipt in the period has a
+              // Profit is only shown when every valid receipt in the period has a
               // known cost snapshot; otherwise it would silently overstate.
-              var allCostsKnown = merged.any((s) => !s.isReturned);
+              var allCostsKnown = true;
               for (final s in merged) {
+                if (s.syncStatus == 'failed') {
+                  failedCount++;
+                  continue;
+                }
                 if (s.isReturned) continue;
+                validRevenueCount++;
                 periodTotal += s.totalAmount;
+                if (s.syncStatus == 'pending') {
+                  pendingCount++;
+                  pendingTotal += s.totalAmount;
+                }
                 byPayment[s.paymentType] =
                     (byPayment[s.paymentType] ?? Decimal.zero) + s.totalAmount;
                 final cost = s.totalCost;
@@ -573,16 +612,24 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                 }
               }
               periodTotal = DecimalUtils.roundMoney(periodTotal);
+              pendingTotal = DecimalUtils.roundMoney(pendingTotal);
               final periodProfit = DecimalUtils.roundMoney(
                 periodTotal - periodCost,
               );
-              final showProfit = isOwner && allCostsKnown;
+              final showProfit =
+                  isOwner && allCostsKnown && validRevenueCount > 0;
               final periodLabel =
                   filter.period == SalesPeriod.custom &&
                       filter.customFrom != null &&
                       filter.customTo != null
                   ? '${DateFormat('dd.MM').format(filter.customFrom!)} – ${DateFormat('dd.MM').format(filter.customTo!)}'
                   : filter.period.label;
+              final summaryHeader =
+                  _isOfflineFallback
+                      ? 'Oflayn • ${merged.length} ta chek ($periodLabel)'
+                      : (_hasMore
+                          ? 'Yuklangan ${merged.length} ta chek summasi ($periodLabel)'
+                          : '$periodLabel • ${merged.length} ta chek');
               final paymentBreakdown =
                   filter.paymentFilter == null && byPayment.length >= 2
                   ? byPayment.entries
@@ -600,123 +647,180 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
               }
               final entries = grouped.entries.toList(growable: false);
 
+              // Flatten headers, day groups, and sale rows so ListView.builder renders lazily (PERF-05).
+              final rows = <Object>[];
+              if (_loadingRemote) rows.add(_SalesRowToken.loading);
+              if (_isOfflineFallback && _errorText != null) {
+                rows.add(_SalesRowToken.offlineBanner);
+              }
+              if (merged.isNotEmpty) rows.add(_SalesRowToken.summaryCard);
+              if (merged.isEmpty) {
+                rows.add(_SalesRowToken.emptyState);
+              } else {
+                for (final group in entries) {
+                  var dayTotal = Decimal.zero;
+                  for (final sale in group.value) {
+                    if (!sale.isReturned && sale.syncStatus != 'failed') {
+                      dayTotal += sale.totalAmount;
+                    }
+                  }
+                  rows.add(
+                    _SalesDayHeaderRow(
+                      label: group.key,
+                      count: group.value.length,
+                      total: DecimalUtils.roundMoney(dayTotal),
+                    ),
+                  );
+                  rows.addAll(group.value);
+                }
+              }
+              if (_hasMore && !_isOfflineFallback) {
+                rows.add(_SalesRowToken.loadMore);
+              }
+
               return RefreshIndicator(
                 onRefresh: () => _loadRemote(reset: true),
-                child: ListView(
+                child: ListView.builder(
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 20),
-                  children: [
-                    if (_loadingRemote) ...[
-                      const ClipRRect(
-                        borderRadius: BorderRadius.all(Radius.circular(4)),
-                        child: LinearProgressIndicator(
-                          minHeight: 2,
-                          color: AppColors.emerald,
+                  itemCount: rows.length,
+                  itemBuilder: (context, index) {
+                    final row = rows[index];
+                    if (row == _SalesRowToken.loading) {
+                      return const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.all(Radius.circular(4)),
+                          child: LinearProgressIndicator(
+                            minHeight: 2,
+                            color: AppColors.emerald,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (_isOfflineFallback && _errorText != null) ...[
-                      Tooltip(
-                        message: _errorText!,
-                        child: const AppAlertBanner(
-                          message:
-                              'Internet yo\'q — oxirgi saqlangan cheklar ko\'rsatilmoqda',
-                          tone: AppAlertTone.warning,
-                          icon: Icons.offline_pin_outlined,
+                      );
+                    }
+                    if (row == _SalesRowToken.offlineBanner) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Tooltip(
+                          message: _errorText!,
+                          child: const AppAlertBanner(
+                            message:
+                                'Internet yo\'q — oxirgi saqlangan cheklar ko\'rsatilmoqda',
+                            tone: AppAlertTone.warning,
+                            icon: Icons.offline_pin_outlined,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    if (merged.isNotEmpty) ...[
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: AppColors.inkPrimary,
-                          borderRadius: BorderRadius.circular(AppRadius.lg),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '$periodLabel • ${merged.length} ta chek',
-                              style: const TextStyle(
-                                color: Color(0xFF94A3B8),
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                DecimalUtils.formatUzs(periodTotal),
-                                style: AppTypography.tabular(
-                                  const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (paymentBreakdown != null) ...[
-                              const SizedBox(height: 4),
+                      );
+                    }
+                    if (row == _SalesRowToken.summaryCard) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppColors.inkPrimary,
+                            borderRadius: BorderRadius.circular(AppRadius.lg),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                paymentBreakdown,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.tabular(
-                                  const TextStyle(
-                                    color: Color(0xFFCBD5E1),
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
+                                summaryHeader,
+                                style: const TextStyle(
+                                  color: Color(0xFF94A3B8),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  DecimalUtils.formatUzs(periodTotal),
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ],
-                            if (showProfit) ...[
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  Icon(
-                                    periodProfit >= Decimal.zero
-                                        ? Icons.trending_up_rounded
-                                        : Icons.trending_down_rounded,
-                                    size: 14,
-                                    color: periodProfit >= Decimal.zero
-                                        ? const Color(0xFF6EE7B7)
-                                        : const Color(0xFFFCA5A5),
+                              if (paymentBreakdown != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  paymentBreakdown,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      color: Color(0xFFCBD5E1),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
-                                  const SizedBox(width: 5),
-                                  Flexible(
-                                    child: Text(
+                                ),
+                              ],
+                              if (pendingCount > 0 || failedCount > 0) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  [
+                                    if (pendingCount > 0)
+                                      'Kutilmoqda: $pendingCount ta (${DecimalUtils.formatUzs(pendingTotal)})',
+                                    if (failedCount > 0)
+                                      'Xato: $failedCount ta (tushumga qo\'shilmadi)',
+                                  ].join(' • '),
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      color: Color(0xFFFCD34D),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (showProfit) ...[
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    Icon(
                                       periodProfit >= Decimal.zero
-                                          ? 'Foyda: +${DecimalUtils.formatUzs(periodProfit)}'
-                                          : 'Foyda: ${DecimalUtils.formatUzs(periodProfit)}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTypography.tabular(
-                                        TextStyle(
-                                          color: periodProfit >= Decimal.zero
-                                              ? const Color(0xFF6EE7B7)
-                                              : const Color(0xFFFCA5A5),
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
+                                          ? Icons.trending_up_rounded
+                                          : Icons.trending_down_rounded,
+                                      size: 14,
+                                      color: periodProfit >= Decimal.zero
+                                          ? const Color(0xFF6EE7B7)
+                                          : const Color(0xFFFCA5A5),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        periodProfit >= Decimal.zero
+                                            ? 'Foyda: +${DecimalUtils.formatUzs(periodProfit)}'
+                                            : 'Foyda: ${DecimalUtils.formatUzs(periodProfit)}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.tabular(
+                                          TextStyle(
+                                            color: periodProfit >= Decimal.zero
+                                                ? const Color(0xFF6EE7B7)
+                                                : const Color(0xFFFCA5A5),
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
+                                  ],
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (merged.isEmpty)
-                      Padding(
+                      );
+                    }
+                    if (row == _SalesRowToken.emptyState) {
+                      return Padding(
                         padding: const EdgeInsets.only(top: 32),
                         child: AppEmptyState(
                           icon: Icons.receipt_long_outlined,
@@ -744,171 +848,159 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                             }
                           },
                         ),
-                      )
-                    else
-                      ...entries.map((group) {
-                        var dayTotal = Decimal.zero;
-                        for (final sale in group.value) {
-                          if (!sale.isReturned) {
-                            dayTotal += sale.totalAmount;
-                          }
-                        }
-                        dayTotal = DecimalUtils.roundMoney(dayTotal);
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      );
+                    }
+                    if (row == _SalesRowToken.loadMore) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: OutlinedButton(
+                          onPressed: _loadingMore
+                              ? null
+                              : () => unawaited(_loadRemote(reset: false)),
+                          child: _loadingMore
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text('Ko\'proq yuklash'),
+                        ),
+                      );
+                    }
+                    if (row is _SalesDayHeaderRow) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 8,
+                        ),
+                        child: Row(
                           children: [
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 8,
-                              ),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    group.key,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.inkSecondary,
-                                        ),
-                                  ),
-                                  const Spacer(),
-                                  Text(
-                                    '${group.value.length} ta • ${DecimalUtils.formatUzs(dayTotal)}',
-                                    style: AppTypography.tabular(
-                                      const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.inkMuted,
-                                      ),
+                            Expanded(
+                              child: Text(
+                                row.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.inkSecondary,
                                     ),
-                                  ),
-                                ],
                               ),
                             ),
-                            ...group.value.map(
-                              (sale) => Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: AppSurfaceCard(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  borderColor: sale.isReturned
-                                      ? AppColors.crimsonBorder
-                                      : AppColors.border,
-                                  onTap: () => context.go('/sales/${sale.id}'),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              DecimalUtils.formatUzs(
-                                                sale.totalAmount,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: AppTypography.tabular(
-                                                const TextStyle(
-                                                  fontWeight: FontWeight.w800,
-                                                  fontSize: 16,
-                                                  color: AppColors.inkPrimary,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          StatusPill(
-                                            label: _paymentLabel(
-                                              sale.paymentType,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          _syncStatusIcon(sale.syncStatus),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                              [
-                                                DateFormat(
-                                                  'HH:mm',
-                                                ).format(sale.soldAt.toLocal()),
-                                                sale.shortId,
-                                                if (sale.cashierName != null)
-                                                  sale.cashierName!,
-                                                if (sale.itemCount != null)
-                                                  '${sale.itemCount} xil',
-                                              ].join(' • '),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 12.5,
-                                                color: AppColors.inkSecondary,
-                                              ),
-                                            ),
-                                          ),
-                                          if (sale.isReturned) ...[
-                                            const SizedBox(width: 8),
-                                            const StatusPill(
-                                              label: 'Qaytarilgan',
-                                              tone: StatusTone.danger,
-                                            ),
-                                          ] else if (sale.hasPartialReturn) ...[
-                                            const SizedBox(width: 8),
-                                            const StatusPill(
-                                              label: 'Qisman',
-                                              tone: StatusTone.warning,
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                      if (sale.note != null &&
-                                          sale.note!.trim().isNotEmpty) ...[
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          'Izoh: ${sale.note!.trim()}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.inkMuted,
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '${row.count} ta • ${DecimalUtils.formatUzs(row.total)}',
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.inkMuted,
                                 ),
                               ),
                             ),
                           ],
-                        );
-                      }),
-                    if (_hasMore && !_isOfflineFallback) ...[
-                      const SizedBox(height: 8),
-                      OutlinedButton(
-                        onPressed: _loadingMore
-                            ? null
-                            : () => unawaited(_loadRemote(reset: false)),
-                        child: _loadingMore
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                        ),
+                      );
+                    }
+                    final sale = row as SaleRecordSummary;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: AppSurfaceCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        borderColor: sale.isReturned
+                            ? AppColors.crimsonBorder
+                            : AppColors.border,
+                        onTap: () => context.go('/sales/${sale.id}'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    DecimalUtils.formatUzs(sale.totalAmount),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTypography.tabular(
+                                      const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 16,
+                                        color: AppColors.inkPrimary,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              )
-                            : const Text('Ko\'proq yuklash'),
+                                const SizedBox(width: 8),
+                                StatusPill(
+                                  label: _paymentLabel(sale.paymentType),
+                                ),
+                                const SizedBox(width: 6),
+                                _syncStatusIcon(sale.syncStatus),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    [
+                                      DateFormat('HH:mm').format(
+                                        BusinessClock.toTashkentWallClock(
+                                          sale.soldAt,
+                                        ),
+                                      ),
+                                      sale.shortId,
+                                      if (sale.cashierName != null)
+                                        sale.cashierName!,
+                                      if (sale.itemCount != null)
+                                        '${sale.itemCount} xil',
+                                    ].join(' • '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.inkSecondary,
+                                    ),
+                                  ),
+                                ),
+                                if (sale.isReturned) ...[
+                                  const SizedBox(width: 8),
+                                  const StatusPill(
+                                    label: 'Qaytarilgan',
+                                    tone: StatusTone.danger,
+                                  ),
+                                ] else if (sale.hasPartialReturn) ...[
+                                  const SizedBox(width: 8),
+                                  const StatusPill(
+                                    label: 'Qisman',
+                                    tone: StatusTone.warning,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (sale.note != null &&
+                                sale.note!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                'Izoh: ${sale.note!.trim()}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.inkMuted,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                    ],
-                  ],
+                    );
+                  },
                 ),
               );
             },
@@ -917,4 +1009,18 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
       ],
     );
   }
+}
+
+enum _SalesRowToken { loading, offlineBanner, summaryCard, emptyState, loadMore }
+
+class _SalesDayHeaderRow {
+  const _SalesDayHeaderRow({
+    required this.label,
+    required this.count,
+    required this.total,
+  });
+
+  final String label;
+  final int count;
+  final Decimal total;
 }

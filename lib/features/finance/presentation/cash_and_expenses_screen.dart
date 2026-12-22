@@ -2,14 +2,19 @@ import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/financial_error_helper.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/business_clock.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
+import '../../../data/local/app_database.dart';
 import '../../../data/remote/finance_api.dart';
+import '../../../sync/sync_engine.dart';
 
 class CashAndExpensesScreen extends ConsumerStatefulWidget {
   const CashAndExpensesScreen({super.key, this.initialTab = 0});
@@ -89,9 +94,11 @@ class _CashClosureTab extends ConsumerStatefulWidget {
 }
 
 class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
+  static const _uuid = Uuid();
   final _openingCtrl = TextEditingController(text: '0');
   final _actualCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
+  String _closureIdempotencyKey = 'cls-${const Uuid().v4()}';
 
   bool _loading = true;
   bool _submitting = false;
@@ -154,8 +161,21 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
   }
 
   Future<void> _submitClosure() async {
-    if (_submitting) return;
+    final currentPreview = _preview;
+    if (_submitting || currentPreview == null || currentPreview.alreadyClosed) {
+      return;
+    }
+
     final opening = DecimalUtils.tryParse(_openingCtrl.text) ?? Decimal.zero;
+    if (opening < Decimal.zero) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kassa boshidagi summa manfiy bo\'lishi mumkin emas'),
+          backgroundColor: AppColors.crimson,
+        ),
+      );
+      return;
+    }
     final actual = DecimalUtils.tryParse(_actualCtrl.text);
     if (actual == null || actual < Decimal.zero) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -169,14 +189,83 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
 
     setState(() => _submitting = true);
     try {
-      await ref
-          .read(financeApiProvider)
-          .createCashClosure(
-            openingCash: opening,
-            actualCash: actual,
-            note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
-          );
+      // 1. Ensure all offline sales/receipts/write-offs are synced first (CASH-01).
+      final db = ref.read(appDatabaseProvider);
+      var unsynced = await db.syncDao.getUnsyncedCount();
+      if (unsynced > 0) {
+        try {
+          await ref.read(syncEngineProvider.notifier).requestSync();
+        } catch (_) {}
+        unsynced = await db.syncDao.getUnsyncedCount();
+      }
       if (!mounted) return;
+      if (unsynced > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Sinxronlanmagan $unsynced ta hodisa mavjud. Avval sinxronizatsiyani yakunlang.',
+            ),
+            backgroundColor: AppColors.crimson,
+          ),
+        );
+        return;
+      }
+
+      // 2. Re-fetch fresh preview before committing closure (CASH-01).
+      final api = ref.read(financeApiProvider);
+      final fresh = await api.getCashClosurePreview(
+        targetDate: currentPreview.targetDate,
+      );
+      if (!mounted) return;
+      if (fresh.alreadyClosed) {
+        setState(() => _preview = fresh);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Ushbu sana uchun kassa allaqachon yopilgan.'),
+            backgroundColor: AppColors.amberInk,
+          ),
+        );
+        return;
+      }
+      if (fresh.expectedCashWithoutOpening !=
+          currentPreview.expectedCashWithoutOpening) {
+        setState(() => _preview = fresh);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Kassa raqamlari yangilandi — kutilayotgan summani qayta tekshirib tasdiqlang.',
+            ),
+            backgroundColor: AppColors.amberInk,
+          ),
+        );
+        return;
+      }
+
+      // 3. Require explanation note when cash differs from expected (CASH-01).
+      final discrepancy =
+          actual - (opening + fresh.expectedCashWithoutOpening);
+      final noteText = _noteCtrl.text.trim();
+      if (discrepancy != Decimal.zero && noteText.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Kamomad yoki ortiqcha summa uchun izoh kiritish majburiy',
+            ),
+            backgroundColor: AppColors.crimson,
+          ),
+        );
+        return;
+      }
+
+      await api.createCashClosure(
+        closureDate: fresh.targetDate,
+        openingCash: opening,
+        actualCash: actual,
+        note: noteText.isEmpty ? null : noteText,
+        idempotencyKey: _closureIdempotencyKey,
+      );
+      if (!mounted) return;
+      _closureIdempotencyKey = 'cls-${_uuid.v4()}';
       _actualCtrl.clear();
       _noteCtrl.clear();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -188,13 +277,16 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
       await _load();
     } catch (e) {
       if (!mounted) return;
-      final msg = e is ApiException ? e.message : AppStringsUz.unknownError;
+      final uncertain = isUncertainNetworkOutcome(e);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Xatolik: $msg'),
+          content: Text(formatFinancialError(e)),
           backgroundColor: AppColors.crimson,
         ),
       );
+      if (uncertain) {
+        await _load();
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -346,18 +438,24 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _noteCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Izoh (ixtiyoriy)',
+                  decoration: InputDecoration(
+                    labelText: discrepancy != null && discrepancy != Decimal.zero
+                        ? 'Farq sababi (majburiy) *'
+                        : 'Izoh (ixtiyoriy)',
                   ),
                 ),
                 const SizedBox(height: 14),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
-                    onPressed: _submitting ? null : _submitClosure,
+                    onPressed: _submitting || preview.alreadyClosed
+                        ? null
+                        : _submitClosure,
                     icon: const Icon(Icons.lock_outline),
                     label: Text(
-                      _submitting ? 'Yopilmoqda...' : 'Kassani yopish',
+                      preview.alreadyClosed
+                          ? 'Kassa yopilgan'
+                          : (_submitting ? 'Yopilmoqda...' : 'Kassani yopish'),
                     ),
                   ),
                 ),
@@ -442,6 +540,16 @@ class _CashClosureTabState extends ConsumerState<_CashClosureTab> {
   }
 }
 
+enum _ExpensePeriod {
+  today('Bugun'),
+  days7('7 kun'),
+  days30('30 kun'),
+  all('Barchasi');
+
+  const _ExpensePeriod(this.label);
+  final String label;
+}
+
 class _ExpensesTab extends ConsumerStatefulWidget {
   const _ExpensesTab();
 
@@ -459,6 +567,9 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
     'other': 'Boshqa',
   };
 
+  _ExpensePeriod _period = _ExpensePeriod.days30;
+  String? _selectedCategory;
+  int _loadSeq = 0;
   bool _loading = true;
   String? _error;
   ExpensesListDto? _data;
@@ -470,21 +581,45 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
     Future.microtask(_load);
   }
 
+  (DateTime?, DateTime?) _dateRangeForPeriod() {
+    final today = BusinessClock.todayTashkent();
+    return switch (_period) {
+      _ExpensePeriod.today => (today, today),
+      _ExpensePeriod.days7 => (
+        today.subtract(const Duration(days: 6)),
+        today,
+      ),
+      _ExpensePeriod.days30 => (
+        today.subtract(const Duration(days: 29)),
+        today,
+      ),
+      _ExpensePeriod.all => (null, null),
+    };
+  }
+
   Future<void> _load() async {
     if (!mounted) return;
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
     });
+    final (dateFrom, dateTo) = _dateRangeForPeriod();
     try {
-      final res = await ref.read(financeApiProvider).listExpenses();
-      if (!mounted) return;
+      final res = await ref
+          .read(financeApiProvider)
+          .listExpenses(
+            dateFrom: dateFrom,
+            dateTo: dateTo,
+            category: _selectedCategory,
+          );
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _data = res;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _error = e is ApiException ? e.message : AppStringsUz.unknownError;
         _loading = false;
@@ -504,41 +639,34 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
     }
   }
 
-  Future<void> _deleteExpense(StoreExpenseDto item) async {
+  Future<void> _cancelExpense(StoreExpenseDto item) async {
     if (_deletingIds.contains(item.id)) return;
-    final confirmed = await showDialog<bool>(
+    // [KONTRAKT]: Backend currently exposes DELETE /expenses/{id}; UX enforces
+    // a mandatory cancellation reason until a dedicated soft-void endpoint exists (CASH-03).
+    final reason = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('Xarajatni o\'chirish'),
-        content: Text(
-          '${_categoryLabels[item.category] ?? item.category} (${DecimalUtils.formatUzs(item.amount)}) o\'chirilsinmi?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text(AppStringsUz.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.crimson),
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: const Text(AppStringsUz.deleteEvent),
-          ),
-        ],
+      builder: (_) => _CancelExpenseReasonDialog(
+        categoryLabel: _categoryLabels[item.category] ?? item.category,
+        amount: item.amount,
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (reason == null || reason.trim().isEmpty || !mounted) return;
 
     setState(() => _deletingIds.add(item.id));
     try {
       await ref.read(financeApiProvider).deleteExpense(item.id);
       if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Xarajat bekor qilindi ($reason)'),
+        ),
+      );
       await _load();
     } catch (e) {
       if (!mounted) return;
-      final msg = e is ApiException ? e.message : AppStringsUz.unknownError;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('O\'chirishda xatolik: $msg'),
+          content: Text('Bekor qilishda xatolik: ${formatFinancialError(e)}'),
           backgroundColor: AppColors.crimson,
         ),
       );
@@ -571,9 +699,9 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Jami xarajatlar',
-                        style: TextStyle(
+                      Text(
+                        'Xarajatlar (${_period.label})',
+                        style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.inkMuted,
                         ),
@@ -599,6 +727,64 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
             ),
           ),
         ),
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              for (final p in _ExpensePeriod.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    selected: _period == p,
+                    label: Text(p.label),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) {
+                      setState(() => _period = p);
+                      _load();
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: FilterChip(
+                  selected: _selectedCategory == null,
+                  label: const Text('Barcha turlar'),
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) {
+                    setState(() => _selectedCategory = null);
+                    _load();
+                  },
+                ),
+              ),
+              for (final entry in _categoryLabels.entries)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilterChip(
+                    selected: _selectedCategory == entry.key,
+                    label: Text(entry.value),
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (sel) {
+                      setState(() => _selectedCategory = sel ? entry.key : null);
+                      _load();
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator())
@@ -610,7 +796,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
               : items.isEmpty
               ? const Center(
                   child: Text(
-                    'Hali xarajatlar kiritilmagan',
+                    'Tanlangan davrda xarajatlar topilmadi',
                     style: TextStyle(color: AppColors.inkMuted),
                   ),
                 )
@@ -652,7 +838,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                                   Text(
                                     '${e.incurredAt.toLocal().year.toString().padLeft(4, '0')}-${e.incurredAt.toLocal().month.toString().padLeft(2, '0')}-${e.incurredAt.toLocal().day.toString().padLeft(2, '0')} • ${e.paymentType == 'card' ? 'Karta' : 'Naqd'}',
                                     style: const TextStyle(
-                                      fontSize: 11,
+                                      fontSize: 12,
                                       color: AppColors.inkMuted,
                                     ),
                                   ),
@@ -667,6 +853,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                               ),
                             ),
                             IconButton(
+                              tooltip: 'Xarajatni bekor qilish',
                               icon: const Icon(
                                 Icons.delete_outline,
                                 size: 20,
@@ -674,7 +861,7 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                               ),
                               onPressed: _deletingIds.contains(e.id)
                                   ? null
-                                  : () => _deleteExpense(e),
+                                  : () => _cancelExpense(e),
                             ),
                           ],
                         ),
@@ -682,6 +869,94 @@ class _ExpensesTabState extends ConsumerState<_ExpensesTab> {
                     },
                   ),
                 ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CancelExpenseReasonDialog extends StatefulWidget {
+  const _CancelExpenseReasonDialog({
+    required this.categoryLabel,
+    required this.amount,
+  });
+
+  final String categoryLabel;
+  final Decimal amount;
+
+  @override
+  State<_CancelExpenseReasonDialog> createState() =>
+      _CancelExpenseReasonDialogState();
+}
+
+class _CancelExpenseReasonDialogState
+    extends State<_CancelExpenseReasonDialog> {
+  final _reasonCtrl = TextEditingController();
+  static const _quickReasons = [
+    "Noto'g'ri summa",
+    'Dublikat yozuv',
+    'Bekor qilindi',
+  ];
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final valid = _reasonCtrl.text.trim().isNotEmpty;
+    return AlertDialog(
+      title: const Text('Xarajatni bekor qilish'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${widget.categoryLabel} (${DecimalUtils.formatUzs(widget.amount)}) hisobotlardan olib tashlanadi.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _quickReasons
+                  .map(
+                    (r) => ActionChip(
+                      label: Text(r),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        _reasonCtrl.text = r;
+                        setState(() {});
+                      },
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _reasonCtrl,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Bekor qilish sababi *',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text(AppStringsUz.cancel),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: AppColors.crimson),
+          onPressed: valid
+              ? () => Navigator.of(context).pop(_reasonCtrl.text.trim())
+              : null,
+          child: const Text('Bekor qilish'),
         ),
       ],
     );
@@ -700,6 +975,7 @@ class _AddExpenseDialog extends ConsumerStatefulWidget {
 class _AddExpenseDialogState extends ConsumerState<_AddExpenseDialog> {
   final _amountCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
+  final _idempotencyKey = 'exp-${const Uuid().v4()}';
   String _category = 'supplies';
   String _paymentType = 'cash';
   bool _saving = false;
@@ -731,13 +1007,14 @@ class _AddExpenseDialogState extends ConsumerState<_AddExpenseDialog> {
             amount: amount,
             paymentType: _paymentType,
             note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+            idempotencyKey: _idempotencyKey,
           );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
+        _error = formatFinancialError(e);
       });
     }
   }

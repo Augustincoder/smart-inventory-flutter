@@ -3,48 +3,298 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Persists successful `GET` responses and replays them when the device has no
-/// internet connection.
+import '../../data/local/app_database.dart';
+import '../../data/local/daos/http_cache_dao.dart';
+
+class CachedHttpEntry {
+  const CachedHttpEntry({
+    required this.payload,
+    required this.savedAt,
+    this.isStale = false,
+  });
+
+  final String payload;
+  final DateTime savedAt;
+  final bool isStale;
+}
+
+abstract interface class HttpCacheStore {
+  Future<void> put({
+    required String cacheKey,
+    required String scopeId,
+    required String endpoint,
+    required String payload,
+    required DateTime savedAt,
+    DateTime? expiresAt,
+    int schemaVersion = 1,
+  });
+
+  Future<CachedHttpEntry?> get(String cacheKey, {DateTime? nowUtc});
+
+  Future<void> markStaleByEndpoints({
+    required String scopeId,
+    required List<String> endpointPrefixes,
+  });
+
+  Future<void> clearScope(String scopeId);
+
+  Future<void> clearAll();
+}
+
+/// Drift SQLite-backed HTTP cache store (`CACHE-03`).
+class DriftHttpCacheStore implements HttpCacheStore {
+  DriftHttpCacheStore(this._db);
+
+  final AppDatabase _db;
+
+  @override
+  Future<void> put({
+    required String cacheKey,
+    required String scopeId,
+    required String endpoint,
+    required String payload,
+    required DateTime savedAt,
+    DateTime? expiresAt,
+    int schemaVersion = 1,
+  }) {
+    return _db.httpCacheDao.putEntry(
+      cacheKey: cacheKey,
+      scopeId: scopeId,
+      endpoint: endpoint,
+      payload: payload,
+      savedAt: savedAt,
+      expiresAt: expiresAt,
+      schemaVersion: schemaVersion,
+    );
+  }
+
+  @override
+  Future<CachedHttpEntry?> get(String cacheKey, {DateTime? nowUtc}) async {
+    final row = await _db.httpCacheDao.getEntry(cacheKey, nowUtc: nowUtc);
+    if (row == null) return null;
+    return CachedHttpEntry(
+      payload: row.payload,
+      savedAt: row.savedAt.toUtc(),
+      isStale: row.isStale,
+    );
+  }
+
+  @override
+  Future<void> markStaleByEndpoints({
+    required String scopeId,
+    required List<String> endpointPrefixes,
+  }) {
+    return _db.httpCacheDao.markStaleByEndpoints(
+      scopeId: scopeId,
+      endpointPrefixes: endpointPrefixes,
+    );
+  }
+
+  @override
+  Future<void> clearScope(String scopeId) =>
+      _db.httpCacheDao.clearScope(scopeId);
+
+  @override
+  Future<void> clearAll() => _db.httpCacheDao.clearAll();
+}
+
+/// Lightweight in-memory LRU cache store for isolated unit tests.
+class InMemoryHttpCacheStore implements HttpCacheStore {
+  InMemoryHttpCacheStore({
+    this.maxSingleBytes = HttpCacheDao.maxSingleEntryBytes,
+    this.totalBudgetBytes = HttpCacheDao.totalBudgetBytes,
+  });
+
+  final int maxSingleBytes;
+  final int totalBudgetBytes;
+  final Map<
+    String,
+    ({
+      String scopeId,
+      String endpoint,
+      String payload,
+      DateTime savedAt,
+      DateTime? expiresAt,
+      int sizeBytes,
+      DateTime lastAccessAt,
+      bool isStale,
+    })
+  >
+  _entries = {};
+
+  @override
+  Future<void> put({
+    required String cacheKey,
+    required String scopeId,
+    required String endpoint,
+    required String payload,
+    required DateTime savedAt,
+    DateTime? expiresAt,
+    int schemaVersion = 1,
+  }) async {
+    final sizeBytes = utf8.encode(payload).length;
+    if (sizeBytes > maxSingleBytes) return;
+    final utcSaved = savedAt.toUtc();
+    _entries[cacheKey] = (
+      scopeId: scopeId,
+      endpoint: endpoint,
+      payload: payload,
+      savedAt: utcSaved,
+      expiresAt: expiresAt?.toUtc(),
+      sizeBytes: sizeBytes,
+      lastAccessAt: utcSaved,
+      isStale: false,
+    );
+
+    var totalBytes = _entries.values.fold<int>(0, (s, e) => s + e.sizeBytes);
+    if (totalBytes <= totalBudgetBytes) return;
+    final sorted = _entries.entries.toList()
+      ..sort((a, b) => a.value.lastAccessAt.compareTo(b.value.lastAccessAt));
+    for (final entry in sorted) {
+      if (totalBytes <= totalBudgetBytes) break;
+      if (entry.key == cacheKey) continue;
+      totalBytes -= entry.value.sizeBytes;
+      _entries.remove(entry.key);
+    }
+  }
+
+  @override
+  Future<CachedHttpEntry?> get(String cacheKey, {DateTime? nowUtc}) async {
+    final now = (nowUtc ?? DateTime.now()).toUtc();
+    final entry = _entries[cacheKey];
+    if (entry == null) return null;
+    if (entry.expiresAt != null && entry.expiresAt!.isBefore(now)) {
+      _entries.remove(cacheKey);
+      return null;
+    }
+    _entries[cacheKey] = (
+      scopeId: entry.scopeId,
+      endpoint: entry.endpoint,
+      payload: entry.payload,
+      savedAt: entry.savedAt,
+      expiresAt: entry.expiresAt,
+      sizeBytes: entry.sizeBytes,
+      lastAccessAt: now,
+      isStale: entry.isStale,
+    );
+    return CachedHttpEntry(
+      payload: entry.payload,
+      savedAt: entry.savedAt,
+      isStale: entry.isStale,
+    );
+  }
+
+  @override
+  Future<void> markStaleByEndpoints({
+    required String scopeId,
+    required List<String> endpointPrefixes,
+  }) async {
+    for (final key in _entries.keys.toList(growable: false)) {
+      final entry = _entries[key]!;
+      if (entry.scopeId != scopeId) continue;
+      final matches = endpointPrefixes.any(
+        (prefix) =>
+            entry.endpoint == prefix || entry.endpoint.startsWith(prefix),
+      );
+      if (matches) {
+        _entries[key] = (
+          scopeId: entry.scopeId,
+          endpoint: entry.endpoint,
+          payload: entry.payload,
+          savedAt: entry.savedAt,
+          expiresAt: entry.expiresAt,
+          sizeBytes: entry.sizeBytes,
+          lastAccessAt: entry.lastAccessAt,
+          isStale: true,
+        );
+      }
+    }
+  }
+
+  @override
+  Future<void> clearScope(String scopeId) async {
+    _entries.removeWhere((_, v) => v.scopeId == scopeId);
+  }
+
+  @override
+  Future<void> clearAll() async => _entries.clear();
+}
+
+/// Persists successful `GET` responses in SQLite (`http_cache`) and replays
+/// **exact** cache matches when the network is unavailable.
 ///
-/// This keeps dashboards, reports, debt/finance lists and sales history visible
-/// (with the data that was last loaded) while offline instead of showing an
-/// empty error screen. Fresh data always wins when the network is available.
+/// Phase 3 invariants:
+/// - `CACHE-01`: No cross-period/cross-filter `_latestKey` fallback.
+/// - `CACHE-02`: Stamps `offlineCache`, `offlineCacheSavedAt`, and
+///   `offlineCacheIsStale` on replayed responses.
+/// - `CACHE-03`: Stored in Drift `http_cache` (bounded LRU), not SharedPreferences.
+/// - `CACHE-04`: Mutations mark only affected endpoints stale instead of wiping
+///   the entire account cache.
 class OfflineCacheInterceptor extends Interceptor {
-  OfflineCacheInterceptor(this._prefs);
+  OfflineCacheInterceptor(this._store);
 
-  static const String _prefix = 'offline_http_cache_v1_';
+  factory OfflineCacheInterceptor.withDatabase(AppDatabase db) =>
+      OfflineCacheInterceptor(DriftHttpCacheStore(db));
 
-  /// Only response JSON is cached; binary/stream responses are skipped.
-  static const int _maxEntries = 400;
+  static const String legacyPrefix = 'offline_http_cache_v1_';
 
-  final SharedPreferences _prefs;
+  final HttpCacheStore _store;
 
-  /// Clears all cached offline HTTP responses across all accounts.
-  static Future<void> clearAll(SharedPreferences prefs) async {
+  /// Clears legacy SharedPreferences HTTP cache entries left over from older versions.
+  static Future<void> clearLegacyPrefs(SharedPreferences prefs) async {
     final keys = prefs
         .getKeys()
-        .where((key) => key.startsWith(_prefix))
+        .where((key) => key.startsWith(legacyPrefix))
         .toList(growable: false);
     for (final key in keys) {
       await prefs.remove(key);
     }
   }
 
-  bool _allowsLatestFallback(RequestOptions options) {
-    final path = _resolveUri(options)?.path ?? options.path;
-    return path == '/api/v1/reports/summary' ||
-        path == '/api/v1/reports/shopping-list';
-  }
+  /// Alias retained for callers that wipe legacy SharedPreferences cache.
+  static Future<void> clearAll(SharedPreferences prefs) =>
+      clearLegacyPrefs(prefs);
 
-  Future<void> _invalidateScope(RequestOptions options) async {
-    final scopePrefix = '$_prefix${_scope(options)}';
-    final keys = _prefs
-        .getKeys()
-        .where((key) => key.startsWith(scopePrefix))
-        .toList(growable: false);
-    for (final key in keys) {
-      await _prefs.remove(key);
+  /// Maps a mutating endpoint path to the cached GET endpoint prefixes that
+  /// should be marked stale (`CACHE-04`).
+  static List<String> affectedEndpointsForMutation(String path) {
+    if (path.startsWith('/api/v1/sync/push') ||
+        path.startsWith('/api/v1/sales')) {
+      return const <String>[
+        '/api/v1/sales',
+        '/api/v1/reports/summary',
+        '/api/v1/reports/shopping-list',
+        '/api/v1/debts',
+        '/api/v1/inventory',
+        '/api/v1/finance/closures',
+      ];
     }
+    if (path.startsWith('/api/v1/finance')) {
+      return const <String>[
+        '/api/v1/finance',
+        '/api/v1/reports/summary',
+      ];
+    }
+    if (path.startsWith('/api/v1/debts')) {
+      return const <String>[
+        '/api/v1/debts',
+        '/api/v1/reports/summary',
+        '/api/v1/finance/closures',
+      ];
+    }
+    if (path.startsWith('/api/v1/inventory') ||
+        path.startsWith('/api/v1/products') ||
+        path.startsWith('/api/v1/categories')) {
+      return const <String>[
+        '/api/v1/inventory',
+        '/api/v1/reports/summary',
+        '/api/v1/reports/shopping-list',
+      ];
+    }
+    if (path.startsWith('/api/v1/users')) {
+      return const <String>['/api/v1/users'];
+    }
+    return const <String>['/api/v1/reports/summary'];
   }
 
   @override
@@ -61,21 +311,29 @@ class OfflineCacheInterceptor extends Interceptor {
             method == 'PATCH' ||
             method == 'DELETE')) {
       try {
-        await _invalidateScope(response.requestOptions);
+        final path = _resolveUri(response.requestOptions)?.path ??
+            response.requestOptions.path;
+        final prefixes = affectedEndpointsForMutation(path);
+        await _store.markStaleByEndpoints(
+          scopeId: _scope(response.requestOptions),
+          endpointPrefixes: prefixes,
+        );
       } catch (_) {}
     } else if (status == 200 &&
         _isCacheable(response.requestOptions) &&
         response.data != null) {
       try {
-        final payload = jsonEncode(<String, dynamic>{
-          'saved_at': DateTime.now().toUtc().toIso8601String(),
-          'data': response.data,
-        });
-        await _prefs.setString(_exactKey(response.requestOptions), payload);
-        if (_allowsLatestFallback(response.requestOptions)) {
-          await _prefs.setString(_latestKey(response.requestOptions), payload);
-        }
-        await _prune();
+        final nowUtc = DateTime.now().toUtc();
+        final encoded = jsonEncode(response.data);
+        final uri = _resolveUri(response.requestOptions);
+        final endpoint = uri?.path ?? response.requestOptions.path;
+        await _store.put(
+          cacheKey: _exactKey(response.requestOptions),
+          scopeId: _scope(response.requestOptions),
+          endpoint: endpoint,
+          payload: encoded,
+          savedAt: nowUtc,
+        );
       } catch (_) {
         // Caching must never break a successful request.
       }
@@ -93,49 +351,36 @@ class OfflineCacheInterceptor extends Interceptor {
       return;
     }
 
-    final cached = _readCached(err.requestOptions);
-    if (cached == null) {
+    final entry = await _store.get(_exactKey(err.requestOptions));
+    if (entry == null) {
       handler.next(err);
       return;
     }
 
     try {
+      final decoded = jsonDecode(entry.payload);
+      final savedAtIso = entry.savedAt.toUtc().toIso8601String();
       handler.resolve(
         Response<dynamic>(
           requestOptions: err.requestOptions,
           statusCode: 200,
           statusMessage: 'OK (offline cache)',
-          data: cached,
-          headers: Headers()..set('x-offline-cache', 'true'),
+          data: decoded,
+          headers: Headers()
+            ..set('x-offline-cache', 'true')
+            ..set('x-offline-cache-saved-at', savedAtIso)
+            ..set('x-offline-cache-stale', entry.isStale.toString()),
           extra: <String, dynamic>{
             ...err.requestOptions.extra,
             'offlineCache': true,
+            'offlineCacheSavedAt': savedAtIso,
+            'offlineCacheIsStale': entry.isStale,
           },
         ),
       );
     } catch (_) {
       handler.next(err);
     }
-  }
-
-  dynamic _readCached(RequestOptions options) {
-    final keys = <String>[
-      _exactKey(options),
-      if (_allowsLatestFallback(options)) _latestKey(options),
-    ];
-    for (final key in keys) {
-      final raw = _prefs.getString(key);
-      if (raw == null || raw.isEmpty) continue;
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map<String, dynamic> && decoded.containsKey('data')) {
-          return decoded['data'];
-        }
-      } catch (_) {
-        // Corrupt entry: ignore and let the original network error surface.
-      }
-    }
-    return null;
   }
 
   bool _isCacheable(RequestOptions options) {
@@ -178,18 +423,10 @@ class OfflineCacheInterceptor extends Interceptor {
   String _exactKey(RequestOptions options) {
     final scope = _scope(options);
     final target = _normalizedTarget(options);
-    return '$_prefix$scope:${_encode(target)}';
+    return '$scope:${_encode(target)}';
   }
 
-  String _latestKey(RequestOptions options) {
-    final scope = _scope(options);
-    final uri = _resolveUri(options);
-    final path = uri?.path ?? options.path;
-    return '$_prefix${scope}latest:${_encode(path)}';
-  }
-
-  /// `sub + baseUrl` keeps entries isolated per user and per backend host, so
-  /// a server switch or a token refresh never leaks another account's data.
+  /// `sub + baseUrl` keeps entries isolated per user and per backend host.
   String _scope(RequestOptions options) =>
       '${_userScope(options)}@${options.baseUrl}';
 
@@ -231,8 +468,6 @@ class OfflineCacheInterceptor extends Interceptor {
     }
   }
 
-  /// JWT `sub` claim keeps cached owner/cashier data isolated per account,
-  /// even when the access token is refreshed (the token string itself rotates).
   String _userScope(RequestOptions options) {
     final header = options.headers['Authorization'];
     if (header is! String || !header.startsWith('Bearer ')) return 'anon';
@@ -254,32 +489,4 @@ class OfflineCacheInterceptor extends Interceptor {
 
   String _encode(String value) =>
       base64Url.encode(utf8.encode(value)).replaceAll('=', '');
-
-  Future<void> _prune() async {
-    final keys = _prefs
-        .getKeys()
-        .where((key) => key.startsWith(_prefix))
-        .toList(growable: false);
-    if (keys.length <= _maxEntries) return;
-
-    final entries = <({String key, DateTime savedAt})>[];
-    for (final key in keys) {
-      final raw = _prefs.getString(key);
-      if (raw == null) continue;
-      // `saved_at` is the first field of the stored JSON. Reading only the
-      // prefix avoids decoding hundreds of potentially large report payloads
-      // on the UI isolate just to find the oldest entries.
-      final probe = raw.length > 64 ? raw.substring(0, 64) : raw;
-      final match = RegExp(r'"saved_at"\s*:\s*"([^"]+)"').firstMatch(probe);
-      final savedAt =
-          DateTime.tryParse(match?.group(1) ?? '')?.toUtc() ??
-          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-      entries.add((key: key, savedAt: savedAt));
-    }
-    entries.sort((a, b) => a.savedAt.compareTo(b.savedAt));
-    final removeCount = entries.length - _maxEntries;
-    for (var i = 0; i < removeCount; i++) {
-      await _prefs.remove(entries[i].key);
-    }
-  }
 }

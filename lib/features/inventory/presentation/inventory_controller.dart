@@ -46,6 +46,7 @@ class InventoryController {
   InventoryController(this._ref);
 
   static const _uuid = Uuid();
+  static const cashierReviewTag = '[Sotuvchi kirimi — egasi tekshirishi kerak]';
   final Ref _ref;
 
   void _requireOwner() {
@@ -59,11 +60,15 @@ class InventoryController {
 
   /// Enqueues an offline-first `receipt` event + positive stock deltas atomically,
   /// then awaits an immediate sync attempt so the caller knows whether it synced.
+  ///
+  /// Uses a caller-provided [eventId] when available so retries after errors
+  /// never create duplicate receipt rows (`INV-03`).
   Future<ReceiptSubmitResult> submitOfflineReceipt({
     required List<ReceiptLineDraft> lines,
     String? supplierNote,
     String paymentStatus = 'paid',
     Decimal? paidAmount,
+    String? eventId,
   }) async {
     if (lines.isEmpty) {
       throw const InventoryOperationException(
@@ -71,7 +76,8 @@ class InventoryController {
       );
     }
 
-    final isOwner = _ref.read(authControllerProvider).user?.role == UserRole.owner;
+    final isOwner =
+        _ref.read(authControllerProvider).user?.role == UserRole.owner;
     final sanitizedLines = isOwner
         ? lines
         : lines
@@ -86,12 +92,15 @@ class InventoryController {
                   inputMode: l.inputMode,
                   inputQty: l.inputQty,
                   inputCost: l.inputCost,
+                  originalLineTotal: l.originalLineTotal,
                   expiryDate: l.expiryDate,
                   newSellingPrice: null,
                 ),
               )
               .toList(growable: false);
-    final effectivePaymentStatus = isOwner ? paymentStatus : 'paid';
+
+    // Cashier cannot declare a receipt as paid without owner review (INV-07).
+    final effectivePaymentStatus = isOwner ? paymentStatus : 'unpaid';
     final effectivePaidAmount = isOwner ? paidAmount : null;
 
     final deltaByProduct = <String, Decimal>{};
@@ -120,19 +129,63 @@ class InventoryController {
           : DecimalUtils.roundMoney(effectivePaidAmount);
       if (roundedPaid == null ||
           roundedPaid <= Decimal.zero ||
-          roundedPaid > totalCost) {
+          roundedPaid >= totalCost) {
         throw const InventoryOperationException(
-          'Qisman to\'lov summasi 0 dan katta va jami summadan oshmasligi kerak',
+          'Qisman to\'lov summasi 0 dan katta va jami summadan kam bo\'lishi kerak',
         );
       }
     }
 
     final db = _ref.read(appDatabaseProvider);
-    final eventId = _uuid.v4();
+    final targetEventId =
+        (eventId != null && eventId.trim().isNotEmpty)
+            ? eventId.trim()
+            : _uuid.v4();
+
+    // Prevent duplicate pending outbox rows on retry/double-tap (INV-03).
+    final existing = await db.syncDao.getOutboxEvent(targetEventId);
+    if (existing != null && existing.status == 'pending') {
+      try {
+        await _ref
+            .read(syncEngineProvider.notifier)
+            .requestSync()
+            .timeout(const Duration(seconds: 12));
+      } catch (_) {}
+      final refreshed = await db.syncDao.getOutboxEvent(targetEventId);
+      if (refreshed == null) {
+        return ReceiptSubmitResult(
+          eventId: targetEventId,
+          status: ReceiptSubmitStatus.synced,
+        );
+      }
+      if (refreshed.status == 'failed') {
+        return ReceiptSubmitResult(
+          eventId: targetEventId,
+          status: ReceiptSubmitStatus.syncError,
+          errorMessage: refreshed.lastErrorMessage,
+        );
+      }
+      return ReceiptSubmitResult(
+        eventId: targetEventId,
+        status: ReceiptSubmitStatus.queuedOffline,
+      );
+    }
+
+    if (existing != null && existing.status == 'failed') {
+      await db.syncDao.deleteOutboxEvent(targetEventId);
+    }
+
     final nowUtc = DateTime.now().toUtc();
     final cleanedNote = supplierNote?.trim();
-    final finalNote =
+    String? finalNote =
         cleanedNote == null || cleanedNote.isEmpty ? null : cleanedNote;
+    if (!isOwner) {
+      if (finalNote == null) {
+        finalNote = cashierReviewTag;
+      } else if (!finalNote.contains(cashierReviewTag)) {
+        finalNote = '$finalNote $cashierReviewTag';
+      }
+    }
 
     final payload = <String, dynamic>{
       'supplier_note': finalNote,
@@ -147,7 +200,7 @@ class InventoryController {
     final deltas = deltaByProduct.entries
         .map(
           (entry) => PendingStockDeltasCompanion.insert(
-            eventId: eventId,
+            eventId: targetEventId,
             productId: entry.key,
             delta: DecimalUtils.roundQty(entry.value),
           ),
@@ -156,7 +209,7 @@ class InventoryController {
 
     await db.syncDao.enqueueEventWithDeltas(
       event: SyncOutboxCompanion.insert(
-        eventId: eventId,
+        eventId: targetEventId,
         eventType: 'receipt',
         payloadJson: jsonEncode(payload),
         occurredAt: nowUtc,
@@ -168,36 +221,41 @@ class InventoryController {
     try {
       await _ref
           .read(syncEngineProvider.notifier)
-          .syncNow()
+          .requestSync()
           .timeout(const Duration(seconds: 12));
     } catch (_) {}
 
-    final outboxRow = await db.syncDao.getOutboxEvent(eventId);
+    final outboxRow = await db.syncDao.getOutboxEvent(targetEventId);
     if (outboxRow == null) {
       return ReceiptSubmitResult(
-        eventId: eventId,
+        eventId: targetEventId,
         status: ReceiptSubmitStatus.synced,
       );
     }
     if (outboxRow.status == 'failed') {
       return ReceiptSubmitResult(
-        eventId: eventId,
+        eventId: targetEventId,
         status: ReceiptSubmitStatus.syncError,
         errorMessage: outboxRow.lastErrorMessage,
       );
     }
     return ReceiptSubmitResult(
-      eventId: eventId,
+      eventId: targetEventId,
       status: ReceiptSubmitStatus.queuedOffline,
     );
   }
 
   /// Submits an online stocktaking adjustment (`POST /api/v1/inventory/adjustments`)
-  /// and triggers `syncNow()` to refresh `serverStock`.
+  /// with concurrent-sale version/stock conflict guard (`INV-09`), then triggers
+  /// `requestSync()` to refresh `serverStock`.
   Future<AdjustmentResponseDto> submitStocktakingAdjustment({
     required String productId,
     required Decimal actualQty,
     required String note,
+    String? idempotencyKey,
+    int? expectedVersion,
+    Decimal? baselineStock,
+    DateTime? countedAt,
   }) async {
     _requireOwner();
 
@@ -215,7 +273,7 @@ class InventoryController {
 
     // Push any pending offline sales/receipts/write-offs BEFORE stocktaking so
     // server current_stock matches the counted baseline and never double-applies.
-    await _ref.read(syncEngineProvider.notifier).syncNow();
+    await _ref.read(syncEngineProvider.notifier).requestSync();
     final db = _ref.read(appDatabaseProvider);
     final remainingUnsynced = await db.syncDao.getUnsyncedCount();
     if (remainingUnsynced > 0) {
@@ -224,19 +282,43 @@ class InventoryController {
       );
     }
 
+    // Detect concurrent changes from another device while counting (INV-09).
+    if (expectedVersion != null || baselineStock != null) {
+      final fresh = await db.productDao.watchProductById(productId).first;
+      if (fresh != null) {
+        final versionChanged =
+            expectedVersion != null && fresh.product.version != expectedVersion;
+        final stockChanged =
+            baselineStock != null && fresh.effectiveStock != baselineStock;
+        if (versionChanged || stockChanged) {
+          final beforeText = DecimalUtils.formatQty(
+            baselineStock ?? fresh.effectiveStock,
+            unitType: fresh.product.unitType,
+          );
+          final afterText = DecimalUtils.formatQty(
+            fresh.effectiveStock,
+            unitType: fresh.product.unitType,
+          );
+          throw InventoryOperationException(
+            'Sanash vaqtida ushbu mahsulot qoldig\'i o\'zgardi ($beforeText → $afterText). Qoldiqni qayta tekshiring.',
+          );
+        }
+      }
+    }
+
     final api = _ref.read(inventoryApiProvider);
     final deviceId = _ref.read(deviceIdProvider);
 
     final result = await api.createAdjustment(
-      idempotencyKey: 'adj-${_uuid.v4()}',
+      idempotencyKey: idempotencyKey ?? 'adj-${_uuid.v4()}',
       productId: productId,
       actualQty: roundedActual,
       note: cleanedNote,
       deviceId: deviceId,
-      occurredAt: DateTime.now().toUtc(),
+      occurredAt: (countedAt ?? DateTime.now()).toUtc(),
     );
 
-    await _ref.read(syncEngineProvider.notifier).syncNow();
+    await _ref.read(syncEngineProvider.notifier).requestSync();
     return result;
   }
 }

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:decimal/decimal.dart';
@@ -29,6 +31,7 @@ import '../domain/invoice_review_models.dart';
 import '../domain/receipt_models.dart';
 import 'inventory_controller.dart';
 import 'receipt_line_sheet.dart';
+import 'widgets/receipt_confirm_sheet.dart';
 
 class InvoiceReviewResult {
   const InvoiceReviewResult._({
@@ -51,15 +54,19 @@ class InvoiceReviewResult {
 
 class InvoiceReviewScreen extends ConsumerStatefulWidget {
   const InvoiceReviewScreen({
-    required this.imageBytes,
+    this.imageBytes,
+    this.imagePath,
     required this.filename,
     required this.mimeType,
+    this.hasExistingDraftLines = false,
     super.key,
-  });
+  }) : assert(imageBytes != null || imagePath != null);
 
-  final Uint8List imageBytes;
+  final Uint8List? imageBytes;
+  final String? imagePath;
   final String filename;
   final String mimeType;
+  final bool hasExistingDraftLines;
 
   @override
   ConsumerState<InvoiceReviewScreen> createState() =>
@@ -68,12 +75,15 @@ class InvoiceReviewScreen extends ConsumerStatefulWidget {
 
 class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
   static const _uuid = Uuid();
+  static const _recentHashesMetaKey = 'ai_invoice_recent_hashes';
   final _supplierController = TextEditingController();
   final _picker = ImagePicker();
 
-  late Uint8List _imageBytes;
+  Uint8List? _imageBytes;
+  String? _imagePath;
   late String _filename;
   late String _mimeType;
+  final String _draftEventId = const Uuid().v4();
 
   bool _loading = true;
   bool _submitting = false;
@@ -86,6 +96,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
   void initState() {
     super.initState();
     _imageBytes = widget.imageBytes;
+    _imagePath = widget.imagePath;
     _filename = widget.filename;
     _mimeType = widget.mimeType;
     unawaited(_analyzeInvoice());
@@ -108,6 +119,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
           .read(inventoryApiProvider)
           .parseInvoiceImage(
             bytes: _imageBytes,
+            imagePath: _imagePath,
             filename: _filename,
             mimeType: _mimeType,
           );
@@ -179,14 +191,28 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
     );
     if (file == null || !mounted) return;
 
-    final bytes = await file.readAsBytes();
-    if (!mounted) return;
     setState(() {
-      _imageBytes = bytes;
+      _imageBytes = null;
+      _imagePath = file.path;
       _filename = file.name.isEmpty ? 'invoice.jpg' : file.name;
       _mimeType = _guessMimeType(_filename);
     });
     await _analyzeInvoice();
+  }
+
+  Widget _buildImageWidget({int? cacheWidth, BoxFit fit = BoxFit.contain}) {
+    if (_imagePath != null && _imagePath!.isNotEmpty) {
+      return Image.file(
+        File(_imagePath!),
+        cacheWidth: cacheWidth,
+        fit: fit,
+      );
+    }
+    return Image.memory(
+      _imageBytes!,
+      cacheWidth: cacheWidth,
+      fit: fit,
+    );
   }
 
   String _guessMimeType(String filename) {
@@ -210,7 +236,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                 child: InteractiveViewer(
                   minScale: 0.8,
                   maxScale: 5.0,
-                  child: Image.memory(_imageBytes, fit: BoxFit.contain),
+                  child: _buildImageWidget(fit: BoxFit.contain),
                 ),
               ),
               Positioned(
@@ -270,6 +296,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
           clearExpiryDate: draft.expiryDate == null,
           newSellingPrice: draft.newSellingPrice,
           clearNewSellingPrice: draft.newSellingPrice == null,
+          hasInvalidQuantity: false,
+          hasInvalidCost: false,
+          included: true,
           clearWarning: true,
         );
       });
@@ -281,10 +310,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
     if (picked == null || !mounted) return;
     final p = picked.product;
     final current = _lines[index];
-    final hasPack =
-        p.packageQty > Decimal.one ||
-        (current.packageQtyOverride != null &&
-            current.packageQtyOverride! > Decimal.one);
+    final hasPack = p.packageQty > Decimal.one;
     final nextMode =
         current.inputMode == ReceiptInputMode.package && hasPack
         ? ReceiptInputMode.package
@@ -296,6 +322,8 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
         unitType: p.unitType,
         packageName: p.packageName,
         packageQty: p.packageQty,
+        clearPackageQtyOverride: true,
+        clearNewSellingPrice: true,
         sellingPrice: p.sellingPrice,
         matchedCostPrice: p.costPrice,
         inputMode: nextMode,
@@ -313,10 +341,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
       builder: (_) => _QuickCreateProductSheet(initialLine: line),
     );
     if (created != null && mounted) {
-      final hasPack =
-          created.packageQty > Decimal.one ||
-          (line.packageQtyOverride != null &&
-              line.packageQtyOverride! > Decimal.one);
+      final hasPack = created.packageQty > Decimal.one;
       setState(() {
         _lines[index] = line.copyWith(
           matchedProductId: created.id,
@@ -324,6 +349,8 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
           unitType: created.unitType,
           packageName: created.packageName,
           packageQty: created.packageQty,
+          clearPackageQtyOverride: true,
+          clearNewSellingPrice: true,
           sellingPrice: created.sellingPrice,
           matchedCostPrice: created.costPrice,
           inputMode:
@@ -392,6 +419,9 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
   int get _unmatchedIncludedCount =>
       _includedLines.where((l) => !l.isMatched).length;
 
+  int get _invalidIncludedCount =>
+      _includedLines.where((l) => l.hasValidationError).length;
+
   Decimal get _includedTotalCost {
     var sum = Decimal.zero;
     for (final line in _includedLines) {
@@ -400,8 +430,49 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
     return DecimalUtils.roundMoney(sum);
   }
 
+  String _invoiceSignature(String supplier, Decimal total) {
+    final datePart = (_parsed?.invoiceDate ?? '').trim();
+    final normSupplier = supplier.trim().toLowerCase();
+    return '$normSupplier|$datePart|${DecimalUtils.toApiMoneyString(total)}';
+  }
+
+  Future<String?> _checkDuplicateWarning(String signature) async {
+    if (signature.startsWith('||')) return null;
+    try {
+      final raw = await ref
+          .read(appDatabaseProvider)
+          .syncDao
+          .getMeta(_recentHashesMetaKey);
+      if (raw == null || raw.isEmpty) return null;
+      final list = (jsonDecode(raw) as List<dynamic>).map((e) => e.toString());
+      if (list.contains(signature)) {
+        return 'Shunga o\'xshash yuk xati (yetkazib beruvchi + sana + jami summa) avval kiritilgan bo\'lishi mumkin.';
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _recordInvoiceSignature(String signature) async {
+    try {
+      final syncDao = ref.read(appDatabaseProvider).syncDao;
+      final raw = await syncDao.getMeta(_recentHashesMetaKey);
+      final existing = raw == null || raw.isEmpty
+          ? <String>[]
+          : (jsonDecode(raw) as List<dynamic>)
+              .map((e) => e.toString())
+              .toList(growable: true);
+      existing.remove(signature);
+      existing.insert(0, signature);
+      if (existing.length > 30) {
+        existing.removeRange(30, existing.length);
+      }
+      await syncDao.setMeta(_recentHashesMetaKey, jsonEncode(existing));
+    } catch (_) {}
+  }
+
   void _appendToReceipt() {
     if (_submitting || _confirming) return;
+    if (_invalidIncludedCount > 0 || _unmatchedIncludedCount > 0) return;
     setState(() => _submitting = true);
     final drafts = _includedLines
         .map((l) => l.toReceiptLineDraft())
@@ -417,46 +488,51 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
   Future<void> _confirmAndSubmit() async {
     if (_submitting || _confirming) return;
     final included = _includedLines;
-    if (included.isEmpty || _unmatchedIncludedCount > 0) return;
+    if (included.isEmpty ||
+        _unmatchedIncludedCount > 0 ||
+        _invalidIncludedCount > 0) {
+      return;
+    }
+
+    final drafts = included
+        .map((l) => l.toReceiptLineDraft())
+        .toList(growable: false);
+    final isOwner =
+        ref.read(authControllerProvider).user?.role == UserRole.owner;
+    final signature = _invoiceSignature(
+      _supplierController.text,
+      _includedTotalCost,
+    );
+    final duplicateWarning = await _checkDuplicateWarning(signature);
+    if (!mounted) return;
 
     _confirming = true;
-    final bool? confirmed;
+    final ReceiptConfirmResult? confirm;
     try {
-      confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogCtx) => AlertDialog(
-          title: const Text('Kirimni tasdiqlash'),
-          content: Text(
-            '${included.length} ta tovar omborga kirim qilinadi.\n'
-            'Jami summa: ${DecimalUtils.formatUzs(_includedTotalCost)}',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text(AppStringsUz.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: const Text(AppStringsUz.aiInvoiceConfirmSubmit),
-            ),
-          ],
-        ),
+      confirm = await showReceiptConfirmSheet(
+        context,
+        lines: drafts,
+        initialSupplierNote: _supplierController.text,
+        isOwner: isOwner,
+        duplicateWarning: duplicateWarning,
+        title: 'AI kirimni tasdiqlash',
+        confirmLabel: AppStringsUz.aiInvoiceConfirmSubmit,
       );
     } finally {
       _confirming = false;
     }
-    if (confirmed != true || !mounted) return;
+    if (confirm == null || !mounted) return;
 
     setState(() => _submitting = true);
     try {
-      final drafts = included
-          .map((l) => l.toReceiptLineDraft())
-          .toList(growable: false);
       final result = await ref
           .read(inventoryControllerProvider)
           .submitOfflineReceipt(
             lines: drafts,
-            supplierNote: _supplierController.text,
+            supplierNote: confirm.supplierNote,
+            paymentStatus: confirm.paymentStatus,
+            paidAmount: confirm.paidAmount,
+            eventId: _draftEventId,
           );
       if (!mounted) return;
       if (result.status == ReceiptSubmitStatus.syncError) {
@@ -471,6 +547,8 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
         setState(() => _submitting = false);
         return;
       }
+      await _recordInvoiceSignature(signature);
+      if (!mounted) return;
       final msg = result.status == ReceiptSubmitStatus.synced
           ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
           : AppStringsUz.receiptSavedSuccess;
@@ -497,8 +575,13 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
   Widget build(BuildContext context) {
     final included = _includedLines;
     final unmatchedCount = _unmatchedIncludedCount;
+    final invalidCount = _invalidIncludedCount;
     final canConfirm =
-        !_loading && !_submitting && included.isNotEmpty && unmatchedCount == 0;
+        !_loading &&
+        !_submitting &&
+        included.isNotEmpty &&
+        unmatchedCount == 0 &&
+        invalidCount == 0;
 
     return Scaffold(
       body: SafeArea(
@@ -552,11 +635,13 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                         children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(AppRadius.sm),
-                            child: Image.memory(
-                              _imageBytes,
+                            child: SizedBox(
                               width: 56,
                               height: 72,
-                              fit: BoxFit.cover,
+                              child: _buildImageWidget(
+                                cacheWidth: 160,
+                                fit: BoxFit.cover,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 14),
@@ -726,7 +811,11 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                           child: AppSurfaceCard(
                             padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
                             borderColor: !line.included
-                                ? AppColors.border
+                                ? (line.hasValidationError
+                                      ? AppColors.crimsonBorder
+                                      : AppColors.border)
+                                : line.hasValidationError
+                                ? AppColors.crimsonBorder
                                 : !line.isMatched
                                 ? AppColors.amberBorder
                                 : (line.costAboveSelling ||
@@ -744,6 +833,11 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                       activeColor: AppColors.emerald,
                                       value: line.included,
                                       onChanged: (val) {
+                                        if ((val ?? false) &&
+                                            line.hasValidationError) {
+                                          unawaited(_editLine(index));
+                                          return;
+                                        }
                                         setState(() {
                                           _lines[index] = line.copyWith(
                                             included: val ?? true,
@@ -820,7 +914,7 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                                                   StatusPill(
                                                     icon: Icons.event_outlined,
                                                     label:
-                                                        'Srok: ${line.expiryDate!.year}-${line.expiryDate!.month.toString().padLeft(2, '0')}-${line.expiryDate!.day.toString().padLeft(2, '0')}',
+                                                        'Muddat: ${line.expiryDate!.year}-${line.expiryDate!.month.toString().padLeft(2, '0')}-${line.expiryDate!.day.toString().padLeft(2, '0')}',
                                                     tone: StatusTone.neutral,
                                                   ),
                                                 if (line.newSellingPrice != null)
@@ -968,13 +1062,27 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (unmatchedCount > 0)
+                        if (unmatchedCount > 0 || invalidCount > 0)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: Text(
-                              '$unmatchedCount ta tanlangan tovarni bog\'lang yoki belgisini oling',
+                              invalidCount > 0
+                                  ? '$invalidCount ta satrda miqdor/narx noto\'g\'ri — tahrirlang'
+                                  : '$unmatchedCount ta tanlangan tovarni bog\'lang yoki belgisini oling',
                               style: const TextStyle(
                                 color: Color(0xFFFBBF24),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        if (widget.hasExistingDraftLines)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              'Mavjud kirim qoralamasi saqlanib qoladi — satrlar unga qo\'shiladi.',
+                              style: TextStyle(
+                                color: Color(0xFF93C5FD),
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -1013,59 +1121,74 @@ class _InvoiceReviewScreenState extends ConsumerState<InvoiceReviewScreen> {
                             style: AppTypography.tabular(
                               const TextStyle(
                                 color: Color(0xFFFBBF24),
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                         ],
                         const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 2,
-                              child: OutlinedButton(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: Colors.white,
-                                  side: const BorderSide(
-                                    color: Color(0xFF475569),
+                        if (widget.hasExistingDraftLines)
+                          TactilePress(
+                            enabled: canConfirm,
+                            child: FilledButton.icon(
+                              onPressed: canConfirm ? _appendToReceipt : null,
+                              icon: const Icon(Icons.playlist_add_rounded),
+                              label: const Text(
+                                AppStringsUz.aiInvoiceAddToReceipt,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                        else
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: const BorderSide(
+                                      color: Color(0xFF475569),
+                                    ),
+                                  ),
+                                  onPressed:
+                                      canConfirm ? _appendToReceipt : null,
+                                  child: const Text(
+                                    AppStringsUz.aiInvoiceAddToReceipt,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                onPressed: canConfirm ? _appendToReceipt : null,
-                                child: const Text(
-                                  AppStringsUz.aiInvoiceAddToReceipt,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              flex: 3,
-                              child: TactilePress(
-                                enabled: canConfirm,
-                                child: FilledButton(
-                                  onPressed:
-                                      canConfirm ? _confirmAndSubmit : null,
-                                  child: _submitting
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 3,
+                                child: TactilePress(
+                                  enabled: canConfirm,
+                                  child: FilledButton(
+                                    onPressed:
+                                        canConfirm ? _confirmAndSubmit : null,
+                                    child: _submitting
+                                        ? const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Colors.white,
+                                            ),
+                                          )
+                                        : const Text(
+                                            AppStringsUz.aiInvoiceConfirmSubmit,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                           ),
-                                        )
-                                      : const Text(
-                                          AppStringsUz.aiInvoiceConfirmSubmit,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
@@ -1238,10 +1361,7 @@ class _ProductPickerSheetState extends ConsumerState<_ProductPickerSheet> {
   }
 }
 
-final _allProductsStreamProvider =
-    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
-      return ref.watch(appDatabaseProvider).productDao.watchActiveProducts();
-    });
+final _allProductsStreamProvider = activeProductsProvider;
 
 class _QuickCreateProductSheet extends ConsumerStatefulWidget {
   const _QuickCreateProductSheet({required this.initialLine});

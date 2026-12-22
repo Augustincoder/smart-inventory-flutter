@@ -19,6 +19,7 @@ import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
 import '../../../data/remote/catalog_api.dart';
 import '../../../sync/sync_engine.dart';
+import '../../inventory/domain/receipt_cost_calculator.dart';
 import '../../inventory/domain/receipt_models.dart';
 import '../../inventory/presentation/inventory_controller.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
@@ -216,7 +217,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       final created = await ref
           .read(catalogApiProvider)
           .createCategory(name: createdName);
-      await ref.read(syncEngineProvider.notifier).syncNow();
+      await ref.read(syncEngineProvider.notifier).requestSync();
       if (mounted) {
         setState(() => _categoryId = created['id'] as String?);
         scheduleDraftSave();
@@ -298,7 +299,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
         (initialInputQty == null || initialInputQty <= Decimal.zero)) {
       setState(
         () => _errorText =
-            'Srok ko\'rsatilganda boshlang\'ich qoldiq 0 dan katta bo\'lishi kerak',
+            'Yaroqlilik muddati ko\'rsatilganda boshlang\'ich qoldiq 0 dan katta bo\'lishi kerak',
       );
       return;
     }
@@ -330,7 +331,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       } else {
         created = await api.createProduct(req);
       }
-      await ref.read(syncEngineProvider.notifier).syncNow();
+      await ref.read(syncEngineProvider.notifier).requestSync();
+      await ref.read(syncEngineProvider.notifier).waitUntilIdle();
       await clearDraft();
 
       String snackMessage = _isEditing
@@ -344,6 +346,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
         if (createdId != null && createdId.isNotEmpty) {
           final usePkgMode =
               _initialStockByPackage && _hasPackage && packageQty > Decimal.one;
+          final costCalc = ReceiptCostCalculator.compute(
+            mode: usePkgMode ? ReceiptInputMode.package : ReceiptInputMode.unit,
+            basis: ReceiptCostBasis.perUnit,
+            inputQty: initialInputQty,
+            packQty: usePkgMode ? packageQty : Decimal.one,
+            rawCost: costPrice,
+          );
+          final resolvedInputCost = costCalc == null
+              ? Decimal.zero
+              : (usePkgMode ? costCalc.perPackage : costCalc.perUnit);
           final draft = ReceiptLineDraft(
             productId: createdId,
             productName: _nameController.text.trim(),
@@ -354,9 +366,8 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                 ? ReceiptInputMode.package
                 : ReceiptInputMode.unit,
             inputQty: DecimalUtils.roundQty(initialInputQty),
-            inputCost: usePkgMode
-                ? DecimalUtils.roundMoney(costPrice * packageQty)
-                : DecimalUtils.roundMoney(costPrice),
+            inputCost: resolvedInputCost,
+            originalLineTotal: costCalc?.originalLineTotal,
             expiryDate: _expiryDate,
           );
           try {
@@ -435,7 +446,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
     setState(() => _submitting = true);
     try {
       await ref.read(catalogApiProvider).deleteProduct(widget.productId!);
-      await ref.read(syncEngineProvider.notifier).syncNow();
+      await ref.read(syncEngineProvider.notifier).requestSync();
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -981,15 +992,15 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                                   ),
                                   label: Text(
                                     _expiryDate == null
-                                        ? 'Yaroqlilik muddati — srok (ixtiyoriy)'
-                                        : 'Srok: ${_formatExpiryDate(_expiryDate!)}',
+                                        ? 'Yaroqlilik muddati (ixtiyoriy)'
+                                        : 'Muddat: ${_formatExpiryDate(_expiryDate!)}',
                                   ),
                                 ),
                               ),
                               if (_expiryDate != null)
                                 IconButton(
                                   icon: const Icon(Icons.clear, size: 18),
-                                  tooltip: 'Srokni tozalash',
+                                  tooltip: 'Muddatni tozalash',
                                   onPressed: () {
                                     setState(() {
                                       _expiryDate = null;
@@ -1037,7 +1048,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                             const SizedBox(height: 10),
                             const AppAlertBanner(
                               message:
-                                  'Srok saqlanishi uchun boshlang\'ich qoldiqni ham kiriting (0 dan katta).',
+                                  'Yaroqlilik muddati saqlanishi uchun boshlang\'ich qoldiqni ham kiriting (0 dan katta).',
                               tone: AppAlertTone.warning,
                             ),
                           ],
@@ -1047,7 +1058,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
                               message:
                                   'Omborga darhol qo\'shiladi: +${DecimalUtils.formatQty(initialBaseQty, unitType: _unitType)}'
                                   '${usePkgInitial && parsedInitialInput != null ? ' (${DecimalUtils.formatQty(parsedInitialInput)} $packNameDisplay)' : ''}'
-                                  '${_expiryDate != null ? ' • Srok: ${_formatExpiryDate(_expiryDate!)}' : ''}',
+                                  '${_expiryDate != null ? ' • Muddat: ${_formatExpiryDate(_expiryDate!)}' : ''}',
                               tone: AppAlertTone.success,
                             ),
                           ],

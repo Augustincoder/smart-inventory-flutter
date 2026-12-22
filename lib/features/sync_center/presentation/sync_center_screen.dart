@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/security/diagnostic_redactor.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/business_date_formatter.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../sync/sync_engine.dart';
@@ -32,14 +34,54 @@ class SyncCenterScreen extends ConsumerWidget {
     return switch (eventType) {
       'sale' => 'Sotuv',
       'return' => 'Qaytarish',
-      'write_off' => 'Spisaniya',
+      'write_off' => 'Hisobdan chiqarish',
       'receipt' => 'Kirim',
       _ => eventType,
     };
   }
 
   String _formatLocalTime(DateTime utc) {
-    return DateFormat('dd.MM.yyyy HH:mm').format(utc.toLocal());
+    return BusinessDateFormatter.formatUzDateTime(utc);
+  }
+
+  String _buildHumanEventSummary(SyncOutboxData event) {
+    try {
+      final decoded = jsonDecode(event.payloadJson);
+      if (decoded is! Map<String, dynamic>) {
+        return '${_eventTypeLabel(event.eventType)} • ma\'lumot tayyor';
+      }
+      if (event.eventType == 'sale') {
+        final items = decoded['items'];
+        final count = items is List ? items.length : 0;
+        final payment = switch (decoded['payment_type']) {
+          'cash' => 'Naqd',
+          'card' => 'Karta',
+          'debt' => 'Nasiya',
+          'mixed' => 'Aralash',
+          _ => null,
+        };
+        return [
+          'Sotuv',
+          '$count ta satr',
+          if (payment != null) 'To\'lov: $payment',
+        ].join(' • ');
+      }
+      if (event.eventType == 'return') {
+        final items = decoded['items'];
+        final count = items is List ? items.length : 0;
+        return 'Qaytarish • $count ta satr';
+      }
+      if (event.eventType == 'receipt') {
+        final items = decoded['items'];
+        final count = items is List ? items.length : 0;
+        return 'Kirim • $count ta satr';
+      }
+      if (event.eventType == 'write_off') {
+        final qty = decoded['quantity'];
+        return 'Hisobdan chiqarish${qty != null ? ' • $qty' : ''}';
+      }
+    } catch (_) {}
+    return _eventTypeLabel(event.eventType);
   }
 
   Future<void> _showEventDetails(
@@ -48,108 +90,141 @@ class SyncCenterScreen extends ConsumerWidget {
     SyncOutboxData event,
     bool isOwner,
   ) async {
-    String formattedPayload = event.payloadJson;
-    try {
-      final decoded = jsonDecode(event.payloadJson);
-      formattedPayload = const JsonEncoder.withIndent('  ').convert(decoded);
-    } catch (_) {}
+    final summary = _buildHumanEventSummary(event);
+    final redactedPayload = isOwner
+        ? DiagnosticRedactor.redactJsonString(event.payloadJson)
+        : null;
 
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(_eventTypeLabel(event.eventType)),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('ID: ${event.eventId}'),
-              const SizedBox(height: 6),
-              Text('Vaqt: ${_formatLocalTime(event.occurredAt)}'),
-              Text('Urinishlar: ${event.retryCount}'),
-              if (event.lastErrorCode != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Xato kodi: ${event.lastErrorCode}',
-                  style: const TextStyle(
-                    color: AppColors.crimson,
-                    fontWeight: FontWeight.w700,
+      builder: (dialogContext) {
+        var showDiagnostics = false;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(_eventTypeLabel(event.eventType)),
+            content: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    summary,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkPrimary,
+                    ),
                   ),
-                ),
-              ],
-              if (event.lastErrorMessage != null)
-                Text(
-                  event.lastErrorMessage!,
-                  style: const TextStyle(color: AppColors.crimsonInk),
-                ),
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: SelectableText(
-                  formattedPayload,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                ),
+                  const SizedBox(height: 6),
+                  Text('Vaqt: ${_formatLocalTime(event.occurredAt)}'),
+                  Text('Urinishlar: ${event.retryCount}'),
+                  if (event.lastErrorCode != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Xato kodi: ${event.lastErrorCode}',
+                      style: const TextStyle(
+                        color: AppColors.crimson,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                  if (event.lastErrorMessage != null)
+                    Text(
+                      event.lastErrorMessage!,
+                      style: const TextStyle(color: AppColors.crimsonInk),
+                    ),
+                  if (isOwner && redactedPayload != null) ...[
+                    const SizedBox(height: 10),
+                    TextButton.icon(
+                      onPressed: () => setDialogState(
+                        () => showDiagnostics = !showDiagnostics,
+                      ),
+                      icon: Icon(
+                        showDiagnostics
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 18,
+                      ),
+                      label: const Text('Texnik diagnostika (JSON)'),
+                    ),
+                    if (showDiagnostics)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: SelectableText(
+                          redactedPayload,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
               ),
+            ),
+            actions: [
+              if (isOwner && event.status == 'failed')
+                TextButton(
+                  onPressed: () async {
+                    Navigator.of(dialogContext).pop();
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (confirmCtx) => AlertDialog(
+                        title: const Text(AppStringsUz.deleteEventConfirmTitle),
+                        content: const Text(
+                          AppStringsUz.deleteEventConfirmMessage,
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(confirmCtx).pop(false),
+                            child: const Text(AppStringsUz.cancel),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.of(confirmCtx).pop(true),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.crimson,
+                            ),
+                            child: const Text(AppStringsUz.deleteEvent),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed == true) {
+                      await ref
+                          .read(syncEngineProvider.notifier)
+                          .deleteFailedEvent(event.eventId);
+                    }
+                  },
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.crimson,
+                  ),
+                  child: const Text(AppStringsUz.deleteEvent),
+                ),
+              if (event.status == 'failed')
+                FilledButton(
+                  onPressed: () async {
+                    Navigator.of(dialogContext).pop();
+                    await ref
+                        .read(syncEngineProvider.notifier)
+                        .retryFailedEvent(event.eventId);
+                  },
+                  child: const Text(AppStringsUz.retryEvent),
+                )
+              else
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text(AppStringsUz.understand),
+                ),
             ],
           ),
-        ),
-        actions: [
-          if (isOwner && event.status == 'failed')
-            TextButton(
-              onPressed: () async {
-                Navigator.of(dialogContext).pop();
-                final confirmed = await showDialog<bool>(
-                  context: context,
-                  builder: (confirmCtx) => AlertDialog(
-                    title: const Text(AppStringsUz.deleteEventConfirmTitle),
-                    content: const Text(AppStringsUz.deleteEventConfirmMessage),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(confirmCtx).pop(false),
-                        child: const Text(AppStringsUz.cancel),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.of(confirmCtx).pop(true),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.crimson,
-                        ),
-                        child: const Text(AppStringsUz.deleteEvent),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirmed == true) {
-                  await ref
-                      .read(syncEngineProvider.notifier)
-                      .deleteFailedEvent(event.eventId);
-                }
-              },
-              style: TextButton.styleFrom(foregroundColor: AppColors.crimson),
-              child: const Text(AppStringsUz.deleteEvent),
-            ),
-          if (event.status == 'failed')
-            FilledButton(
-              onPressed: () async {
-                Navigator.of(dialogContext).pop();
-                await ref
-                    .read(syncEngineProvider.notifier)
-                    .retryFailedEvent(event.eventId);
-              },
-              child: const Text(AppStringsUz.retryEvent),
-            )
-          else
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text(AppStringsUz.understand),
-            ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -309,17 +384,19 @@ class SyncCenterScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.outlined(
-                    tooltip: AppStringsUz.serverSettings,
-                    onPressed: () {
-                      showDialog<void>(
-                        context: context,
-                        builder: (_) => const ServerUrlDialog(),
-                      );
-                    },
-                    icon: const Icon(Icons.dns_outlined),
-                  ),
+                  if (isOwner || !kReleaseMode) ...[
+                    const SizedBox(width: 8),
+                    IconButton.outlined(
+                      tooltip: AppStringsUz.serverSettings,
+                      onPressed: () {
+                        showDialog<void>(
+                          context: context,
+                          builder: (_) => const ServerUrlDialog(),
+                        );
+                      },
+                      icon: const Icon(Icons.dns_outlined),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -357,7 +434,9 @@ class SyncCenterScreen extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Ilova versiyasi: v${updateState.installedVersionName}',
+                      updateState.installedVersionName.isEmpty
+                          ? 'Ilova versiyasi: —'
+                          : 'Ilova versiyasi: v${updateState.installedVersionName}',
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         color: AppColors.inkPrimary,
@@ -544,9 +623,14 @@ class SyncCenterScreen extends ConsumerWidget {
               );
             }
 
-            return Column(
-              children: events
-                  .map((event) {
+            return CustomScrollView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              slivers: [
+                SliverList.builder(
+                  itemCount: events.length,
+                  itemBuilder: (context, index) {
+                    final event = events[index];
                     final isFailed = event.status == 'failed';
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -605,8 +689,9 @@ class SyncCenterScreen extends ConsumerWidget {
                         ),
                       ),
                     );
-                  })
-                  .toList(growable: false),
+                  },
+                ),
+              ],
             );
           },
         ),

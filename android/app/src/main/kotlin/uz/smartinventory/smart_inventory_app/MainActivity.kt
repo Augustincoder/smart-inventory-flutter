@@ -20,6 +20,9 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -38,19 +41,26 @@ class MainActivity : FlutterActivity() {
     private lateinit var downloadManager: DownloadManager
     private lateinit var prefs: android.content.SharedPreferences
     private val handler = Handler(Looper.getMainLooper())
+    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private var activeHashTask: Future<*>? = null
     private var eventSink: EventChannel.EventSink? = null
     private var polling = false
 
     private val pollRunnable = object : Runnable {
         override fun run() {
-            if (!polling) return
-            val state = currentStateWithFallback()
-            eventSink?.success(state)
-            if (state["stage"] == "completed" || state["stage"] == "failed" || state["stage"] == "idle") {
-                polling = false
-                return
+            if (!polling || isDestroyed || isFinishing) return
+            ioExecutor.execute {
+                val state = currentStateWithFallback()
+                handler.post {
+                    if (!polling || isDestroyed || isFinishing) return@post
+                    eventSink?.success(state)
+                    if (state["stage"] == "completed" || state["stage"] == "failed" || state["stage"] == "idle") {
+                        polling = false
+                        return@post
+                    }
+                    handler.postDelayed(this, 600L)
+                }
             }
-            handler.postDelayed(this, 600L)
         }
     }
 
@@ -64,8 +74,15 @@ class MainActivity : FlutterActivity() {
                 object : EventChannel.StreamHandler {
                     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                         eventSink = events
-                        events?.success(currentStateWithFallback())
-                        startPolling()
+                        ioExecutor.execute {
+                            val state = currentStateWithFallback()
+                            handler.post {
+                                if (!isDestroyed && !isFinishing) {
+                                    eventSink?.success(state)
+                                    startPolling()
+                                }
+                            }
+                        }
                     }
 
                     override fun onCancel(arguments: Any?) {
@@ -137,27 +154,44 @@ class MainActivity : FlutterActivity() {
                             result.error("INVALID_ARGS", "Missing path", null)
                             return@setMethodCallHandler
                         }
-                        Thread {
+                        activeHashTask?.cancel(true)
+                        activeHashTask = ioExecutor.submit {
                             try {
                                 val digest = MessageDigest.getInstance("SHA-256")
                                 val buffer = ByteArray(65536)
                                 FileInputStream(File(path)).use { input ->
                                     var read = input.read(buffer)
-                                    while (read > 0) {
+                                    while (read > 0 && !Thread.currentThread().isInterrupted) {
                                         digest.update(buffer, 0, read)
                                         read = input.read(buffer)
                                     }
                                 }
+                                if (Thread.currentThread().isInterrupted) return@submit
                                 val hex = digest.digest().joinToString("") { "%02x".format(it) }
-                                runOnUiThread { result.success(hex) }
+                                handler.post {
+                                    if (!isDestroyed && !isFinishing) {
+                                        result.success(hex)
+                                    }
+                                }
                             } catch (e: Exception) {
-                                runOnUiThread { result.error("HASH_ERROR", e.message, null) }
+                                handler.post {
+                                    if (!isDestroyed && !isFinishing) {
+                                        result.error("HASH_ERROR", e.message, null)
+                                    }
+                                }
                             }
-                        }.start()
+                        }
                     }
 
                     "getUpdateDownloadState" -> {
-                        result.success(currentStateWithFallback())
+                        ioExecutor.execute {
+                            val state = currentStateWithFallback()
+                            handler.post {
+                                if (!isDestroyed && !isFinishing) {
+                                    result.success(state)
+                                }
+                            }
+                        }
                     }
 
                     "startUpdateDownload" -> {
@@ -213,6 +247,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         stopPolling()
+        activeHashTask?.cancel(true)
+        activeHashTask = null
+        ioExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -317,9 +354,18 @@ class MainActivity : FlutterActivity() {
                         failureMessage(reason),
                     )
                 }
-                DownloadManager.STATUS_PAUSED -> state(
-                    "downloading", downloaded, total, versionCode, null, sha256, null,
-                )
+                DownloadManager.STATUS_PAUSED -> {
+                    val reason = intColumn(it, DownloadManager.COLUMN_REASON)
+                    state(
+                        "downloading",
+                        downloaded,
+                        total,
+                        versionCode,
+                        null,
+                        sha256,
+                        pausedMessage(reason),
+                    )
+                }
                 DownloadManager.STATUS_PENDING -> state(
                     "downloading", downloaded, total, versionCode, null, sha256, null,
                 )
@@ -469,6 +515,15 @@ class MainActivity : FlutterActivity() {
             .remove(KEY_FALLBACK_URL)
             .remove(KEY_FALLBACK_TRIED)
             .apply()
+    }
+
+    private fun pausedMessage(reason: Int): String {
+        return when (reason) {
+            DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Internet kutilmoqda..."
+            DownloadManager.PAUSED_WAITING_TO_RETRY -> "Qayta ulanilmoqda..."
+            DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Wi-Fi tarmog'i kutilmoqda..."
+            else -> "Yuklab olish vaqtincha to'xtatilgan"
+        }
     }
 
     private fun failureMessage(reason: Int): String {

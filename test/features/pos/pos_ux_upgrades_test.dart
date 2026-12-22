@@ -253,6 +253,7 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(prefs),
         tokenStorageProvider.overrideWithValue(_FakeTokenStorage(session)),
         appDatabaseProvider.overrideWithValue(db),
+        financeApiProvider.overrideWithValue(_FakeFinanceApi(const [])),
         syncApiProvider.overrideWithValue(_MockSyncApi()),
         connectivityWatcherProvider.overrideWithValue(
           _FakeOfflineConnectivity(),
@@ -305,6 +306,10 @@ void main() {
 
     // Switch to Nasiya and verify recent customer chip "Akmal aka" fills the note
     await tester.tap(find.text('Nasiya'));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
     await tester.pump();
     expect(find.text('Akmal aka'), findsOneWidget);
     await tester.tap(find.text('Akmal aka'));

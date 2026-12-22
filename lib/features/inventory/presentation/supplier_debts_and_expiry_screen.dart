@@ -2,9 +2,11 @@ import 'package:decimal/decimal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/network/financial_error_helper.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/money_input_formatter.dart';
@@ -62,7 +64,7 @@ class _SupplierDebtsAndExpiryScreenState
         child: Column(
           children: [
             AppSubPageHeader(
-              title: 'Srok va Postavshik qarzlari',
+              title: 'Yaroqlilik muddati va yetkazib beruvchilar',
               onBack: () => context.go(widget.backRoute),
             ),
             Material(
@@ -70,8 +72,8 @@ class _SupplierDebtsAndExpiryScreenState
               child: TabBar(
                 controller: _tabController,
                 tabs: const [
-                  Tab(text: 'Muddati yaqin (Srok)'),
-                  Tab(text: 'Postavshik qarzlari'),
+                  Tab(text: 'Yaroqlilik muddati'),
+                  Tab(text: 'Yetkazib beruvchi qarzlari'),
                 ],
               ),
             ),
@@ -226,6 +228,15 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                       final expired = item.daysLeft <= 0;
                       final expiryStr =
                           '${item.expiryDate.year.toString().padLeft(4, '0')}-${item.expiryDate.month.toString().padLeft(2, '0')}-${item.expiryDate.day.toString().padLeft(2, '0')}';
+                      final writeOffQty =
+                          item.currentStock < item.batchQty &&
+                                  item.currentStock > Decimal.zero
+                              ? item.currentStock
+                              : item.batchQty;
+                      final reason =
+                          expired
+                              ? "Muddati o'tgan tovar ($expiryStr)"
+                              : 'Muddati yaqin tovar ($expiryStr)';
                       final pillTone = expired
                           ? StatusTone.danger
                           : (item.daysLeft <= 3
@@ -262,7 +273,7 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'Srok: $expiryStr • Qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • Partiya: ${DecimalUtils.formatQty(item.batchQty, unitType: item.unitType)}',
+                              'Muddat: $expiryStr • Qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • Partiya: ${DecimalUtils.formatQty(item.batchQty, unitType: item.unitType)}',
                               style: AppTypography.tabular(
                                 const TextStyle(
                                   fontSize: 12.5,
@@ -302,14 +313,18 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                                         horizontal: 10,
                                       ),
                                     ),
-                                    onPressed: () =>
-                                        context.go('/sales/write-off'),
+                                    onPressed: () => context.go(
+                                      '/sales/write-off'
+                                      '?productId=${Uri.encodeComponent(item.productId)}'
+                                      '&qty=${Uri.encodeComponent(DecimalUtils.toApiQtyString(writeOffQty))}'
+                                      '&reason=${Uri.encodeComponent(reason)}',
+                                    ),
                                     icon: const Icon(
                                       Icons.remove_shopping_cart_outlined,
                                       size: 16,
                                     ),
                                     label: const Text(
-                                      'Spisaniya',
+                                      'Hisobdan chiqarish',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -404,7 +419,7 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
                   children: [
                     const Expanded(
                       child: Text(
-                        'Postavshiklarga jami qarz',
+                        'Yetkazib beruvchilarga jami qarz',
                         style: TextStyle(color: Colors.white70, fontSize: 12),
                       ),
                     ),
@@ -414,7 +429,7 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
                         style: AppTypography.tabular(
                           const TextStyle(
                             color: Colors.white70,
-                            fontSize: 11.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -455,7 +470,7 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
               : items.isEmpty
               ? const AppEmptyState(
                   icon: Icons.payments_outlined,
-                  title: 'Postavshiklarga qarz yo\'q',
+                  title: 'Yetkazib beruvchilarga qarz yo\'q',
                   subtitle: 'Barcha kirimlar to\'liq to\'langan',
                 )
               : RefreshIndicator(
@@ -513,7 +528,7 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
                                 const SizedBox(width: 10),
                                 FilledButton(
                                   style: FilledButton.styleFrom(
-                                    minimumSize: const Size(48, 42),
+                                    minimumSize: const Size(48, 48),
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 16,
                                     ),
@@ -548,6 +563,7 @@ class _PaySupplierDebtDialog extends ConsumerStatefulWidget {
 class _PaySupplierDebtDialogState
     extends ConsumerState<_PaySupplierDebtDialog> {
   late final TextEditingController _ctrl;
+  final _idempotencyKey = 'sup-pay-${const Uuid().v4()}';
   bool _saving = false;
   String? _error;
 
@@ -591,13 +607,14 @@ class _PaySupplierDebtDialogState
           .paySupplierReceipt(
             receiptId: widget.receipt.receiptId,
             amount: amount,
+            idempotencyKey: _idempotencyKey,
           );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = e is ApiException ? e.message : AppStringsUz.unknownError;
+        _error = formatFinancialError(e);
       });
     }
   }
@@ -610,7 +627,7 @@ class _PaySupplierDebtDialogState
         title: Text(
           widget.receipt.supplierNote?.isNotEmpty == true
               ? widget.receipt.supplierNote!
-              : 'Postavshik to\'lovi',
+              : 'Yetkazib beruvchi to\'lovi',
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,

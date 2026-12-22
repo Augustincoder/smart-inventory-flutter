@@ -4,7 +4,6 @@ import 'package:decimal/decimal.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_inventory_app/core/network/dio_client.dart';
 import 'package:smart_inventory_app/core/network/offline_cache.dart';
 import 'package:smart_inventory_app/core/security/token_storage.dart';
@@ -146,11 +145,9 @@ void main() {
   );
 
   test(
-    'OfflineCacheInterceptor isolates paginated/search queries from _latestKey fallback and clearAll wipes cache',
+    'OfflineCacheInterceptor isolates paginated/search queries and clearAll wipes cache',
     () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      final prefs = await SharedPreferences.getInstance();
-
+      final store = InMemoryHttpCacheStore();
       var offline = false;
       final dio = Dio(BaseOptions(baseUrl: 'https://example.com'));
       dio.httpClientAdapter = _SequenceAdapter((options) async {
@@ -168,7 +165,7 @@ void main() {
           },
         );
       });
-      dio.interceptors.add(OfflineCacheInterceptor(prefs));
+      dio.interceptors.add(OfflineCacheInterceptor(store));
 
       final payload = base64Url
           .encode(utf8.encode('{"sub":"owner-1"}'))
@@ -193,10 +190,14 @@ void main() {
         throwsA(isA<DioException>()),
       );
 
-      await OfflineCacheInterceptor.clearAll(prefs);
-      expect(
-        prefs.getKeys().where((k) => k.startsWith('offline_http_cache_v1_')),
-        isEmpty,
+      await store.clearAll();
+      await expectLater(
+        dio.get<Map<String, dynamic>>(
+          '/api/v1/sales',
+          queryParameters: const {'limit': 50, 'offset': 0},
+          options: Options(headers: headers),
+        ),
+        throwsA(isA<DioException>()),
       );
     },
   );

@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../data/local/app_database.dart';
 import '../../../data/remote/auth_api.dart';
+import 'auth_controller.dart';
 
 class ServerUrlDialog extends ConsumerStatefulWidget {
   const ServerUrlDialog({super.key});
@@ -34,7 +36,8 @@ class _ServerUrlDialogState extends ConsumerState<ServerUrlDialog> {
     super.dispose();
   }
 
-  Future<void> _saveAndCheck({bool closeOnSuccess = false}) async {
+  /// Tests connectivity WITHOUT persisting the candidate URL (`SEC-01`).
+  Future<void> _checkOnly() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     setState(() {
@@ -43,20 +46,13 @@ class _ServerUrlDialogState extends ConsumerState<ServerUrlDialog> {
     });
 
     try {
-      await ref.read(apiBaseUrlProvider.notifier).setUrl(_urlController.text);
-      if (closeOnSuccess) {
-        if (mounted) Navigator.of(context).pop();
-        return;
-      }
-
-      final ok = await ref.read(authApiProvider).checkHealth();
+      final candidate = ApiBaseUrlNotifier.normalizeUrl(_urlController.text);
+      final ok = await ref.read(authApiProvider).checkHealthAtUrl(candidate);
       if (!mounted) return;
       setState(() {
         _statusSuccess = ok;
         _statusMessage =
-            ok
-                ? AppStringsUz.connectionSuccess
-                : AppStringsUz.connectionFailed;
+            ok ? AppStringsUz.connectionSuccess : AppStringsUz.connectionFailed;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -77,11 +73,66 @@ class _ServerUrlDialogState extends ConsumerState<ServerUrlDialog> {
     }
   }
 
-  Future<void> _resetToDefault() async {
-    await ref.read(apiBaseUrlProvider.notifier).resetToDefault();
-    if (!mounted) return;
-    _urlController.text = ref.read(apiBaseUrlProvider);
+  Future<void> _applyUrlChange(String targetUrl) async {
+    final normalizedTarget = ApiBaseUrlNotifier.normalizeUrl(targetUrl);
+    final currentUrl = ApiBaseUrlNotifier.normalizeUrl(
+      ref.read(apiBaseUrlProvider),
+    );
+
+    if (normalizedTarget == currentUrl) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+
     setState(() {
+      _isChecking = true;
+      _statusMessage = null;
+    });
+
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final unsynced = await db.syncDao.getUnsyncedCount();
+      if (unsynced > 0) {
+        if (!mounted) return;
+        setState(() {
+          _statusSuccess = false;
+          _statusMessage =
+              '$unsynced ta sinxronlanmagan amal bor. Serverni almashtirishdan oldin sinxronlang.';
+        });
+        return;
+      }
+
+      // Close the active session cleanly before switching backend origin.
+      final authStatus = ref.read(authControllerProvider).status;
+      if (authStatus == AuthStatus.authenticated) {
+        await ref.read(authControllerProvider.notifier).logout();
+      }
+
+      await ref.read(apiBaseUrlProvider.notifier).setUrl(normalizedTarget);
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _statusSuccess = false;
+        _statusMessage = AppStringsUz.connectionFailed;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isChecking = false);
+      }
+    }
+  }
+
+  Future<void> _save() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    await _applyUrlChange(_urlController.text);
+  }
+
+  Future<void> _resetToDefault() async {
+    setState(() {
+      _urlController.text = ApiBaseUrlNotifier.normalizeUrl(
+        AppConfig.defaultApiBaseUrl,
+      );
       _statusMessage = null;
     });
   }
@@ -119,15 +170,14 @@ class _ServerUrlDialogState extends ConsumerState<ServerUrlDialog> {
                 ),
                 const Spacer(),
                 OutlinedButton(
-                  onPressed: _isChecking ? null : () => _saveAndCheck(),
-                  child:
-                      _isChecking
-                          ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                          : const Text(AppStringsUz.checkConnection),
+                  onPressed: _isChecking ? null : _checkOnly,
+                  child: _isChecking
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text(AppStringsUz.checkConnection),
                 ),
               ],
             ),
@@ -150,8 +200,7 @@ class _ServerUrlDialogState extends ConsumerState<ServerUrlDialog> {
           child: const Text(AppStringsUz.cancel),
         ),
         FilledButton(
-          onPressed:
-              _isChecking ? null : () => _saveAndCheck(closeOnSuccess: true),
+          onPressed: _isChecking ? null : _save,
           child: const Text(AppStringsUz.save),
         ),
       ],

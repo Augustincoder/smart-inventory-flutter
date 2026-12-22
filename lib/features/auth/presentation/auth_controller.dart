@@ -13,30 +13,52 @@ import '../domain/user_model.dart';
 
 enum AuthStatus { loading, unauthenticated, authenticated }
 
+enum SessionTrustState {
+  onlineAuthenticated,
+  offlineAuthorized,
+  offlineGraceExpired,
+  sessionRevoked,
+  sessionLocked,
+}
+
 class AuthState {
   const AuthState({
     required this.status,
+    this.trustState = SessionTrustState.onlineAuthenticated,
     this.user,
     this.isSubmitting = false,
     this.sessionExpired = false,
     this.errorMessage,
   });
 
-  const AuthState.loading() : this(status: AuthStatus.loading);
+  const AuthState.loading()
+    : this(
+        status: AuthStatus.loading,
+        trustState: SessionTrustState.onlineAuthenticated,
+      );
 
   const AuthState.unauthenticated({
+    SessionTrustState trustState = SessionTrustState.sessionRevoked,
     bool sessionExpired = false,
     String? errorMessage,
   }) : this(
          status: AuthStatus.unauthenticated,
+         trustState: trustState,
          sessionExpired: sessionExpired,
          errorMessage: errorMessage,
        );
 
-  const AuthState.authenticated(UserModel user)
-    : this(status: AuthStatus.authenticated, user: user);
+  const AuthState.authenticated(
+    UserModel user, {
+    SessionTrustState trustState = SessionTrustState.onlineAuthenticated,
+  }) : this(
+         status: AuthStatus.authenticated,
+         trustState: trustState,
+         user: user,
+       );
 
   final AuthStatus status;
+  final SessionTrustState trustState;
   final UserModel? user;
   final bool isSubmitting;
   final bool sessionExpired;
@@ -44,6 +66,7 @@ class AuthState {
 
   AuthState copyWith({
     AuthStatus? status,
+    SessionTrustState? trustState,
     UserModel? user,
     bool? isSubmitting,
     bool? sessionExpired,
@@ -52,6 +75,7 @@ class AuthState {
   }) {
     return AuthState(
       status: status ?? this.status,
+      trustState: trustState ?? this.trustState,
       user: user ?? this.user,
       isSubmitting: isSubmitting ?? this.isSubmitting,
       sessionExpired: sessionExpired ?? this.sessionExpired,
@@ -80,6 +104,8 @@ final authControllerProvider = NotifierProvider<AuthController, AuthState>(
 
 /// Manages authentication lifecycle, offline session restore, and Logout Guard.
 class AuthController extends Notifier<AuthState> {
+  static const Duration offlineGracePeriod = Duration(days: 7);
+
   @override
   AuthState build() {
     unawaited(_restoreSession());
@@ -96,7 +122,33 @@ class AuthController extends Notifier<AuthState> {
       if (accessToken != null &&
           accessToken.isNotEmpty &&
           cachedUser != null) {
-        state = AuthState.authenticated(cachedUser);
+        if (!cachedUser.isActive) {
+          await tokenStorage.clearAll();
+          if (!ref.mounted) return;
+          state = const AuthState.unauthenticated(
+            sessionExpired: true,
+            trustState: SessionTrustState.sessionRevoked,
+          );
+          return;
+        }
+
+        var trustState = SessionTrustState.offlineAuthorized;
+        try {
+          final db = ref.read(appDatabaseProvider);
+          final rawLastAuth = await db.syncDao.getMeta('last_online_auth_at');
+          if (rawLastAuth != null && rawLastAuth.isNotEmpty) {
+            final lastAuthAt = DateTime.tryParse(rawLastAuth)?.toUtc();
+            if (lastAuthAt != null &&
+                DateTime.now().toUtc().difference(lastAuthAt) >
+                    offlineGracePeriod) {
+              trustState = SessionTrustState.offlineGraceExpired;
+            }
+          }
+        } catch (_) {
+          // Isolated tests without DB override keep offlineAuthorized default.
+        }
+        if (!ref.mounted) return;
+        state = AuthState.authenticated(cachedUser, trustState: trustState);
       } else {
         state = const AuthState.unauthenticated();
       }
@@ -165,9 +217,22 @@ class AuthController extends Notifier<AuthState> {
       await tokenStorage.saveSession(session);
       await db.syncDao.setMeta('current_user_id', session.user.id);
       await db.syncDao.setMeta('current_user_role', session.user.role.value);
+      await db.syncDao.setMeta(
+        'last_online_auth_at',
+        DateTime.now().toUtc().toIso8601String(),
+      );
+      try {
+        await db.syncDao.setMeta(
+          'current_server_origin',
+          ref.read(apiBaseUrlProvider),
+        );
+      } catch (_) {}
       if (!ref.mounted) return false;
 
-      state = AuthState.authenticated(session.user);
+      state = AuthState.authenticated(
+        session.user,
+        trustState: SessionTrustState.onlineAuthenticated,
+      );
       return true;
     } on ApiException catch (e) {
       if (!ref.mounted) return false;
@@ -242,11 +307,24 @@ class AuthController extends Notifier<AuthState> {
     state = AuthState.authenticated(updatedUser);
   }
 
+  /// Locks the active session by clearing JWT tokens while preserving all
+  /// unsynced local operations in `sync_outbox` and Drift tables (`AUTH-02`).
+  Future<void> lockSession() async {
+    final tokenStorage = ref.read(tokenStorageProvider);
+    state = const AuthState.unauthenticated(
+      trustState: SessionTrustState.sessionLocked,
+    );
+    await tokenStorage.clearAll();
+  }
+
   /// Called when refresh token fails/expires.
   /// Clears JWT tokens ONLY — never deletes `sync_outbox` or Drift tables!
   Future<void> onSessionExpired() async {
     final tokenStorage = ref.read(tokenStorageProvider);
     await tokenStorage.clearAll();
-    state = const AuthState.unauthenticated(sessionExpired: true);
+    state = const AuthState.unauthenticated(
+      sessionExpired: true,
+      trustState: SessionTrustState.sessionRevoked,
+    );
   }
 }

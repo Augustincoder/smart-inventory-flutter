@@ -16,7 +16,8 @@ class SyncStatusBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final syncState = ref.watch(syncEngineProvider);
-    final user = ref.watch(authControllerProvider).user;
+    final authState = ref.watch(authControllerProvider);
+    final user = authState.user;
     final targetRoute = user?.role == UserRole.owner
         ? '/owner/settings'
         : '/sync';
@@ -26,8 +27,10 @@ class SyncStatusBanner extends ConsumerWidget {
     final isUnstable = syncState.isConnectionUnstable && !isOffline;
     final hasFailed = syncState.failedCount > 0;
     final hasPending = syncState.pendingCount > 0;
+    final graceExpired =
+        authState.trustState == SessionTrustState.offlineGraceExpired;
 
-    if (!isOffline && !isUnstable && !hasFailed && !hasPending) {
+    if (!isOffline && !isUnstable && !hasFailed && !hasPending && !graceExpired) {
       return const SizedBox.shrink();
     }
 
@@ -47,6 +50,16 @@ class SyncStatusBanner extends ConsumerWidget {
         color: foregroundColor,
       );
       text = AppStringsUz.failedBanner(syncState.failedCount);
+    } else if (graceExpired && !isOffline) {
+      backgroundColor = AppColors.amberBg;
+      borderColor = AppColors.amberBorder;
+      foregroundColor = AppColors.amberInk;
+      leading = Icon(
+        Icons.timer_off_outlined,
+        size: 15,
+        color: foregroundColor,
+      );
+      text = 'Oflayn sessiya muddati eskirgan — internetga ulanib sinxronlang';
     } else if (isOffline) {
       backgroundColor = AppColors.amberBg;
       borderColor = AppColors.amberBorder;

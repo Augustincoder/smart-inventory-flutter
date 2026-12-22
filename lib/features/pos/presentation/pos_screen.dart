@@ -8,8 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/theme/app_tokens.dart';
-import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/package_calculator.dart';
+import '../../../core/utils/quantity_policy.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/daos/product_dao.dart';
 import '../../auth/domain/user_model.dart';
@@ -31,16 +32,33 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   final _searchController = TextEditingController();
   final _cartScrollController = ScrollController();
   Timer? _feedbackTimer;
+  Timer? _searchDebounce;
   String? _lastScannedLabel;
   bool _scannerExpanded = false;
   bool _scannerPaused = false;
   bool _priceCheckMode = false;
 
+  void _setScannerExpanded(bool expanded) {
+    setState(() {
+      _scannerExpanded = expanded;
+      if (!expanded) {
+        _priceCheckMode = false;
+      }
+    });
+    ref.read(posScannerActiveProvider.notifier).setActive(expanded);
+  }
+
   @override
   void dispose() {
     _feedbackTimer?.cancel();
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _cartScrollController.dispose();
+    if (_scannerExpanded) {
+      try {
+        ref.read(posScannerActiveProvider.notifier).setActive(false);
+      } catch (_) {}
+    }
     super.dispose();
   }
 
@@ -65,6 +83,21 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         );
       }
     });
+  }
+
+  Future<void> _handleProductSelection(ProductWithEffectiveStock entry) async {
+    if (_priceCheckMode) {
+      await _showPriceCheckSheet(entry);
+      return;
+    }
+    await _onProductSelected(entry);
+  }
+
+  String _cartCountLabel(PosState posState) {
+    if (posState.totalLineCount != posState.uniqueProductCount) {
+      return '${posState.uniqueProductCount} xil (${posState.totalLineCount} qator)';
+    }
+    return '${posState.uniqueProductCount} xil';
   }
 
   Future<void> _onProductSelected(ProductWithEffectiveStock entry) async {
@@ -171,6 +204,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       if (!mounted) return;
 
       if (entry == null) {
+        unawaited(HapticFeedback.heavyImpact());
         final isOwner =
             ref.read(authControllerProvider).user?.role == UserRole.owner;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -190,12 +224,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         return;
       }
 
-      if (_priceCheckMode) {
-        await _showPriceCheckSheet(entry);
-        return;
-      }
-
-      await _onProductSelected(entry);
+      unawaited(HapticFeedback.mediumImpact());
+      await _handleProductSelection(entry);
     } finally {
       if (mounted) setState(() => _scannerPaused = false);
     }
@@ -203,19 +233,13 @@ class _PosScreenState extends ConsumerState<PosScreen> {
 
   Future<void> _showPriceCheckSheet(ProductWithEffectiveStock entry) async {
     final p = entry.product;
-    final packName = (p.packageName != null && p.packageName!.trim().isNotEmpty)
-        ? p.packageName!.trim()
-        : 'qadoq';
-    String? packBreakdown;
-    if (p.packageQty > Decimal.one && entry.effectiveStock >= p.packageQty) {
-      final packs = (entry.effectiveStock / p.packageQty).toBigInt();
-      final rem = DecimalUtils.roundQty(
-        entry.effectiveStock - (Decimal.fromBigInt(packs) * p.packageQty),
-      );
-      packBreakdown = rem == Decimal.zero
-          ? '$packs $packName'
-          : '$packs $packName + ${DecimalUtils.formatQty(rem, unitType: p.unitType)}';
-    }
+    final packName = PackageCalculator.normalizedPackName(p.packageName);
+    final packBreakdown = PackageCalculator.formatPackBreakdown(
+      stock: entry.effectiveStock,
+      packageQty: p.packageQty,
+      packageName: p.packageName,
+      unitType: p.unitType,
+    );
 
     final addToCart = await showModalBottomSheet<bool>(
       context: context,
@@ -366,6 +390,52 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     setState(() => _scannerPaused = true);
     final PosCheckoutResult? result;
     try {
+      final report = await ref
+          .read(posControllerProvider.notifier)
+          .revalidateCartAgainstCatalog();
+      if (!mounted) return;
+      if (report.hasChanges) {
+        final lines = <String>[
+          for (final c in report.priceChanges)
+            '• ${c.productName}: ${DecimalUtils.formatUzs(c.oldUnitPrice)} → ${DecimalUtils.formatUzs(c.newUnitPrice)}',
+          for (final name in report.removedProductNames)
+            '• $name (katalogdan o\'chirilgan/nofaol)',
+        ];
+        final apply = await showDialog<bool>(
+          context: context,
+          builder: (dialogCtx) => AlertDialog(
+            title: const Text('Savat narxlari yangilandi'),
+            content: SingleChildScrollView(
+              child: Text(
+                'Katalogda o\'zgarishlar bor:\n\n${lines.join('\n')}\n\nYangilangan holatni qo\'llaysizmi?',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(false),
+                child: const Text(AppStringsUz.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(true),
+                child: const Text('Yangilab davom etish'),
+              ),
+            ],
+          ),
+        );
+        if (apply != true || !mounted) return;
+        await ref
+            .read(posControllerProvider.notifier)
+            .applyFreshCatalogPrices();
+        if (!mounted) return;
+        if (ref.read(posControllerProvider).items.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Savatda faol mahsulot qolmadi'),
+            ),
+          );
+          return;
+        }
+      }
       result = await showCheckoutSheet(context);
     } finally {
       if (mounted) setState(() => _scannerPaused = false);
@@ -452,12 +522,10 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                     key: const ValueKey<String>('pos_camera_scanner'),
                     mode: ScannerMode.continuous,
                     paused: _scannerPaused,
+                    deferFeedback: true,
                     onCodeDetected: (code) =>
                         unawaited(_onBarcodeScanned(code)),
-                    onClose: () => setState(() {
-                      _scannerExpanded = false;
-                      _priceCheckMode = false;
-                    }),
+                    onClose: () => _setScannerExpanded(false),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -467,9 +535,24 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                   Expanded(
                     child: TextField(
                       controller: _searchController,
-                      onChanged: (val) => ref
-                          .read(posControllerProvider.notifier)
-                          .setSearchQuery(val),
+                      onChanged: (val) {
+                        _searchDebounce?.cancel();
+                        _searchDebounce = Timer(
+                          const Duration(milliseconds: 180),
+                          () {
+                            if (!mounted) return;
+                            ref
+                                .read(posControllerProvider.notifier)
+                                .setSearchQuery(val);
+                          },
+                        );
+                      },
+                      onSubmitted: (val) {
+                        _searchDebounce?.cancel();
+                        ref
+                            .read(posControllerProvider.notifier)
+                            .setSearchQuery(val);
+                      },
                       decoration: InputDecoration(
                         hintText: AppStringsUz.searchProductHint,
                         prefixIcon: const Icon(Icons.search_rounded),
@@ -477,6 +560,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                             ? null
                             : IconButton(
                                 onPressed: () {
+                                  _searchDebounce?.cancel();
                                   _searchController.clear();
                                   ref
                                       .read(posControllerProvider.notifier)
@@ -502,12 +586,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                       side: const BorderSide(color: AppColors.border),
                       minimumSize: const Size(48, 48),
                     ),
-                    onPressed: () => setState(() {
-                      _scannerExpanded = !_scannerExpanded;
-                      if (!_scannerExpanded) {
-                        _priceCheckMode = false;
-                      }
-                    }),
+                    onPressed: () => _setScannerExpanded(!_scannerExpanded),
                     icon: Icon(
                       _scannerExpanded
                           ? Icons.videocam_off_outlined
@@ -558,7 +637,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                 ),
                               ),
                               onPressed: () =>
-                                  unawaited(_onProductSelected(entry)),
+                                  unawaited(_handleProductSelection(entry)),
                             );
                           },
                         ),
@@ -646,7 +725,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                         ref
                             .read(posControllerProvider.notifier)
                             .setSearchQuery('');
-                        unawaited(_onProductSelected(entry));
+                        unawaited(_handleProductSelection(entry));
                       },
                       child: Row(
                         children: [
@@ -686,7 +765,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                   Text(
                                     'PLU: ${entry.product.shortCode!.trim()}',
                                     style: const TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       color: AppColors.inkMuted,
                                     ),
                                   ),
@@ -748,9 +827,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                   const Spacer(),
                                   if (!_scannerExpanded)
                                     TextButton.icon(
-                                      onPressed: () => setState(
-                                        () => _scannerExpanded = true,
-                                      ),
+                                      onPressed: () =>
+                                          _setScannerExpanded(true),
                                       icon: const Icon(
                                         Icons.qr_code_scanner_rounded,
                                         size: 16,
@@ -793,8 +871,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                         );
                                   return AppSurfaceCard(
                                     padding: const EdgeInsets.all(12),
-                                    onTap: () =>
-                                        unawaited(_onProductSelected(entry)),
+                                    onTap: () => unawaited(
+                                      _handleProductSelection(entry),
+                                    ),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -862,7 +941,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                               : AppStringsUz.scannerOpen,
                           onAction: _scannerExpanded
                               ? null
-                              : () => setState(() => _scannerExpanded = true),
+                              : () => _setScannerExpanded(true),
                         )
                 : Column(
                     children: [
@@ -871,7 +950,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                         child: Row(
                           children: [
                             Text(
-                              'Savat • ${posState.totalLineCount} xil',
+                              'Savat • ${_cartCountLabel(posState)}',
                               style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
@@ -883,8 +962,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                               tooltip: 'Savatni kechiktirish',
                               visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints(
-                                minWidth: 44,
-                                minHeight: 44,
+                                minWidth: 48,
+                                minHeight: 48,
                               ),
                               onPressed: posState.heldCarts.length >= 3
                                   ? null
@@ -916,8 +995,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                               tooltip: 'Savatni tozalash',
                               visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints(
-                                minWidth: 44,
-                                minHeight: 44,
+                                minWidth: 48,
+                                minHeight: 48,
                               ),
                               onPressed: _confirmClearCart,
                               icon: const Icon(
@@ -1036,8 +1115,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                       children: [
                                         IconButton(
                                           constraints: const BoxConstraints(
-                                            minWidth: 44,
-                                            minHeight: 44,
+                                            minWidth: 48,
+                                            minHeight: 48,
                                           ),
                                           onPressed: () => ref
                                               .read(
@@ -1063,7 +1142,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                           ),
                                           child: Container(
                                             constraints: const BoxConstraints(
-                                              minWidth: 34,
+                                              minWidth: 36,
+                                              minHeight: 48,
                                             ),
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 6,
@@ -1096,8 +1176,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                         ),
                                         IconButton(
                                           constraints: const BoxConstraints(
-                                            minWidth: 44,
-                                            minHeight: 44,
+                                            minWidth: 48,
+                                            minHeight: 48,
                                           ),
                                           onPressed: () => ref
                                               .read(
@@ -1162,7 +1242,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                                 ],
                               )
                             : Text(
-                                '${posState.totalLineCount} xil mahsulot',
+                                '${_cartCountLabel(posState)} mahsulot',
                                 key: const ValueKey('cart-count'),
                                 style: const TextStyle(
                                   color: Color(0xFF94A3B8),
@@ -1227,6 +1307,7 @@ class _EditQtyDialog extends StatefulWidget {
 
 class _EditQtyDialogState extends State<_EditQtyDialog> {
   late final TextEditingController _controller;
+  String? _errorText;
 
   @override
   void initState() {
@@ -1249,6 +1330,15 @@ class _EditQtyDialogState extends State<_EditQtyDialog> {
   void _submit() {
     final parsed = DecimalUtils.tryParse(_controller.text);
     if (parsed == null) return;
+    if (parsed == Decimal.zero) {
+      Navigator.of(context).pop(Decimal.zero);
+      return;
+    }
+    final err = QuantityPolicy.validate(widget.item.product.unitType, parsed);
+    if (err != null) {
+      setState(() => _errorText = err);
+      return;
+    }
     Navigator.of(context).pop(parsed);
   }
 
@@ -1257,7 +1347,7 @@ class _EditQtyDialogState extends State<_EditQtyDialog> {
     _controller.selection = TextSelection.collapsed(
       offset: _controller.text.length,
     );
-    setState(() {});
+    setState(() => _errorText = null);
   }
 
   @override
@@ -1301,17 +1391,18 @@ class _EditQtyDialogState extends State<_EditQtyDialog> {
               controller: _controller,
               autofocus: true,
               textInputAction: TextInputAction.done,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
+              keyboardType: TextInputType.numberWithOptions(
+                decimal: QuantityPolicy.allowsFraction(p.unitType),
               ),
               style: AppTypography.tabular(
                 const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
-              inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
-              onChanged: (_) => setState(() {}),
+              inputFormatters: [QuantityPolicy.formatterForUnit(p.unitType)],
+              onChanged: (_) => setState(() => _errorText = null),
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 labelText: 'Miqdor (${DecimalUtils.unitLabel(p.unitType)})',
+                errorText: _errorText,
               ),
             ),
             const SizedBox(height: 10),

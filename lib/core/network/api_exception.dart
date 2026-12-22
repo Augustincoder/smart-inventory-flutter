@@ -9,16 +9,19 @@ class ApiException implements Exception {
     required this.message,
     this.statusCode,
     this.details,
+    this.retryAfter,
   });
 
   final int? statusCode;
   final String code;
   final String message;
   final dynamic details;
+  final Duration? retryAfter;
 
   bool get isRetryableNetworkError =>
       code == 'NETWORK_ERROR' ||
       code == 'TIMEOUT' ||
+      statusCode == 429 ||
       (statusCode != null && statusCode! >= 500);
 
   factory ApiException.fromDioException(DioException error) {
@@ -74,11 +77,21 @@ class ApiException implements Exception {
       _ => serverMessage,
     };
 
+    Duration? retryAfter;
+    final retryHeader = response.headers.value('retry-after')?.trim();
+    if (retryHeader != null && retryHeader.isNotEmpty) {
+      final seconds = int.tryParse(retryHeader);
+      if (seconds != null && seconds > 0) {
+        retryAfter = Duration(seconds: seconds);
+      }
+    }
+
     return ApiException(
       statusCode: statusCode,
       code: code,
       message: localizedMessage,
       details: details,
+      retryAfter: retryAfter,
     );
   }
 

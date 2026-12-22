@@ -13,15 +13,14 @@ final inventoryApiProvider = Provider<InventoryApi>((ref) {
   return InventoryApi(ref.watch(dioProvider));
 });
 
-Decimal _dec(dynamic raw, [String fallback = '0']) {
-  if (raw == null) return Decimal.parse(fallback);
-  return Decimal.tryParse(raw.toString()) ?? Decimal.parse(fallback);
-}
+Decimal _reqDec(Object? raw, String field) =>
+    DecimalUtils.parseRequiredDecimal(raw, field);
 
-Decimal? _decOrNull(dynamic raw) {
-  if (raw == null) return null;
-  return Decimal.tryParse(raw.toString());
-}
+Decimal _decOrDefault(Object? raw, String field, [String fallback = '0']) =>
+    DecimalUtils.parseDecimalOrDefault(raw, field, defaultValue: fallback);
+
+Decimal? _decOrNull(Object? raw, String field) =>
+    DecimalUtils.parseOptionalDecimal(raw, field);
 
 class AdjustmentResponseDto {
   const AdjustmentResponseDto({
@@ -35,7 +34,7 @@ class AdjustmentResponseDto {
   factory AdjustmentResponseDto.fromJson(Map<String, dynamic> json) {
     return AdjustmentResponseDto(
       status: (json['status'] as String?) ?? 'ok',
-      currentStock: _dec(json['current_stock']),
+      currentStock: _reqDec(json['current_stock'], 'current_stock'),
     );
   }
 }
@@ -57,6 +56,8 @@ class ParsedInvoiceLineDto {
     required this.lineTotal,
     required this.confidence,
     this.warning,
+    this.hasInvalidQuantity = false,
+    this.hasInvalidCost = false,
   });
 
   final String rawName;
@@ -74,28 +75,51 @@ class ParsedInvoiceLineDto {
   final Decimal lineTotal;
   final String confidence;
   final String? warning;
+  final bool hasInvalidQuantity;
+  final bool hasInvalidCost;
 
   factory ParsedInvoiceLineDto.fromJson(Map<String, dynamic> json) {
     final modeRaw = (json['input_mode'] as String?) ?? 'unit';
+    final rawQty = DecimalUtils.tryParse(json['input_qty']?.toString());
+    final rawCost = DecimalUtils.tryParse(json['input_cost']?.toString());
+    final invalidQty = rawQty == null || rawQty <= Decimal.zero;
+    final invalidCost = rawCost == null || rawCost < Decimal.zero;
+    final warnings = <String>[
+      if ((json['warning'] as String?)?.trim().isNotEmpty == true)
+        (json['warning'] as String).trim(),
+      if (invalidQty) "Miqdor aniq o'qilmadi — qo'lda tekshiring",
+      if (invalidCost) "Narx aniq o'qilmadi — qo'lda tekshiring",
+    ];
     return ParsedInvoiceLineDto(
       rawName: (json['raw_name'] as String?) ?? '',
       matchedProductId: json['matched_product_id'] as String?,
       matchedProductName: json['matched_product_name'] as String?,
       matchedUnitType: json['matched_unit_type'] as String?,
       matchedPackageName: json['matched_package_name'] as String?,
-      matchedPackageQty: _decOrNull(json['matched_package_qty']),
-      matchedSellingPrice: _decOrNull(json['matched_selling_price']),
-      matchedCostPrice: _decOrNull(json['matched_cost_price']),
-      packageSize: _decOrNull(json['package_size']),
+      matchedPackageQty: _decOrNull(
+        json['matched_package_qty'],
+        'matched_package_qty',
+      ),
+      matchedSellingPrice: _decOrNull(
+        json['matched_selling_price'],
+        'matched_selling_price',
+      ),
+      matchedCostPrice: _decOrNull(
+        json['matched_cost_price'],
+        'matched_cost_price',
+      ),
+      packageSize: _decOrNull(json['package_size'], 'package_size'),
       inputMode:
           modeRaw == 'package'
               ? ReceiptInputMode.package
               : ReceiptInputMode.unit,
-      inputQty: _dec(json['input_qty']),
-      inputCost: _dec(json['input_cost']),
-      lineTotal: _dec(json['line_total']),
+      inputQty: invalidQty ? Decimal.zero : rawQty,
+      inputCost: invalidCost ? Decimal.zero : rawCost,
+      lineTotal: _decOrDefault(json['line_total'], 'line_total'),
       confidence: (json['confidence'] as String?) ?? 'medium',
-      warning: json['warning'] as String?,
+      warning: warnings.isEmpty ? null : warnings.join(' • '),
+      hasInvalidQuantity: invalidQty,
+      hasInvalidCost: invalidCost,
     );
   }
 }
@@ -123,8 +147,14 @@ class ParsedInvoiceDto {
     return ParsedInvoiceDto(
       supplierNote: json['supplier_note'] as String?,
       invoiceDate: json['invoice_date'] as String?,
-      extractedGrandTotal: _decOrNull(json['extracted_grand_total']),
-      computedGrandTotal: _dec(json['computed_grand_total']),
+      extractedGrandTotal: _decOrNull(
+        json['extracted_grand_total'],
+        'extracted_grand_total',
+      ),
+      computedGrandTotal: _decOrDefault(
+        json['computed_grand_total'],
+        'computed_grand_total',
+      ),
       warnings: rawWarnings.map((w) => w.toString()).toList(growable: false),
       items: rawItems
           .map(
@@ -169,25 +199,41 @@ class InventoryApi {
   }
 
   Future<ParsedInvoiceDto> parseInvoiceImage({
-    required Uint8List bytes,
+    Uint8List? bytes,
+    String? imagePath,
     required String filename,
     required String mimeType,
   }) async {
+    if (bytes == null && (imagePath == null || imagePath.isEmpty)) {
+      throw ArgumentError('Either bytes or imagePath must be provided');
+    }
+    Future<FormData> buildFormData() async {
+      final file =
+          imagePath != null && imagePath.isNotEmpty
+              ? await MultipartFile.fromFile(
+                imagePath,
+                filename: filename,
+                contentType: DioMediaType.parse(mimeType),
+              )
+              : MultipartFile.fromBytes(
+                bytes!,
+                filename: filename,
+                contentType: DioMediaType.parse(mimeType),
+              );
+      return FormData.fromMap(<String, dynamic>{'file': file});
+    }
+
     try {
-      final formData = FormData.fromMap(<String, dynamic>{
-        'file': MultipartFile.fromBytes(
-          bytes,
-          filename: filename,
-          contentType: DioMediaType.parse(mimeType),
-        ),
-      });
       final response = await _dio.post<Map<String, dynamic>>(
         '/api/v1/inventory/receipts/parse-invoice',
-        data: formData,
+        data: await buildFormData(),
         options: Options(
           contentType: Headers.multipartFormDataContentType,
           sendTimeout: const Duration(seconds: 30),
           receiveTimeout: const Duration(seconds: 60),
+          extra: <String, dynamic>{
+            AuthQueuedInterceptor.retryDataFactoryExtra: buildFormData,
+          },
         ),
       );
       return ParsedInvoiceDto.fromJson(response.data!);

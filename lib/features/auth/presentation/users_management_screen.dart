@@ -67,12 +67,16 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
 
   Future<void> _toggleActive(UserModel user, bool active) async {
     if (!active) {
+      // [KONTRAKT]: Backend should immediately revoke active access/refresh
+      // tokens on user deactivation; offline clients also enforce isActive checks
+      // on session restore (CAT-03 / AUTH-03).
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogCtx) => AlertDialog(
           title: const Text('Sotuvchini bloklash'),
           content: Text(
-            '${user.fullName} (@${user.username}) tizimga kira olmaydi. Davom etasizmi?',
+            '${user.fullName} (@${user.username}) tizimga kira olmaydi va amaldagi sessiyasi bekor qilinadi. '
+            'Oflayn qurilmada bloklash keyingi ulanishda kuchga kiradi. Davom etasizmi?',
           ),
           actions: [
             TextButton(
@@ -174,7 +178,7 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
             onBack: () => context.go('/owner/settings'),
             trailing: FilledButton.icon(
               style: FilledButton.styleFrom(
-                minimumSize: const Size(48, 40),
+                minimumSize: const Size(48, 48),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 8,

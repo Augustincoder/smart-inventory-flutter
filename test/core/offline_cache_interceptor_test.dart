@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_inventory_app/core/network/offline_cache.dart';
 
 class _FakeAdapter implements HttpClientAdapter {
@@ -38,27 +37,26 @@ class _FakeAdapter implements HttpClientAdapter {
 }
 
 void main() {
-  late SharedPreferences prefs;
+  late InMemoryHttpCacheStore store;
   late Dio dio;
   late _FakeAdapter adapter;
 
-  String authToken() {
+  String authToken([String sub = 'user-1']) {
     final payload = base64Url
-        .encode(utf8.encode('{"sub":"user-1"}'))
+        .encode(utf8.encode('{"sub":"$sub"}'))
         .replaceAll('=', '');
     return 'header.$payload.signature';
   }
 
-  setUp(() async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
-    prefs = await SharedPreferences.getInstance();
+  setUp(() {
+    store = InMemoryHttpCacheStore();
     adapter = _FakeAdapter();
     dio = Dio(BaseOptions(baseUrl: 'https://example.com'));
     dio.httpClientAdapter = adapter;
-    dio.interceptors.add(OfflineCacheInterceptor(prefs));
+    dio.interceptors.add(OfflineCacheInterceptor(store));
   });
 
-  test('serves the last cached response when the network is down', () async {
+  test('serves exact cached response offline and rejects mismatched date range (CACHE-01)', () async {
     final online = await dio.get<Map<String, dynamic>>(
       '/api/v1/reports/summary',
       queryParameters: const <String, dynamic>{
@@ -73,21 +71,36 @@ void main() {
     expect(online.extra['offlineCache'], isNull);
 
     adapter.offline = true;
-    // A different date range has no exact cache entry; the endpoint's last
-    // successful response is used so the screen is not empty.
-    final offline = await dio.get<Map<String, dynamic>>(
+    // Exact date range succeeds with offline cache metadata.
+    final exactOffline = await dio.get<Map<String, dynamic>>(
       '/api/v1/reports/summary',
       queryParameters: const <String, dynamic>{
-        'date_from': '2026-01-02',
-        'date_to': '2026-01-02',
+        'date_from': '2026-01-01',
+        'date_to': '2026-01-01',
       },
       options: Options(
         headers: <String, dynamic>{'Authorization': 'Bearer ${authToken()}'},
       ),
     );
-    expect(offline.statusCode, 200);
-    expect(offline.data, <String, dynamic>{'value': 1});
-    expect(offline.extra['offlineCache'], isTrue);
+    expect(exactOffline.statusCode, 200);
+    expect(exactOffline.data, <String, dynamic>{'value': 1});
+    expect(exactOffline.extra['offlineCache'], isTrue);
+    expect(exactOffline.extra['offlineCacheSavedAt'], isA<String>());
+
+    // Different date range MUST NOT receive another period's report (CACHE-01).
+    await expectLater(
+      dio.get<Map<String, dynamic>>(
+        '/api/v1/reports/summary',
+        queryParameters: const <String, dynamic>{
+          'date_from': '2026-01-02',
+          'date_to': '2026-01-02',
+        },
+        options: Options(
+          headers: <String, dynamic>{'Authorization': 'Bearer ${authToken()}'},
+        ),
+      ),
+      throwsA(isA<DioException>()),
+    );
   });
 
   test('fresh online data replaces the cache', () async {
@@ -126,24 +139,22 @@ void main() {
   });
 
   test('cache entries are isolated per JWT subject', () async {
-    final ownerToken = authToken();
     await dio.get<Map<String, dynamic>>(
       '/api/v1/debts/customers',
       options: Options(
-        headers: <String, dynamic>{'Authorization': 'Bearer $ownerToken'},
+        headers: <String, dynamic>{
+          'Authorization': 'Bearer ${authToken('user-1')}',
+        },
       ),
     );
 
     adapter.offline = true;
-    final cashierPayload = base64Url
-        .encode(utf8.encode('{"sub":"user-2"}'))
-        .replaceAll('=', '');
     expect(
       () => dio.get<Map<String, dynamic>>(
         '/api/v1/debts/customers',
         options: Options(
           headers: <String, dynamic>{
-            'Authorization': 'Bearer header.$cashierPayload.signature',
+            'Authorization': 'Bearer ${authToken('user-2')}',
           },
         ),
       ),

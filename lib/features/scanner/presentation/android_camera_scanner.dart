@@ -15,6 +15,7 @@ class AndroidCameraScanner extends StatefulWidget {
     required this.onCodeDetected,
     this.mode = ScannerMode.continuous,
     this.paused = false,
+    this.deferFeedback = false,
     this.onClose,
     super.key,
   });
@@ -22,6 +23,7 @@ class AndroidCameraScanner extends StatefulWidget {
   final ValueChanged<String> onCodeDetected;
   final ScannerMode mode;
   final bool paused;
+  final bool deferFeedback;
   final VoidCallback? onClose;
 
   @override
@@ -33,7 +35,9 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
   final MobileScannerController _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
   );
-  final BarcodeDebouncer _debouncer = BarcodeDebouncer();
+  late final BarcodeDebouncer _debouncer = BarcodeDebouncer(
+    requireFrameExit: widget.mode == ScannerMode.continuous,
+  );
 
   Timer? _flashTimer;
   Timer? _hintTimer;
@@ -46,6 +50,14 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didUpdateWidget(covariant AndroidCameraScanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.paused && !widget.paused) {
+      _debouncer.clearVisible();
+    }
   }
 
   void _toggleQrMode() {
@@ -87,6 +99,12 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
     if (widget.paused) return;
     if (widget.mode == ScannerMode.single && _singleHandled) return;
 
+    final visibleCodes = <String>{
+      for (final b in capture.barcodes)
+        if ((b.rawValue ?? '').trim().isNotEmpty) b.rawValue!.trim(),
+    };
+    _debouncer.observeFrame(visibleCodes);
+
     final decision = BarcodePayload.selectFromCandidates(
       capture.barcodes.map(
         (b) => BarcodeCandidate(
@@ -112,14 +130,18 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
 
     if (widget.mode == ScannerMode.single) {
       _singleHandled = true;
-      unawaited(HapticFeedback.mediumImpact());
+      if (!widget.deferFeedback) {
+        unawaited(HapticFeedback.mediumImpact());
+      }
       unawaited(_controller.stop());
       widget.onCodeDetected(code);
       return;
     }
 
     if (_debouncer.shouldAccept(code)) {
-      unawaited(HapticFeedback.mediumImpact());
+      if (!widget.deferFeedback) {
+        unawaited(HapticFeedback.mediumImpact());
+      }
       _triggerFlash();
       widget.onCodeDetected(code);
     }
@@ -269,7 +291,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
                         _allowQr ? 'Shtrix-kod + QR' : 'Shtrix-kodni shu yerga tuting',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.85),
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           shadows: const [
                             Shadow(blurRadius: 4, color: Colors.black87),
@@ -312,7 +334,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
                         _allowQr ? 'QR ham yoqiq' : 'Faqat shtrix-kod',
                         style: TextStyle(
                           color: _allowQr ? Colors.black : Colors.white,
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
                       ),

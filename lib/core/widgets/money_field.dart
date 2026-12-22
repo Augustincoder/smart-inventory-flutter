@@ -85,9 +85,9 @@ class MoneyField extends StatelessWidget {
         child: TextButton(
           onPressed: _appendThousands,
           style: TextButton.styleFrom(
-            minimumSize: const Size(44, 36),
+            minimumSize: const Size(48, 44),
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            tapTargetSize: MaterialTapTargetSize.padded,
             visualDensity: VisualDensity.compact,
             foregroundColor: AppColors.emerald,
             textStyle: const TextStyle(

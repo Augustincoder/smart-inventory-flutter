@@ -136,7 +136,7 @@ class _AppUpdateDialog extends ConsumerWidget {
             const Text(
               'Fayl fonda to\'liq yuklandi. O\'rnatish uchun pastdagi tugmani bosing — ilova yangilanadi va qayta ochiladi.',
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: AppColors.emeraldInk,
                 height: 1.35,
@@ -168,7 +168,7 @@ class _AppUpdateDialog extends ConsumerWidget {
               Text(
                 'Taxminan $eta qoldi',
                 style: const TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: AppColors.inkMuted,
                 ),
@@ -181,7 +181,7 @@ class _AppUpdateDialog extends ConsumerWidget {
                   ? 'Yuklangan fayl xavfsizligi tekshirilmoqda...'
                   : 'Android o\'rnatish oynasi ochilmoqda...',
               style: const TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: AppColors.inkMuted,
               ),
@@ -417,7 +417,7 @@ class _ProgressMetric extends StatelessWidget {
                 Text(
                   label,
                   style: const TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 12,
                     color: AppColors.inkMuted,
                     fontWeight: FontWeight.w500,
                   ),

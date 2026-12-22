@@ -14,9 +14,8 @@ import '../../../core/widgets/money_field.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../products/domain/unit_presets.dart';
+import '../domain/receipt_cost_calculator.dart';
 import '../domain/receipt_models.dart';
-
-enum _CostBasis { perUnit, perPackage, totalLine }
 
 Future<ReceiptLineDraft?> showReceiptLineSheet(
   BuildContext context, {
@@ -100,7 +99,7 @@ class _ReceiptLineSheet extends StatefulWidget {
 
 class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
   late ReceiptInputMode _mode;
-  late _CostBasis _costBasis;
+  late ReceiptCostBasis _costBasis;
   late final TextEditingController _qtyController;
   late final TextEditingController _packQtyController;
   late final TextEditingController _costController;
@@ -130,8 +129,8 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         widget.initialMode ??
         (_hasCatalogPack ? ReceiptInputMode.package : ReceiptInputMode.unit);
     _costBasis = _mode == ReceiptInputMode.package
-        ? _CostBasis.perPackage
-        : _CostBasis.perUnit;
+        ? ReceiptCostBasis.perPackage
+        : ReceiptCostBasis.perUnit;
 
     _qtyController = TextEditingController(
       text: widget.initialQty == null
@@ -187,9 +186,10 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
 
   Decimal? get _effectivePackQty {
     if (_mode != ReceiptInputMode.package) return Decimal.one;
-    final parsed = DecimalUtils.tryParse(_packQtyController.text);
-    if (parsed == null || parsed <= Decimal.zero) return null;
-    return DecimalUtils.roundQty(parsed);
+    return ReceiptCostCalculator.resolvePackQty(
+      rawText: _packQtyController.text,
+      catalogPackageQty: widget.packageQty,
+    );
   }
 
   Decimal? get _resolvedBaseQty {
@@ -198,80 +198,57 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
     if (_mode == ReceiptInputMode.package) {
       final pack = _effectivePackQty;
       if (pack == null) return null;
-      return DecimalUtils.roundQty(qty * pack);
+      final base = DecimalUtils.roundQty(qty * pack);
+      return base > Decimal.zero ? base : null;
     }
-    return DecimalUtils.roundQty(qty);
+    final base = DecimalUtils.roundQty(qty);
+    return base > Decimal.zero ? base : null;
   }
 
-  ({Decimal perUnit, Decimal perPackage, Decimal lineTotal})? _computeCosts() {
-    final qty = _parsedQty;
+  ReceiptCostBreakdown? _computeCosts() {
     final rawCost = DecimalUtils.tryParse(_costController.text) ?? Decimal.zero;
-    if (qty == null || qty <= Decimal.zero || rawCost < Decimal.zero) {
-      return null;
-    }
-
-    if (_mode == ReceiptInputMode.unit) {
-      if (_costBasis == _CostBasis.totalLine) {
-        final lineTotal = DecimalUtils.roundMoney(rawCost);
-        final perUnit = DecimalUtils.divideAndRound(lineTotal, qty, 2);
-        return (perUnit: perUnit, perPackage: perUnit, lineTotal: lineTotal);
-      }
-      final perUnit = DecimalUtils.roundMoney(rawCost);
-      final lineTotal = DecimalUtils.roundMoney(qty * perUnit);
-      return (perUnit: perUnit, perPackage: perUnit, lineTotal: lineTotal);
-    }
-
-    final pack = _effectivePackQty;
-    if (pack == null) return null;
-    final baseQty = DecimalUtils.roundQty(qty * pack);
-
-    switch (_costBasis) {
-      case _CostBasis.perPackage:
-        final perPack = DecimalUtils.roundMoney(rawCost);
-        final lineTotal = DecimalUtils.roundMoney(qty * perPack);
-        final perUnit = DecimalUtils.divideAndRound(perPack, pack, 2);
-        return (perUnit: perUnit, perPackage: perPack, lineTotal: lineTotal);
-      case _CostBasis.perUnit:
-        final perUnit = DecimalUtils.roundMoney(rawCost);
-        final perPack = DecimalUtils.roundMoney(perUnit * pack);
-        final lineTotal = DecimalUtils.roundMoney(baseQty * perUnit);
-        return (perUnit: perUnit, perPackage: perPack, lineTotal: lineTotal);
-      case _CostBasis.totalLine:
-        final lineTotal = DecimalUtils.roundMoney(rawCost);
-        final perPack = DecimalUtils.divideAndRound(lineTotal, qty, 2);
-        final perUnit = DecimalUtils.divideAndRound(lineTotal, baseQty, 2);
-        return (perUnit: perUnit, perPackage: perPack, lineTotal: lineTotal);
-    }
+    final pack = ReceiptCostCalculator.resolvePackQty(
+      rawText: _packQtyController.text,
+      catalogPackageQty: widget.packageQty,
+    );
+    return ReceiptCostCalculator.compute(
+      mode: _mode,
+      basis: _costBasis,
+      inputQty: _parsedQty,
+      packQty: pack,
+      rawCost: rawCost,
+    );
   }
 
   void _onModeChanged(ReceiptInputMode newMode) {
     if (newMode == _mode) return;
     unawaited(HapticFeedback.selectionClick());
     final currentCosts = _computeCosts();
-    final pack = _effectivePackQty;
+    final pack = ReceiptCostCalculator.resolvePackQty(
+      rawText: _packQtyController.text,
+      catalogPackageQty: widget.packageQty,
+    );
     setState(() {
+      final nextBasis =
+          newMode == ReceiptInputMode.unit &&
+                  _costBasis == ReceiptCostBasis.perPackage
+              ? ReceiptCostBasis.perUnit
+              : (newMode == ReceiptInputMode.package &&
+                      _costBasis == ReceiptCostBasis.perUnit &&
+                      pack != null
+                  ? ReceiptCostBasis.perPackage
+                  : _costBasis);
       _mode = newMode;
+      _costBasis = nextBasis;
       _errorText = null;
-      if (newMode == ReceiptInputMode.unit &&
-          _costBasis == _CostBasis.perPackage) {
-        _costBasis = _CostBasis.perUnit;
-      } else if (newMode == ReceiptInputMode.package &&
-          _costBasis == _CostBasis.perUnit &&
-          pack != null) {
-        _costBasis = _CostBasis.perPackage;
-      }
 
       if (currentCosts != null && _costController.text.trim().isNotEmpty) {
-        final Decimal converted;
-        if (_costBasis == _CostBasis.perPackage) {
-          converted = newMode == ReceiptInputMode.package && pack != null
-              ? DecimalUtils.roundMoney(currentCosts.perUnit * pack)
-              : currentCosts.perPackage;
-        } else if (_costBasis == _CostBasis.perUnit) {
-          converted = currentCosts.perUnit;
-        } else {
-          converted = currentCosts.lineTotal;
-        }
+        final converted = ReceiptCostCalculator.costForModeSwitch(
+          nextMode: newMode,
+          nextBasis: nextBasis,
+          previous: currentCosts,
+          packQty: pack,
+        );
         _costController.text = converted == Decimal.zero
             ? ''
             : DecimalUtils.toInputMoneyString(converted);
@@ -279,19 +256,24 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
     });
   }
 
-  void _onCostBasisChanged(_CostBasis nextBasis) {
+  void _onCostBasisChanged(ReceiptCostBasis nextBasis) {
     if (nextBasis == _costBasis) return;
     unawaited(HapticFeedback.selectionClick());
     final currentCosts = _computeCosts();
+    final pack = ReceiptCostCalculator.resolvePackQty(
+      rawText: _packQtyController.text,
+      catalogPackageQty: widget.packageQty,
+    );
     setState(() {
       _costBasis = nextBasis;
       _errorText = null;
       if (currentCosts != null && _costController.text.trim().isNotEmpty) {
-        final nextVal = switch (nextBasis) {
-          _CostBasis.perUnit => currentCosts.perUnit,
-          _CostBasis.perPackage => currentCosts.perPackage,
-          _CostBasis.totalLine => currentCosts.lineTotal,
-        };
+        final nextVal = ReceiptCostCalculator.costForModeSwitch(
+          nextMode: _mode,
+          nextBasis: nextBasis,
+          previous: currentCosts,
+          packQty: pack,
+        );
         _costController.text = nextVal == Decimal.zero
             ? ''
             : DecimalUtils.toInputMoneyString(nextVal);
@@ -368,6 +350,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         inputMode: _mode,
         inputQty: DecimalUtils.roundQty(qty),
         inputCost: DecimalUtils.roundMoney(submitCost),
+        originalLineTotal: costs.originalLineTotal,
         expiryDate: _expiryDate,
         newSellingPrice: newSell,
       ),
@@ -536,7 +519,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
               Text(
                 '1 $_packLabel hajmi:',
                 style: const TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: AppColors.inkMuted,
                 ),
@@ -631,19 +614,21 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                 if (_mode == ReceiptInputMode.package)
                   ChoiceChip(
                     label: Text('1 $_packLabel narxi'),
-                    selected: _costBasis == _CostBasis.perPackage,
+                    selected: _costBasis == ReceiptCostBasis.perPackage,
                     onSelected: (_) =>
-                        _onCostBasisChanged(_CostBasis.perPackage),
+                        _onCostBasisChanged(ReceiptCostBasis.perPackage),
                   ),
                 ChoiceChip(
                   label: Text('1 $_unitLabel narxi'),
-                  selected: _costBasis == _CostBasis.perUnit,
-                  onSelected: (_) => _onCostBasisChanged(_CostBasis.perUnit),
+                  selected: _costBasis == ReceiptCostBasis.perUnit,
+                  onSelected: (_) =>
+                      _onCostBasisChanged(ReceiptCostBasis.perUnit),
                 ),
                 ChoiceChip(
                   label: const Text('Jami summa'),
-                  selected: _costBasis == _CostBasis.totalLine,
-                  onSelected: (_) => _onCostBasisChanged(_CostBasis.totalLine),
+                  selected: _costBasis == ReceiptCostBasis.totalLine,
+                  onSelected: (_) =>
+                      _onCostBasisChanged(ReceiptCostBasis.totalLine),
                 ),
               ],
             ),
@@ -657,9 +642,11 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
               ),
               onChanged: (_) => setState(() => _errorText = null),
               labelText: switch (_costBasis) {
-                _CostBasis.perPackage => '1 $_packLabel kelish narxi (so\'m)',
-                _CostBasis.perUnit => '1 $_unitLabel kelish narxi (so\'m)',
-                _CostBasis.totalLine => 'Jami satr summasi (so\'m)',
+                ReceiptCostBasis.perPackage =>
+                  '1 $_packLabel kelish narxi (so\'m)',
+                ReceiptCostBasis.perUnit =>
+                  '1 $_unitLabel kelish narxi (so\'m)',
+                ReceiptCostBasis.totalLine => 'Jami satr summasi (so\'m)',
               },
             ),
             if (resolvedBaseQty != null && costs != null) ...[
@@ -825,7 +812,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             ],
             Builder(
               builder: (ctx) {
-                var isOwner = true;
+                var isOwner = false;
                 try {
                   isOwner =
                       ProviderScope.containerOf(ctx, listen: false)
@@ -833,7 +820,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                           .user
                           ?.role ==
                       UserRole.owner;
-                } catch (_) {}
+                } catch (_) {
+                  isOwner = false;
+                }
                 if (!isOwner) return const SizedBox.shrink();
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -902,15 +891,15 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                     icon: const Icon(Icons.event_outlined, size: 18),
                     label: Text(
                       _expiryDate == null
-                          ? 'Yaroqlilik muddati (srok)'
-                          : 'Srok: ${_expiryDate!.year}-${_expiryDate!.month.toString().padLeft(2, '0')}-${_expiryDate!.day.toString().padLeft(2, '0')}',
+                          ? 'Yaroqlilik muddati'
+                          : 'Muddat: ${_expiryDate!.year}-${_expiryDate!.month.toString().padLeft(2, '0')}-${_expiryDate!.day.toString().padLeft(2, '0')}',
                     ),
                   ),
                 ),
                 if (_expiryDate != null)
                   IconButton(
                     icon: const Icon(Icons.clear, size: 18),
-                    tooltip: 'Srokni tozalash',
+                    tooltip: 'Muddatni tozalash',
                     onPressed: () => setState(() => _expiryDate = null),
                   ),
               ],

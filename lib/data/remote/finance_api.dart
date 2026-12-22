@@ -10,10 +10,11 @@ final financeApiProvider = Provider<FinanceApi>((ref) {
   return FinanceApi(ref.watch(dioProvider));
 });
 
-Decimal _dec(dynamic raw, [String fallback = '0']) {
-  if (raw == null) return Decimal.parse(fallback);
-  return Decimal.tryParse(raw.toString()) ?? Decimal.parse(fallback);
-}
+Decimal _reqMoney(Object? raw, String field) =>
+    DecimalUtils.parseRequiredMoney(raw, field);
+
+Decimal _reqDec(Object? raw, String field) =>
+    DecimalUtils.parseRequiredDecimal(raw, field);
 
 class DebtCustomerDto {
   DebtCustomerDto({
@@ -22,6 +23,8 @@ class DebtCustomerDto {
     this.phone,
     this.note,
     required this.currentBalance,
+    this.dueDate,
+    this.creditLimit,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -31,16 +34,24 @@ class DebtCustomerDto {
   final String? phone;
   final String? note;
   final Decimal currentBalance;
+  final DateTime? dueDate;
+  final Decimal? creditLimit;
   final DateTime createdAt;
   final DateTime updatedAt;
 
   factory DebtCustomerDto.fromJson(Map<String, dynamic> json) {
+    final rawDue = json['due_date'] as String?;
     return DebtCustomerDto(
       id: json['id'] as String,
       fullName: json['full_name'] as String,
       phone: json['phone'] as String?,
       note: json['note'] as String?,
-      currentBalance: _dec(json['current_balance']),
+      currentBalance: _reqMoney(json['current_balance'], 'current_balance'),
+      dueDate: rawDue == null || rawDue.isEmpty ? null : DateTime.tryParse(rawDue),
+      creditLimit: DecimalUtils.parseOptionalDecimal(
+        json['credit_limit'],
+        'credit_limit',
+      ),
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
     );
@@ -64,7 +75,7 @@ class DebtCustomersListDto {
       customers: raw
           .map((e) => DebtCustomerDto.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
-      totalReceivable: _dec(json['total_receivable']),
+      totalReceivable: _reqMoney(json['total_receivable'], 'total_receivable'),
       debtorsCount: (json['debtors_count'] as num?)?.toInt() ?? 0,
     );
   }
@@ -98,8 +109,8 @@ class DebtLedgerEntryDto {
       id: json['id'] as String,
       customerId: json['customer_id'] as String,
       entryType: json['entry_type'] as String,
-      amountDelta: _dec(json['amount_delta']),
-      balanceAfter: _dec(json['balance_after']),
+      amountDelta: _reqMoney(json['amount_delta'], 'amount_delta'),
+      balanceAfter: _reqMoney(json['balance_after'], 'balance_after'),
       paymentMethod: json['payment_method'] as String?,
       saleId: json['sale_id'] as String?,
       note: json['note'] as String?,
@@ -148,7 +159,7 @@ class StoreExpenseDto {
     return StoreExpenseDto(
       id: json['id'] as String,
       category: json['category'] as String,
-      amount: _dec(json['amount']),
+      amount: _reqMoney(json['amount'], 'amount'),
       paymentType: json['payment_type'] as String,
       note: json['note'] as String?,
       incurredAt: DateTime.parse(json['incurred_at'] as String),
@@ -168,7 +179,7 @@ class ExpensesListDto {
       items: raw
           .map((e) => StoreExpenseDto.fromJson(e as Map<String, dynamic>))
           .toList(growable: false),
-      totalAmount: _dec(json['total_amount']),
+      totalAmount: _reqMoney(json['total_amount'], 'total_amount'),
     );
   }
 }
@@ -199,13 +210,22 @@ class CashClosurePreviewDto {
   factory CashClosurePreviewDto.fromJson(Map<String, dynamic> json) {
     return CashClosurePreviewDto(
       targetDate: DateTime.parse(json['target_date'] as String),
-      suggestedOpeningCash: _dec(json['suggested_opening_cash']),
-      cashSales: _dec(json['cash_sales']),
-      debtCashCollected: _dec(json['debt_cash_collected']),
-      cashExpenses: _dec(json['cash_expenses']),
-      expectedCashWithoutOpening: _dec(json['expected_cash_without_opening']),
-      cardSales: _dec(json['card_sales']),
-      debtSales: _dec(json['debt_sales']),
+      suggestedOpeningCash: _reqMoney(
+        json['suggested_opening_cash'],
+        'suggested_opening_cash',
+      ),
+      cashSales: _reqMoney(json['cash_sales'], 'cash_sales'),
+      debtCashCollected: _reqMoney(
+        json['debt_cash_collected'],
+        'debt_cash_collected',
+      ),
+      cashExpenses: _reqMoney(json['cash_expenses'], 'cash_expenses'),
+      expectedCashWithoutOpening: _reqMoney(
+        json['expected_cash_without_opening'],
+        'expected_cash_without_opening',
+      ),
+      cardSales: _reqMoney(json['card_sales'], 'card_sales'),
+      debtSales: _reqMoney(json['debt_sales'], 'debt_sales'),
       alreadyClosed: json['already_closed'] as bool? ?? false,
     );
   }
@@ -246,15 +266,18 @@ class CashClosureDto {
     return CashClosureDto(
       id: json['id'] as String,
       closureDate: DateTime.parse(json['closure_date'] as String),
-      openingCash: _dec(json['opening_cash']),
-      cashSales: _dec(json['cash_sales']),
-      debtCashCollected: _dec(json['debt_cash_collected']),
-      cashExpenses: _dec(json['cash_expenses']),
-      expectedCash: _dec(json['expected_cash']),
-      actualCash: _dec(json['actual_cash']),
-      difference: _dec(json['difference']),
-      cardSales: _dec(json['card_sales']),
-      debtSales: _dec(json['debt_sales']),
+      openingCash: _reqMoney(json['opening_cash'], 'opening_cash'),
+      cashSales: _reqMoney(json['cash_sales'], 'cash_sales'),
+      debtCashCollected: _reqMoney(
+        json['debt_cash_collected'],
+        'debt_cash_collected',
+      ),
+      cashExpenses: _reqMoney(json['cash_expenses'], 'cash_expenses'),
+      expectedCash: _reqMoney(json['expected_cash'], 'expected_cash'),
+      actualCash: _reqMoney(json['actual_cash'], 'actual_cash'),
+      difference: _reqMoney(json['difference'], 'difference'),
+      cardSales: _reqMoney(json['card_sales'], 'card_sales'),
+      debtSales: _reqMoney(json['debt_sales'], 'debt_sales'),
       note: json['note'] as String?,
       closedAt: DateTime.parse(json['closed_at'] as String),
     );
@@ -284,9 +307,9 @@ class SupplierDebtReceiptDto {
     return SupplierDebtReceiptDto(
       receiptId: json['receipt_id'] as String,
       supplierNote: json['supplier_note'] as String?,
-      totalCost: _dec(json['total_cost']),
-      paidAmount: _dec(json['paid_amount']),
-      remainingDebt: _dec(json['remaining_debt']),
+      totalCost: _reqMoney(json['total_cost'], 'total_cost'),
+      paidAmount: _reqMoney(json['paid_amount'], 'paid_amount'),
+      remainingDebt: _reqMoney(json['remaining_debt'], 'remaining_debt'),
       paymentStatus: json['payment_status'] as String,
       receivedAt: DateTime.parse(json['received_at'] as String),
     );
@@ -307,7 +330,10 @@ class SupplierDebtsDto {
             (e) => SupplierDebtReceiptDto.fromJson(e as Map<String, dynamic>),
           )
           .toList(growable: false),
-      totalSupplierDebt: _dec(json['total_supplier_debt']),
+      totalSupplierDebt: _reqMoney(
+        json['total_supplier_debt'],
+        'total_supplier_debt',
+      ),
     );
   }
 }
@@ -341,8 +367,8 @@ class ExpiringBatchDto {
       productId: json['product_id'] as String,
       productName: json['product_name'] as String,
       unitType: json['unit_type'] as String,
-      currentStock: _dec(json['current_stock']),
-      batchQty: _dec(json['batch_qty']),
+      currentStock: _reqDec(json['current_stock'], 'current_stock'),
+      batchQty: _reqDec(json['batch_qty'], 'batch_qty'),
       expiryDate: DateTime.parse(json['expiry_date'] as String),
       daysLeft: (json['days_left'] as num).toInt(),
       supplierNote: json['supplier_note'] as String?,
@@ -462,6 +488,7 @@ class FinanceApi {
     required Decimal amount,
     required String paymentType,
     String? note,
+    String? idempotencyKey,
   }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
@@ -472,6 +499,9 @@ class FinanceApi {
           'payment_type': paymentType,
           'note': note?.trim().isEmpty ?? true ? null : note!.trim(),
         },
+        options: idempotencyKey != null && idempotencyKey.isNotEmpty
+            ? Options(headers: <String, dynamic>{'Idempotency-Key': idempotencyKey})
+            : null,
       );
       return StoreExpenseDto.fromJson(response.data!);
     } on DioException catch (e) {
@@ -508,6 +538,7 @@ class FinanceApi {
     required Decimal openingCash,
     required Decimal actualCash,
     String? note,
+    String? idempotencyKey,
   }) async {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
@@ -518,6 +549,9 @@ class FinanceApi {
           'actual_cash': DecimalUtils.toApiMoneyString(actualCash),
           'note': note?.trim().isEmpty ?? true ? null : note!.trim(),
         },
+        options: idempotencyKey != null && idempotencyKey.isNotEmpty
+            ? Options(headers: <String, dynamic>{'Idempotency-Key': idempotencyKey})
+            : null,
       );
       return CashClosureDto.fromJson(response.data!);
     } on DioException catch (e) {
@@ -550,6 +584,7 @@ class FinanceApi {
   Future<void> paySupplierReceipt({
     required String receiptId,
     required Decimal amount,
+    String? idempotencyKey,
   }) async {
     try {
       await _dio.post<Map<String, dynamic>>(
@@ -557,6 +592,9 @@ class FinanceApi {
         data: <String, dynamic>{
           'amount': DecimalUtils.toApiMoneyString(amount),
         },
+        options: idempotencyKey != null && idempotencyKey.isNotEmpty
+            ? Options(headers: <String, dynamic>{'Idempotency-Key': idempotencyKey})
+            : null,
       );
     } on DioException catch (e) {
       throw ApiException.fromDioException(e);

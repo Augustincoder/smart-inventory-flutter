@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../data/local/app_database.dart';
 import '../../features/auth/domain/user_model.dart';
 import '../config/app_config.dart';
 import '../security/token_storage.dart';
@@ -16,8 +19,7 @@ final sessionExpiredCallbackProvider = Provider<VoidCallback>((ref) {
 final dioProvider = Provider<Dio>((ref) {
   final baseUrl = ref.watch(apiBaseUrlProvider);
   final tokenStorage = ref.watch(tokenStorageProvider);
-
-  final prefs = ref.watch(sharedPreferencesProvider);
+  final db = ref.watch(appDatabaseProvider);
 
   final dio = Dio(
     BaseOptions(
@@ -59,7 +61,7 @@ final dioProvider = Provider<Dio>((ref) {
       },
     ),
   );
-  retryDio.interceptors.add(OfflineCacheInterceptor(prefs));
+  retryDio.interceptors.add(OfflineCacheInterceptor.withDatabase(db));
 
   dio.interceptors.add(
     AuthQueuedInterceptor(
@@ -70,9 +72,9 @@ final dioProvider = Provider<Dio>((ref) {
     ),
   );
 
-  // Offline-first reads: successful GETs are persisted and replayed only when
-  // the network request itself fails, so online users always see fresh data.
-  dio.interceptors.add(OfflineCacheInterceptor(prefs));
+  // Offline-first reads: successful GETs are persisted in Drift `http_cache` and
+  // replayed only on exact cache match when the network fails.
+  dio.interceptors.add(OfflineCacheInterceptor.withDatabase(db));
 
   ref.onDispose(() {
     dio.close();
@@ -94,6 +96,7 @@ class AuthQueuedInterceptor extends QueuedInterceptor {
   });
 
   static const String skipAuthExtra = 'skipAuth';
+  static const String retryDataFactoryExtra = 'retryDataFactory';
   static const String _retriedExtra = 'retried';
 
   final TokenStorage _tokenStorage;
@@ -208,14 +211,19 @@ class AuthQueuedInterceptor extends QueuedInterceptor {
   Future<Response<dynamic>> _retryRequest(
     RequestOptions options,
     String accessToken,
-  ) {
+  ) async {
     final headers = Map<String, dynamic>.from(options.headers)
       ..['Authorization'] = 'Bearer $accessToken';
     final extra = Map<String, dynamic>.from(options.extra)
       ..[_retriedExtra] = true;
+    final retryFactory = options.extra[retryDataFactoryExtra];
+    final freshData =
+        retryFactory is FutureOr<dynamic> Function()
+            ? await retryFactory()
+            : options.data;
 
     return _retryDio.fetch<dynamic>(
-      options.copyWith(headers: headers, extra: extra),
+      options.copyWith(headers: headers, extra: extra, data: freshData),
     );
   }
 }

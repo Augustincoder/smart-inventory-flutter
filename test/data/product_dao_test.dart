@@ -80,9 +80,35 @@ void main() {
       expect(await db.syncDao.getUnsyncedCount(), 1);
 
       await db.syncDao.markEventSynced('evt-1');
-      final afterSync = await db.productDao.findByCode('4780012345678');
-      expect(afterSync!.effectiveStock, Decimal.parse('24.000'));
+      // SYNC-03: without updatedProducts or pull, delta stays 'awaiting_pull'
+      // so effectiveStock never reverts to stale serverStock (24.000).
+      final afterAckBeforePull = await db.productDao.findByCode('4780012345678');
+      expect(afterAckBeforePull!.effectiveStock, Decimal.parse('21.500'));
       expect(await db.syncDao.getUnsyncedCount(), 0);
+
+      await db.syncDao.applyPullSnapshot(
+        categories: const [],
+        products: [
+          LocalProductsCompanion.insert(
+            id: 'prod-1',
+            barcode: const Value('4780012345678'),
+            name: 'Coca-Cola 1.5L',
+            unitType: 'pcs',
+            packageQty: Decimal.parse('6.000'),
+            costPrice: Value(Decimal.parse('11500.00')),
+            sellingPrice: Decimal.parse('14000.00'),
+            minStock: Decimal.parse('12.000'),
+            serverStock: Decimal.parse('21.500'),
+            updatedAt: now.add(const Duration(seconds: 5)),
+          ),
+        ],
+        serverTime: now.add(const Duration(seconds: 5)),
+        syncedAt: now.add(const Duration(seconds: 5)),
+      );
+      final afterPull = await db.productDao.findByCode('4780012345678');
+      expect(afterPull!.product.serverStock, Decimal.parse('21.500'));
+      expect(afterPull.effectiveStock, Decimal.parse('21.500'));
+      expect(await db.select(db.pendingStockDeltas).get(), isEmpty);
     });
 
     test('markEventFailed keeps outbox row as failed and removes optimistic deltas', () async {

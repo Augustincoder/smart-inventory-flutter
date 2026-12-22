@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/package_calculator.dart';
+import '../../../core/utils/stock_formatter.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
@@ -19,10 +21,7 @@ import '../../pos/presentation/pos_controller.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
 import '../domain/unit_presets.dart';
 
-final _stockLookupProductsProvider =
-    StreamProvider.autoDispose<List<ProductWithEffectiveStock>>((ref) {
-      return ref.watch(appDatabaseProvider).productDao.watchActiveProducts();
-    });
+final _stockLookupProductsProvider = activeProductsProvider;
 
 enum _StockFilter { all, low, negative, zero }
 
@@ -241,21 +240,12 @@ class _StockLookupScreenState extends ConsumerState<StockLookupScreen> {
   }
 
   String? _packBreakdownLabel(LocalProduct p, Decimal effectiveStock) {
-    if (p.packageQty <= Decimal.one || effectiveStock < p.packageQty) {
-      return null;
-    }
-    final packs = (effectiveStock / p.packageQty).toBigInt();
-    final remainder = DecimalUtils.roundQty(
-      effectiveStock - (Decimal.fromBigInt(packs) * p.packageQty),
+    return PackageCalculator.formatPackBreakdown(
+      stock: effectiveStock,
+      packageQty: p.packageQty,
+      packageName: p.packageName,
+      unitType: p.unitType,
     );
-    final packName =
-        (p.packageName != null && p.packageName!.trim().isNotEmpty)
-            ? p.packageName!.trim()
-            : 'qadoq';
-    if (remainder == Decimal.zero) {
-      return '$packs $packName';
-    }
-    return '$packs $packName + ${DecimalUtils.formatQty(remainder, unitType: p.unitType)}';
   }
 
   @override
@@ -315,7 +305,7 @@ class _StockLookupScreenState extends ConsumerState<StockLookupScreen> {
                 children: [
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 40),
+                      minimumSize: const Size(48, 48),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 8,
@@ -623,7 +613,7 @@ class _StockLookupScreenState extends ConsumerState<StockLookupScreen> {
                                                     style:
                                                         AppTypography.tabular(
                                                           const TextStyle(
-                                                            fontSize: 11.5,
+                                                            fontSize: 12,
                                                             color: AppColors
                                                                 .inkSecondary,
                                                           ),
@@ -637,7 +627,7 @@ class _StockLookupScreenState extends ConsumerState<StockLookupScreen> {
                                                 packBreakdown,
                                                 style: AppTypography.tabular(
                                                   const TextStyle(
-                                                    fontSize: 11.5,
+                                                    fontSize: 12,
                                                     color: AppColors.inkMuted,
                                                   ),
                                                 ),
@@ -648,7 +638,7 @@ class _StockLookupScreenState extends ConsumerState<StockLookupScreen> {
                                       ),
                                       const SizedBox(width: 8),
                                       StatusPill(
-                                        label: DecimalUtils.formatQty(
+                                        label: StockFormatter.formatQty(
                                           entry.effectiveStock,
                                           unitType: p.unitType,
                                         ),

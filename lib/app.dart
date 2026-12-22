@@ -7,6 +7,7 @@ import 'core/constants/app_strings_uz.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/presentation/app_router.dart';
 import 'features/auth/presentation/auth_controller.dart';
+import 'features/pos/presentation/pos_controller.dart';
 import 'features/update/presentation/update_controller.dart';
 import 'features/update/presentation/update_dialog.dart';
 import 'sync/sync_engine.dart';
@@ -41,7 +42,9 @@ class _SmartInventoryAppState extends ConsumerState<SmartInventoryApp>
   void _startSyncTimer() {
     _syncTimer?.cancel();
     _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
-      unawaited(ref.read(syncEngineProvider.notifier).syncNow());
+      unawaited(
+        ref.read(syncEngineProvider.notifier).syncNow(respectBackoff: true),
+      );
     });
   }
 
@@ -83,6 +86,20 @@ class _SmartInventoryAppState extends ConsumerState<SmartInventoryApp>
       if (!next.hasUpdate) return;
       if (next.promptNonce == _lastPromptNonce) return;
       if (_updateDialogOpen) return;
+
+      final isForced = next.availableUpdate?.forceUpdate == true;
+      if (!isForced) {
+        if (next.dismissedForSession) return;
+        // Never interrupt active checkout, non-empty cart, or live barcode scanning (UPD-01).
+        final posState = ref.read(posControllerProvider);
+        final scannerActive = ref.read(posScannerActiveProvider);
+        if (posState.items.isNotEmpty ||
+            posState.isCheckingOut ||
+            scannerActive) {
+          return;
+        }
+      }
+
       final navContext = rootNavigatorKey.currentContext;
       if (navContext == null) return;
       _lastPromptNonce = next.promptNonce;
@@ -100,6 +117,13 @@ class _SmartInventoryAppState extends ConsumerState<SmartInventoryApp>
       title: AppStringsUz.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
+      locale: const Locale('uz'),
+      supportedLocales: const [
+        Locale('uz'),
+        Locale('ru'),
+        Locale('en'),
+      ],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       routerConfig: router,
     );
   }

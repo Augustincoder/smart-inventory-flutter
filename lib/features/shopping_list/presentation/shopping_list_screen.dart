@@ -14,6 +14,8 @@ import '../../../data/remote/reports_api.dart';
 import '../../inventory/domain/receipt_models.dart';
 import '../../inventory/presentation/inventory_controller.dart';
 import '../../inventory/presentation/receipt_line_sheet.dart';
+import '../../inventory/presentation/widgets/receipt_confirm_sheet.dart';
+import '../domain/shopping_list_copy_builder.dart';
 import 'shopping_list_controller.dart';
 
 enum _ShoppingFilter { all, urgent, remaining, picked }
@@ -81,14 +83,6 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     super.dispose();
   }
 
-  String _itemRecommendationText(ShoppingListItemDto item) {
-    if (item.recommendedPackages != null && item.packageQty > Decimal.one) {
-      return '${item.recommendedPackages} ${item.packageName ?? 'qadoq'} '
-          '(${DecimalUtils.formatQty(item.recommendedQty, unitType: item.unitType)})';
-    }
-    return DecimalUtils.formatQty(item.recommendedQty, unitType: item.unitType);
-  }
-
   /// Package base quantity is shown inside the receipt sheet; on the narrow
   /// row it only steals space from the stock figure.
   String _cardRecommendationText(ShoppingListItemDto item) {
@@ -152,50 +146,66 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     ShoppingListResponseDto resp,
     Map<String, ReceiptLineDraft> pickedItems,
   ) async {
-    final remaining = resp.items
+    final remainingCount = resp.items
         .where((i) => !pickedItems.containsKey(i.productId))
-        .toList(growable: false);
-    final targets = remaining.isNotEmpty ? remaining : resp.items;
-    if (targets.isEmpty) return;
+        .length;
+    final pickedCount = pickedItems.length;
+    final allCount = resp.items.length;
 
-    final urgent = targets
-        .where((i) => i.urgency == 'critical' || i.urgency == 'high')
-        .toList(growable: false);
-    final normal = targets
-        .where((i) => i.urgency != 'critical' && i.urgency != 'high')
-        .toList(growable: false);
-
-    final buf = StringBuffer()
-      ..writeln('Bozorlik ro\'yxati (${resp.coverageDays} kunlik):');
-
-    if (urgent.isNotEmpty) {
-      buf.writeln('');
-      buf.writeln('SHOSHILINCH:');
-      for (var i = 0; i < urgent.length; i++) {
-        final item = urgent[i];
-        buf.writeln(
-          '${i + 1}. ${item.name} — ${_itemRecommendationText(item)}',
-        );
-      }
-    }
-
-    if (normal.isNotEmpty) {
-      buf.writeln('');
-      if (urgent.isNotEmpty) buf.writeln('QOLGANLAR:');
-      for (var i = 0; i < normal.length; i++) {
-        final item = normal[i];
-        buf.writeln(
-          '${i + 1}. ${item.name} — ${_itemRecommendationText(item)}',
-        );
-      }
-    }
-
-    buf.writeln('');
-    buf.writeln(
-      'Taxminiy byudjet: ${DecimalUtils.formatUzs(resp.totalPackageBudget)}',
+    final scope = await showModalBottomSheet<ShoppingCopyScope>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Nusxalash varianti',
+                style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                enabled: remainingCount > 0,
+                leading: const Icon(Icons.pending_actions_outlined),
+                title: const Text('Qolgan tovarlar'),
+                subtitle: Text('$remainingCount ta'),
+                onTap: () =>
+                    Navigator.of(sheetCtx).pop(ShoppingCopyScope.remaining),
+              ),
+              ListTile(
+                enabled: pickedCount > 0,
+                leading: const Icon(Icons.check_circle_outline_rounded),
+                title: const Text('Olingan tovarlar'),
+                subtitle: Text('$pickedCount ta'),
+                onTap: () =>
+                    Navigator.of(sheetCtx).pop(ShoppingCopyScope.picked),
+              ),
+              ListTile(
+                enabled: allCount > 0,
+                leading: const Icon(Icons.list_alt_rounded),
+                title: const Text('Barchasi'),
+                subtitle: Text('$allCount ta'),
+                onTap: () => Navigator.of(sheetCtx).pop(ShoppingCopyScope.all),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
+    if (scope == null || !mounted) return;
 
-    await Clipboard.setData(ClipboardData(text: buf.toString().trimRight()));
+    final text = ShoppingListCopyBuilder.buildText(
+      response: resp,
+      pickedItems: pickedItems,
+      scope: scope,
+    );
+    if (text.isEmpty) return;
+
+    await Clipboard.setData(ClipboardData(text: text));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Bozorlik ro\'yxati nusxalandi')),
@@ -204,18 +214,32 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
   }
 
   Future<void> _convertToReceipt() async {
-    if (ref.read(shoppingListControllerProvider).isSubmitting) return;
-    final supplierNote = await showDialog<String>(
-      context: context,
-      builder: (_) => const _SupplierNoteDialog(),
-    );
+    final currentState = ref.read(shoppingListControllerProvider);
+    if (currentState.isSubmitting || currentState.pickedItems.isEmpty) return;
 
-    if (supplierNote == null || !mounted) return;
+    final hiddenCount =
+        (currentState.pickedCount - currentState.visiblePickedCount).clamp(
+          0,
+          currentState.pickedCount,
+        );
+    final confirm = await showReceiptConfirmSheet(
+      context,
+      lines: currentState.pickedItems.values.toList(growable: false),
+      isOwner: true,
+      hiddenSelectedCount: hiddenCount,
+      title: 'Bozorlikni kirimga aylantirish',
+      confirmLabel: 'Kirimni saqlash',
+    );
+    if (confirm == null || !mounted) return;
 
     try {
       final result = await ref
           .read(shoppingListControllerProvider.notifier)
-          .convertPickedToReceipt(supplierNote: supplierNote);
+          .convertPickedToReceipt(
+            supplierNote: confirm.supplierNote,
+            paymentStatus: confirm.paymentStatus,
+            paidAmount: confirm.paidAmount,
+          );
 
       if (!mounted) return;
       if (result.status == ReceiptSubmitStatus.syncError) {
@@ -500,8 +524,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
-                                minWidth: 36,
-                                minHeight: 36,
+                                minWidth: 48,
+                                minHeight: 48,
                               ),
                             );
                           },
@@ -570,7 +594,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                             text:
                                 '${state.visiblePickedCount}/${resp.items.length} olindi',
                             style: const TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: AppColors.inkSecondary,
                             ),
@@ -579,7 +603,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                             TextSpan(
                               text: ' · $urgentCount shoshilinch',
                               style: const TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.crimsonInk,
                               ),
@@ -589,7 +613,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.tabular(
-                        const TextStyle(fontSize: 11.5),
+                        const TextStyle(fontSize: 12),
                       ),
                     ),
                   ),
@@ -608,7 +632,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                           : '≈ ${_compactUzs(total)} / ${_compactUzs(budget)}',
                       style: AppTypography.tabular(
                         TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: overBudget
                               ? AppColors.crimsonInk
@@ -649,16 +673,16 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                         _selectedCategory = null;
                       }),
                       style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 32),
+                        minimumSize: const Size(48, 48),
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        tapTargetSize: MaterialTapTargetSize.padded,
                         visualDensity: VisualDensity.compact,
                         foregroundColor: AppColors.inkMuted,
                       ),
                       child: const Text(
                         'Tozalash',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -667,6 +691,81 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                 ),
               ),
             ),
+          if (hasItems && budget != null) ...[
+            Builder(
+              builder: (_) {
+                final spent = state.pickedTotalCost;
+                final left = DecimalUtils.roundMoney(budget - spent);
+                final isExceeded = left < Decimal.zero;
+                final progress = budget > Decimal.zero
+                    ? (DecimalUtils.divideAndRound(spent, budget, 3)
+                            .toDouble())
+                        .clamp(0.0, 1.0)
+                    : 0.0;
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Byudjet: ${_compactUzs(budget)}',
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.inkSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            'Sarflandi: ${_compactUzs(spent)}',
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.inkPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            isExceeded
+                                ? 'Oshdi: ${_compactUzs(left.abs())}'
+                                : 'Qoldi: ${_compactUzs(left)}',
+                            style: AppTypography.tabular(
+                              TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: isExceeded
+                                    ? AppColors.crimsonInk
+                                    : AppColors.emeraldInk,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 4,
+                          backgroundColor: AppColors.border,
+                          color: isExceeded
+                              ? AppColors.crimson
+                              : AppColors.emerald,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
           if (hasItems)
             LinearProgressIndicator(
               value: (state.visiblePickedCount / resp.items.length)
@@ -816,7 +915,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               children: [
                 const Text(
                   AppStringsUz.pickedTotalLabel,
-                  style: TextStyle(fontSize: 11, color: AppColors.inkMuted),
+                  style: TextStyle(fontSize: 12, color: AppColors.inkMuted),
                 ),
                 const SizedBox(height: 1),
                 Text(
@@ -839,7 +938,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               child: FilledButton(
                 onPressed: state.isSubmitting ? null : _convertToReceipt,
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 46),
+                  minimumSize: const Size(48, 48),
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
                 child: state.isSubmitting
@@ -885,8 +984,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
       tooltip: tooltip,
       onPressed: onPressed,
       style: IconButton.styleFrom(
-        minimumSize: const Size(44, 44),
-        maximumSize: const Size(44, 44),
+        minimumSize: const Size(48, 48),
+        maximumSize: const Size(48, 48),
         padding: EdgeInsets.zero,
         backgroundColor: active ? AppColors.emeraldBg : AppColors.surface,
         foregroundColor: active ? AppColors.emeraldInk : AppColors.inkSecondary,
@@ -910,7 +1009,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
       ),
       onDeleted: onDeleted,
       deleteIcon: const Icon(Icons.close_rounded, size: 14),
@@ -994,7 +1093,7 @@ class _CoveragePill extends StatelessWidget {
             Text(
               '$days kun',
               style: const TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
                 color: AppColors.inkSecondary,
               ),
@@ -1033,7 +1132,7 @@ class _PickedSectionHeader extends StatelessWidget {
           const Text(
             'Olinganlar',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
               color: AppColors.inkSecondary,
@@ -1051,7 +1150,7 @@ class _PickedSectionHeader extends StatelessWidget {
               '$count',
               style: AppTypography.tabular(
                 const TextStyle(
-                  fontSize: 10,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: AppColors.inkSecondary,
                 ),
@@ -1095,10 +1194,7 @@ class _ShoppingItemCard extends StatelessWidget {
     final hasStatusLine =
         !isPicked && (isCritical || isHigh || item.reason.isNotEmpty);
     final categoryText = item.categoryName?.trim() ?? '';
-    final rightMeta = <String>[
-      if (categoryText.isNotEmpty) categoryText,
-      if (item.abcClass == 'A' || item.abcClass == 'B') item.abcClass,
-    ].join(' · ');
+    final rightMeta = categoryText;
 
     final priceColor = isPicked
         ? AppColors.emeraldInk
@@ -1154,7 +1250,7 @@ class _ShoppingItemCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.tabular(
                       const TextStyle(
-                        fontSize: 11.8,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AppColors.emeraldInk,
                       ),
@@ -1182,7 +1278,7 @@ class _ShoppingItemCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.tabular(
                       const TextStyle(
-                        fontSize: 11.8,
+                        fontSize: 12,
                         color: AppColors.inkSecondary,
                       ),
                     ),
@@ -1210,7 +1306,7 @@ class _ShoppingItemCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10.8,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: isCritical
                                   ? AppColors.crimsonInk
@@ -1267,7 +1363,7 @@ class _ShoppingItemCard extends StatelessWidget {
                     textAlign: TextAlign.end,
                     style: AppTypography.tabular(
                       const TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AppColors.emeraldInk,
                       ),
@@ -1282,7 +1378,7 @@ class _ShoppingItemCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.end,
                     style: const TextStyle(
-                      fontSize: 10,
+                      fontSize: 12,
                       color: AppColors.inkMuted,
                     ),
                   ),
@@ -1459,7 +1555,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                         "Ro'yxatning taxminiy summasi: ${DecimalUtils.formatUzs(widget.estimatedTotal)}",
                         style: AppTypography.tabular(
                           const TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 12,
                             color: AppColors.inkSecondary,
                           ),
                         ),
@@ -1657,53 +1753,12 @@ class _SheetSectionLabel extends StatelessWidget {
       child: Text(
         text,
         style: const TextStyle(
-          fontSize: 11.5,
+          fontSize: 12,
           fontWeight: FontWeight.w700,
           color: AppColors.inkMuted,
           letterSpacing: 0.2,
         ),
       ),
-    );
-  }
-}
-
-class _SupplierNoteDialog extends StatefulWidget {
-  const _SupplierNoteDialog();
-
-  @override
-  State<_SupplierNoteDialog> createState() => _SupplierNoteDialogState();
-}
-
-class _SupplierNoteDialogState extends State<_SupplierNoteDialog> {
-  final _noteController = TextEditingController();
-
-  @override
-  void dispose() {
-    _noteController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text(AppStringsUz.receiptTitle),
-      content: TextField(
-        controller: _noteController,
-        decoration: const InputDecoration(
-          labelText: AppStringsUz.supplierNoteHint,
-          hintText: 'Masalan: Qo\'yliq bozor',
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text(AppStringsUz.cancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_noteController.text),
-          child: const Text(AppStringsUz.save),
-        ),
-      ],
     );
   }
 }

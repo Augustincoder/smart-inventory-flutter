@@ -35,16 +35,18 @@ class CartItem {
   final bool enteredByPrice;
 
   CartItem copyWith({
+    LocalProduct? product,
     Decimal? effectiveStock,
     Decimal? quantity,
+    Decimal? unitPrice,
     Decimal? lineTotal,
   }) {
     return CartItem(
       lineKey: lineKey,
-      product: product,
+      product: product ?? this.product,
       effectiveStock: effectiveStock ?? this.effectiveStock,
       quantity: quantity ?? this.quantity,
-      unitPrice: unitPrice,
+      unitPrice: unitPrice ?? this.unitPrice,
       lineTotal: lineTotal ?? this.lineTotal,
       enteredByPrice: enteredByPrice,
     );
@@ -72,15 +74,20 @@ class HeldCart {
     required this.id,
     required this.items,
     required this.createdAt,
+    this.revision = 1,
     this.label,
   });
 
   final String id;
   final List<CartItem> items;
   final DateTime createdAt;
+  final int revision;
   final String? label;
 
   int get lineCount => items.length;
+
+  int get uniqueProductCount =>
+      items.map((item) => item.product.id).toSet().length;
 
   Decimal get totalAmount {
     var sum = Decimal.zero;
@@ -89,6 +96,35 @@ class HeldCart {
     }
     return DecimalUtils.roundMoney(sum);
   }
+}
+
+class CartPriceChange {
+  const CartPriceChange({
+    required this.lineKey,
+    required this.productId,
+    required this.productName,
+    required this.oldUnitPrice,
+    required this.newUnitPrice,
+  });
+
+  final String lineKey;
+  final String productId;
+  final String productName;
+  final Decimal oldUnitPrice;
+  final Decimal newUnitPrice;
+}
+
+class CartRevalidationReport {
+  const CartRevalidationReport({
+    this.priceChanges = const <CartPriceChange>[],
+    this.removedProductNames = const <String>[],
+  });
+
+  final List<CartPriceChange> priceChanges;
+  final List<String> removedProductNames;
+
+  bool get hasChanges =>
+      priceChanges.isNotEmpty || removedProductNames.isNotEmpty;
 }
 
 class PosCheckoutResult {

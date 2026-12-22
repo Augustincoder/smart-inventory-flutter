@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_inventory_app/core/config/app_config.dart';
 import 'package:smart_inventory_app/core/constants/app_strings_uz.dart';
 import 'package:smart_inventory_app/core/theme/app_theme.dart';
+import 'package:smart_inventory_app/core/utils/business_clock.dart';
 import 'package:smart_inventory_app/data/local/app_database.dart';
 import 'package:smart_inventory_app/data/remote/sales_api.dart';
 import 'package:smart_inventory_app/features/auth/domain/user_model.dart';
@@ -462,9 +463,8 @@ void main() {
       await tester.tap(find.widgetWithText(ChoiceChip, 'Kecha'));
       await tester.pumpAndSettle();
 
-      final now = DateTime.now();
-      final yesterday = DateTime(now.year, now.month, now.day)
-          .subtract(const Duration(days: 1));
+      final today = BusinessClock.todayTashkent();
+      final yesterday = today.subtract(const Duration(days: 1));
       expect(api.lastDateFrom, yesterday);
       expect(api.lastDateTo, yesterday);
       expect(find.textContaining('Kecha • 1 ta chek'), findsOneWidget);
@@ -483,10 +483,8 @@ void main() {
       expect(find.textContaining('Kecha • 1 ta chek'), findsOneWidget);
 
       // Also verify custom date range survives detail round-trip
-      final customStart = DateTime(now.year, now.month, now.day)
-          .subtract(const Duration(days: 5));
-      final customEnd = DateTime(now.year, now.month, now.day)
-          .subtract(const Duration(days: 3));
+      final customStart = today.subtract(const Duration(days: 5));
+      final customEnd = today.subtract(const Duration(days: 3));
       container.read(salesHistoryFilterProvider.notifier).setPeriod(
             SalesPeriod.custom,
             customFrom: customStart,

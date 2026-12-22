@@ -9,4 +9,5 @@ class PendingStockDeltas extends Table {
   TextColumn get eventId => text()();
   TextColumn get productId => text()();
   TextColumn get delta => text().map(const DecimalConverter())();
+  TextColumn get state => text().withDefault(const Constant('active'))();
 }

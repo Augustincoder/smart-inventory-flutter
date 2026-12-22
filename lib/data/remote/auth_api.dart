@@ -73,6 +73,30 @@ class AuthApi {
     }
   }
 
+  /// Checks `/health` on a candidate [baseUrl] WITHOUT mutating the active
+  /// server configuration (`SEC-01`).
+  Future<bool> checkHealthAtUrl(String baseUrl) async {
+    final probeDio = Dio(
+      BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 8),
+        receiveTimeout: const Duration(seconds: 8),
+        headers: const <String, String>{'Accept': 'application/json'},
+      ),
+    );
+    try {
+      final response = await probeDio.get<Map<String, dynamic>>('/health');
+      final data = response.data;
+      return response.statusCode == 200 &&
+          data != null &&
+          data['status'] == 'ok';
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    } finally {
+      probeDio.close();
+    }
+  }
+
   Future<List<UserModel>> listUsers() async {
     try {
       final response = await _dio.get<List<dynamic>>('/api/v1/users');

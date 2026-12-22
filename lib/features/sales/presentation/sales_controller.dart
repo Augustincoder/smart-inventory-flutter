@@ -6,9 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/constants/app_strings_uz.dart';
+import '../../../core/utils/business_clock.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/device_id.dart';
 import '../../../data/local/app_database.dart';
+import '../../../data/local/daos/sales_dao.dart';
 import '../../../data/remote/sales_api.dart';
 import '../../../sync/sync_engine.dart';
 import '../../auth/presentation/auth_controller.dart';
@@ -107,15 +109,29 @@ class SalesHistoryFilterNotifier extends Notifier<SalesHistoryFilterState> {
   void applyInitialRouteFilters({
     String? initialPeriod,
     String? initialPayment,
+    String? initialDateFrom,
+    String? initialDateTo,
   }) {
     final parsedPeriod = SalesPeriod.parse(initialPeriod);
     final normalizedPayment =
         initialPayment != null && initialPayment.isNotEmpty
         ? initialPayment
         : null;
+    final parsedFrom =
+        parsedPeriod == SalesPeriod.custom
+            ? BusinessClock.tryParseIsoDate(initialDateFrom)
+            : null;
+    final parsedTo =
+        parsedPeriod == SalesPeriod.custom
+            ? BusinessClock.tryParseIsoDate(initialDateTo)
+            : null;
     state = state.copyWith(
       period: parsedPeriod,
-      clearCustomRange: parsedPeriod != SalesPeriod.custom,
+      customFrom: parsedFrom,
+      customTo: parsedTo,
+      clearCustomRange:
+          parsedPeriod != SalesPeriod.custom ||
+          (parsedFrom == null && parsedTo == null),
       paymentFilter: normalizedPayment,
       clearPaymentFilter: normalizedPayment == null,
       searchQuery: '',
@@ -200,6 +216,23 @@ class SaleRecordSummary {
       isLocalOnly: true,
     );
   }
+
+  factory SaleRecordSummary.fromLocalWithStatus(LocalSaleWithStatus entry) {
+    final local = entry.sale;
+    return SaleRecordSummary(
+      id: local.id,
+      totalAmount: local.totalAmount,
+      totalCost: null,
+      paymentType: local.paymentType,
+      note: local.note,
+      soldAt: local.soldAt,
+      syncStatus: local.syncStatus,
+      itemCount: entry.itemCount,
+      isReturned: entry.isReturned,
+      hasPartialReturn: entry.hasPartialReturn,
+      isLocalOnly: true,
+    );
+  }
 }
 
 class ReturnLineInput {
@@ -218,19 +251,29 @@ final recentSalesProvider = StreamProvider<List<LocalSale>>((ref) {
   return ref.watch(appDatabaseProvider).salesDao.watchRecentSales();
 });
 
-final saleDetailProvider = StreamProvider.family<LocalSale?, String>((
-  ref,
-  saleId,
-) {
-  return ref.watch(appDatabaseProvider).salesDao.watchSaleById(saleId);
-});
+final recentSalesWithStatusProvider =
+    StreamProvider<List<LocalSaleWithStatus>>((ref) {
+      return ref
+          .watch(appDatabaseProvider)
+          .salesDao
+          .watchRecentSalesWithStatus();
+    });
 
-final saleItemsProvider = StreamProvider.family<List<LocalSaleItem>, String>((
-  ref,
-  saleId,
-) {
-  return ref.watch(appDatabaseProvider).salesDao.watchSaleItems(saleId);
-});
+final saleDetailProvider =
+    StreamProvider.autoDispose.family<LocalSale?, String>((
+      ref,
+      saleId,
+    ) {
+      return ref.watch(appDatabaseProvider).salesDao.watchSaleById(saleId);
+    });
+
+final saleItemsProvider =
+    StreamProvider.autoDispose.family<List<LocalSaleItem>, String>((
+      ref,
+      saleId,
+    ) {
+      return ref.watch(appDatabaseProvider).salesDao.watchSaleItems(saleId);
+    });
 
 final salesControllerProvider = Provider<SalesController>(SalesController.new);
 
@@ -240,7 +283,8 @@ class SalesController {
   static const _uuid = Uuid();
   final Ref _ref;
 
-  /// Records a partial or full return offline-first with strict quantity bounds.
+  /// Records a partial or full return offline-first with transactional quantity
+  /// bounds validation (`SYNC-02`).
   Future<String> submitReturn({
     required String saleId,
     required List<ReturnLineInput> lines,
@@ -250,78 +294,33 @@ class SalesController {
       throw const SalesOperationException(AppStringsUz.returnSelectAtLeastOne);
     }
 
-    final db = _ref.read(appDatabaseProvider);
-    final existingItems = await db.salesDao.getSaleItems(saleId);
-    final itemsById = <String, LocalSaleItem>{
-      for (final item in existingItems) item.id: item,
-    };
-
-    final updates = <({String saleItemId, Decimal newReturnedQuantity})>[];
-    final payloadItems = <Map<String, dynamic>>[];
-    final deltaByProduct = <String, Decimal>{};
-
+    final requestedLines = <({String saleItemId, Decimal quantity})>[];
     for (final line in lines) {
       final qty = DecimalUtils.roundQty(line.quantity);
       if (qty <= Decimal.zero) {
         throw const SalesOperationException(AppStringsUz.writeOffInvalidQty);
       }
-
-      final existing = itemsById[line.saleItemId];
-      if (existing == null) {
-        throw const SalesOperationException('Chek satri topilmadi');
-      }
-
-      final newReturned = DecimalUtils.roundQty(existing.returnedQuantity + qty);
-      if (newReturned > existing.quantity) {
-        throw const SalesOperationException(AppStringsUz.returnQuantityExceeded);
-      }
-
-      updates.add((
-        saleItemId: existing.id,
-        newReturnedQuantity: newReturned,
-      ));
-      payloadItems.add(<String, dynamic>{
-        'product_id': existing.productId,
-        'quantity': DecimalUtils.toApiQtyString(qty),
-      });
-      deltaByProduct[existing.productId] =
-          (deltaByProduct[existing.productId] ?? Decimal.zero) + qty;
+      requestedLines.add((saleItemId: line.saleItemId, quantity: qty));
     }
 
+    final db = _ref.read(appDatabaseProvider);
     final eventId = _uuid.v4();
     final nowUtc = DateTime.now().toUtc();
     final cleanedNote = note?.trim();
     final finalNote =
         cleanedNote == null || cleanedNote.isEmpty ? null : cleanedNote;
 
-    final payload = <String, dynamic>{
-      'sale_id': saleId,
-      'note': finalNote,
-      'items': payloadItems,
-    };
-
-    final deltas = deltaByProduct.entries
-        .map(
-          (entry) => PendingStockDeltasCompanion.insert(
-            eventId: eventId,
-            productId: entry.key,
-            delta: DecimalUtils.roundQty(entry.value),
-          ),
-        )
-        .toList(growable: false);
-
-    await db.salesDao.recordOfflineReturn(
-      saleId: saleId,
-      itemUpdates: updates,
-      outboxEvent: SyncOutboxCompanion.insert(
+    try {
+      await db.salesDao.recordOfflineReturnValidated(
+        saleId: saleId,
         eventId: eventId,
-        eventType: 'return',
-        payloadJson: jsonEncode(payload),
+        requestedLines: requestedLines,
+        finalNote: finalNote,
         occurredAt: nowUtc,
-        createdAt: nowUtc,
-      ),
-      deltas: deltas,
-    );
+      );
+    } on SalesReturnValidationException catch (e) {
+      throw SalesOperationException(e.message);
+    }
 
     unawaited(_ref.read(syncEngineProvider.notifier).syncNow());
     return eventId;
@@ -332,6 +331,7 @@ class SalesController {
     required String saleId,
     required List<ReturnLineInput> lines,
     String? note,
+    String? idempotencyKey,
   }) async {
     if (lines.isEmpty) {
       throw const SalesOperationException(AppStringsUz.returnSelectAtLeastOne);
@@ -353,7 +353,7 @@ class SalesController {
     final deviceId = _ref.read(deviceIdProvider);
     final updated = await api.returnSale(
       saleId: saleId,
-      idempotencyKey: 'ret-${_uuid.v4()}',
+      idempotencyKey: idempotencyKey ?? 'ret-${_uuid.v4()}',
       deviceId: deviceId,
       items: payloadItems,
       note: note,
@@ -363,7 +363,7 @@ class SalesController {
     return updated;
   }
 
-  /// Records an offline write-off (`spisaniya`) with mandatory reason and negative delta.
+  /// Records an offline write-off (`hisobdan chiqarish`) with mandatory reason and negative delta.
   Future<String> submitWriteOff({
     required String productId,
     required Decimal quantity,

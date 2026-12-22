@@ -147,7 +147,7 @@ class StatusPill extends StatelessWidget {
               style: AppTypography.tabular(
                 TextStyle(
                   color: fg,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   height: 1.1,
                 ),
@@ -186,6 +186,8 @@ class AppSubPageHeader extends StatelessWidget {
       child: Row(
         children: [
           IconButton(
+            tooltip: 'Orqaga',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             onPressed: onBack,
             icon: const Icon(Icons.arrow_back_rounded),
           ),
@@ -279,7 +281,7 @@ class AppEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xxl),
         child: Column(
           mainAxisSize: MainAxisSize.min,

@@ -1,5 +1,46 @@
 enum SyncPhase { idle, syncing, offline, error }
 
+enum SyncOutcome {
+  completed,
+  offline,
+  partial,
+  failed,
+  sessionChanged,
+  timeout,
+}
+
+class SyncResult {
+  const SyncResult({
+    required this.outcome,
+    this.errorMessage,
+    this.pushedCount = 0,
+    this.failedCount = 0,
+  });
+
+  final SyncOutcome outcome;
+  final String? errorMessage;
+  final int pushedCount;
+  final int failedCount;
+
+  bool get isCompleted => outcome == SyncOutcome.completed;
+}
+
+enum EventSyncStatus { synced, failed, pending, notFound, timeout }
+
+class EventSyncResult {
+  const EventSyncResult({
+    required this.eventId,
+    required this.status,
+    this.errorCode,
+    this.errorMessage,
+  });
+
+  final String eventId;
+  final EventSyncStatus status;
+  final String? errorCode;
+  final String? errorMessage;
+}
+
 class SyncState {
   const SyncState({
     required this.phase,
