@@ -105,48 +105,53 @@ jobs:
           KEY_PASS="$(printf '%s' "$KEYSTORE_KEY_PASSWORD" | tr -d '\r\n')"
           ALIAS="$(printf '%s' "$KEYSTORE_ALIAS" | tr -d '\r\n')"
 
-          echo "Keystore bytes: $(wc -c < "$KEYSTORE_PATH")"
-          echo "storePass len: ${#STORE_PASS}, keyPass len: ${#KEY_PASS}, alias len: ${#ALIAS}"
-          if [[ "$STORE_PASS" == "$KEY_PASS" ]]; then
-            echo "storePass == keyPass: YES"
-          else
-            echo "storePass == keyPass: NO"
-          fi
-
-          # Verify storePassword, alias, and keyPassword using Java KeyStore (never prints secret values)
-          KEYSTORE_PATH="$KEYSTORE_PATH" STORE_PASS="$STORE_PASS" KEY_PASS="$KEY_PASS" ALIAS="$ALIAS" jshell -q - <<'JSHELL'
+          cat > "${RUNNER_TEMP}/CheckKey.java" <<'JAVA'
           import java.io.FileInputStream;
           import java.security.KeyStore;
-          var path = System.getenv("KEYSTORE_PATH");
-          var storePass = System.getenv("STORE_PASS").toCharArray();
-          var keyPass = System.getenv("KEY_PASS").toCharArray();
-          var alias = System.getenv("ALIAS");
-          var ks = KeyStore.getInstance(KeyStore.getDefaultType());
-          try (var in = new FileInputStream(path)) {
-            ks.load(in, storePass);
-          } catch (Exception e) {
-            System.out.println("CHECK_FAIL: storePassword or keystore format invalid: " + e.getMessage());
-            System.exit(1);
-          }
-          System.out.println("CHECK_OK: keystore opened (type=" + ks.getType() + ", entries=" + ks.size() + ")");
-          if (!ks.containsAlias(alias)) {
-            System.out.println("CHECK_FAIL: KEYSTORE_ALIAS not found in keystore");
-            System.exit(1);
-          }
-          System.out.println("CHECK_OK: alias found");
-          try {
-            var key = ks.getKey(alias, keyPass);
-            if (key == null) {
-              System.out.println("CHECK_FAIL: key entry is null");
+
+          public class CheckKey {
+            public static void main(String[] args) throws Exception {
+              String path = System.getenv("KEYSTORE_PATH");
+              String storePass = System.getenv("STORE_PASS");
+              String keyPass = System.getenv("KEY_PASS");
+              String alias = System.getenv("ALIAS");
+
+              KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
+              try (FileInputStream in = new FileInputStream(path)) {
+                ks.load(in, storePass.toCharArray());
+              }
+              if (!ks.containsAlias(alias)) {
+                System.err.println("CHECK_FAIL: KEYSTORE_ALIAS not found in keystore");
+                System.exit(1);
+              }
+              try {
+                if (ks.getKey(alias, keyPass.toCharArray()) != null) {
+                  System.out.println("CHECK_OK: KEY_PASS");
+                  return;
+                }
+              } catch (Exception ignored) {
+                // Retry with storePass for PKCS12 keystores where keyPass == storePass
+              }
+              if ("pkcs12".equalsIgnoreCase(ks.getType())) {
+                if (ks.getKey(alias, storePass.toCharArray()) != null) {
+                  System.out.println("CHECK_OK: STORE_PASS_FALLBACK");
+                  return;
+                }
+              }
+              System.err.println("CHECK_FAIL: Unable to recover key with KEYSTORE_KEY_PASSWORD");
               System.exit(1);
             }
-          } catch (Exception e) {
-            System.out.println("CHECK_FAIL: KEYSTORE_KEY_PASSWORD cannot recover key: " + e.getMessage());
-            System.exit(1);
           }
-          System.out.println("CHECK_OK: key recovered successfully!");
-          /exit
-          JSHELL
+          JAVA
+
+          RESULT="$(KEYSTORE_PATH="$KEYSTORE_PATH" STORE_PASS="$STORE_PASS" KEY_PASS="$KEY_PASS" ALIAS="$ALIAS" java "${RUNNER_TEMP}/CheckKey.java")"
+          rm -f "${RUNNER_TEMP}/CheckKey.java"
+          echo "$RESULT"
+
+          if [[ "$RESULT" == *"STORE_PASS_FALLBACK"* ]]; then
+            echo "Using STORE_PASS for PKCS12 keyPassword"
+            KEY_PASS="$STORE_PASS"
+          fi
 
           # Escape backslashes for Java Properties format
           escape_prop() {
