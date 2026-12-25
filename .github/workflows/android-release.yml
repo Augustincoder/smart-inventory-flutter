@@ -90,7 +90,7 @@ jobs:
           flutter-version: '3.50.0'
           cache: true
 
-      - name: Prepare Android release signing
+      - name: Prepare and verify Android release signing
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -101,11 +101,63 @@ jobs:
           KEYSTORE_PATH="${RUNNER_TEMP}/release-keystore.jks"
           printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$KEYSTORE_PATH"
 
+          STORE_PASS="$(printf '%s' "$KEYSTORE_STORE_PASSWORD" | tr -d '\r\n')"
+          KEY_PASS="$(printf '%s' "$KEYSTORE_KEY_PASSWORD" | tr -d '\r\n')"
+          ALIAS="$(printf '%s' "$KEYSTORE_ALIAS" | tr -d '\r\n')"
+
+          echo "Keystore bytes: $(wc -c < "$KEYSTORE_PATH")"
+          echo "storePass len: ${#STORE_PASS}, keyPass len: ${#KEY_PASS}, alias len: ${#ALIAS}"
+          if [[ "$STORE_PASS" == "$KEY_PASS" ]]; then
+            echo "storePass == keyPass: YES"
+          else
+            echo "storePass == keyPass: NO"
+          fi
+
+          # Verify storePassword, alias, and keyPassword using Java KeyStore (never prints secret values)
+          KEYSTORE_PATH="$KEYSTORE_PATH" STORE_PASS="$STORE_PASS" KEY_PASS="$KEY_PASS" ALIAS="$ALIAS" jshell -q - <<'JSHELL'
+          import java.io.FileInputStream;
+          import java.security.KeyStore;
+          var path = System.getenv("KEYSTORE_PATH");
+          var storePass = System.getenv("STORE_PASS").toCharArray();
+          var keyPass = System.getenv("KEY_PASS").toCharArray();
+          var alias = System.getenv("ALIAS");
+          var ks = KeyStore.getInstance(KeyStore.getDefaultType());
+          try (var in = new FileInputStream(path)) {
+            ks.load(in, storePass);
+          } catch (Exception e) {
+            System.out.println("CHECK_FAIL: storePassword or keystore format invalid: " + e.getMessage());
+            System.exit(1);
+          }
+          System.out.println("CHECK_OK: keystore opened (type=" + ks.getType() + ", entries=" + ks.size() + ")");
+          if (!ks.containsAlias(alias)) {
+            System.out.println("CHECK_FAIL: KEYSTORE_ALIAS not found in keystore");
+            System.exit(1);
+          }
+          System.out.println("CHECK_OK: alias found");
+          try {
+            var key = ks.getKey(alias, keyPass);
+            if (key == null) {
+              System.out.println("CHECK_FAIL: key entry is null");
+              System.exit(1);
+            }
+          } catch (Exception e) {
+            System.out.println("CHECK_FAIL: KEYSTORE_KEY_PASSWORD cannot recover key: " + e.getMessage());
+            System.exit(1);
+          }
+          System.out.println("CHECK_OK: key recovered successfully!");
+          /exit
+          JSHELL
+
+          # Escape backslashes for Java Properties format
+          escape_prop() {
+            printf '%s' "$1" | sed 's/\\/\\\\/g'
+          }
+
           cat > android/key.properties <<EOF
-          storePassword=${KEYSTORE_STORE_PASSWORD}
-          keyPassword=${KEYSTORE_KEY_PASSWORD}
-          keyAlias=${KEYSTORE_ALIAS}
-          storeFile=${KEYSTORE_PATH}
+          storePassword=$(escape_prop "$STORE_PASS")
+          keyPassword=$(escape_prop "$KEY_PASS")
+          keyAlias=$(escape_prop "$ALIAS")
+          storeFile=$(escape_prop "$KEYSTORE_PATH")
           EOF
 
       - name: Install dependencies
