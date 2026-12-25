@@ -42,6 +42,7 @@ smart_inventory_app/
 ├── analysis_options.yaml          # Strict lints
 ├── docs/
 │   ├── ARCHITECTURE.md
+│   ├── DESIGN_SYSTEM.md           # Warm Swiss Fintech Ledger UI/UX contract (v1.3.0+)
 │   ├── ROADMAP.md
 │   └── ANDROID_RELEASE.md
 ├── lib/
@@ -143,6 +144,10 @@ smart_inventory_app/
    - `unit_type` values: `pcs`, `kg`, `l`.
    - `input_mode` values (receipts): `unit`, `package`.
    - All timestamps sent to backend MUST be UTC ISO-8601 (`DateTime.now().toUtc().toIso8601String()`).
+
+9. **UI/UX Design System Contract (`Warm Swiss Fintech Ledger`):**
+   - Read and strictly follow [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) before adding or editing any UI screen, bottom sheet, dialog, chart, or theme token.
+   - Use bundled offline `PlusJakartaSans` + `Inter` fonts (`AppTypography.tabular` / `AppTypography.displayFigure`), warm stone canvas (`#F5F4F0`), warm obsidian (`#141413`), deep forest emerald (`#0F5D46`), `AppGroupedSection` / lazy grouped ledger rows, `AppPillTrack<T>`, and `showAppFloatingSheet` (`AppFloatingSheetFrame`).
 
 ---
 
