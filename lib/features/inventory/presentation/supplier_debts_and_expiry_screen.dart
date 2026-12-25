@@ -73,7 +73,7 @@ class _SupplierDebtsAndExpiryScreenState
                 controller: _tabController,
                 tabs: const [
                   Tab(text: 'Yaroqlilik muddati'),
-                  Tab(text: 'Yetkazib beruvchi qarzlari'),
+                  Tab(text: 'Yetkazib beruvchilar'),
                 ],
               ),
             ),
@@ -229,9 +229,9 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                       final expired = item.daysLeft <= 0;
                       final expiryStr =
                           '${item.expiryDate.year.toString().padLeft(4, '0')}-${item.expiryDate.month.toString().padLeft(2, '0')}-${item.expiryDate.day.toString().padLeft(2, '0')}';
+                      final hasPositiveStock = item.currentStock > Decimal.zero;
                       final writeOffQty =
-                          item.currentStock < item.batchQty &&
-                                  item.currentStock > Decimal.zero
+                          item.currentStock < item.batchQty
                               ? item.currentStock
                               : item.batchQty;
                       final reason =
@@ -245,7 +245,7 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                                 : StatusTone.success);
 
                       return AppSurfaceCard(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -258,7 +258,7 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w600,
                                       fontSize: 15,
                                     ),
                                   ),
@@ -272,24 +272,24 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 8),
                             Text(
                               'Muddat: $expiryStr • Qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)} • Partiya: ${DecimalUtils.formatQty(item.batchQty, unitType: item.unitType)}',
                               style: AppTypography.tabular(
                                 const TextStyle(
-                                  fontSize: 12.5,
+                                  fontSize: 12,
                                   color: AppColors.inkSecondary,
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 12),
                             Row(
                               children: [
                                 Expanded(
                                   child: OutlinedButton.icon(
                                     style: OutlinedButton.styleFrom(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
+                                        horizontal: 8,
                                       ),
                                     ),
                                     onPressed: () => context.go(
@@ -306,31 +306,33 @@ class _ExpiringBatchesTabState extends ConsumerState<_ExpiringBatchesTab> {
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
+                                if (hasPositiveStock) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                      ),
+                                      onPressed: () => context.go(
+                                        '/sales/write-off'
+                                        '?productId=${Uri.encodeComponent(item.productId)}'
+                                        '&qty=${Uri.encodeComponent(DecimalUtils.toApiQtyString(writeOffQty))}'
+                                        '&reason=${Uri.encodeComponent(reason)}',
+                                      ),
+                                      icon: const Icon(
+                                        Icons.remove_shopping_cart_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text(
+                                        'Chiqarish',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
-                                    onPressed: () => context.go(
-                                      '/sales/write-off'
-                                      '?productId=${Uri.encodeComponent(item.productId)}'
-                                      '&qty=${Uri.encodeComponent(DecimalUtils.toApiQtyString(writeOffQty))}'
-                                      '&reason=${Uri.encodeComponent(reason)}',
-                                    ),
-                                    icon: const Icon(
-                                      Icons.remove_shopping_cart_outlined,
-                                      size: 16,
-                                    ),
-                                    label: const Text(
-                                      'Hisobdan chiqarish',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ],
@@ -356,6 +358,7 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
   bool _loading = true;
   String? _error;
   SupplierDebtsDto? _data;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -365,19 +368,20 @@ class _SupplierDebtsTabState extends ConsumerState<_SupplierDebtsTab> {
 
   Future<void> _load() async {
     if (!mounted) return;
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final res = await ref.read(financeApiProvider).getSupplierDebts();
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _data = res;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _error = e is ApiException ? e.message : AppStringsUz.unknownError;
         _loading = false;

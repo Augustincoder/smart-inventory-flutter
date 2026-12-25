@@ -180,57 +180,40 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
   }
 
   Future<void> _openNegativeProductActions(NegativeStockItemDto item) async {
-    await showModalBottomSheet<void>(
+    await showAppFloatingSheet<void>(
       context: context,
-      builder: (sheetCtx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                item.name,
-                style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Hozirgi qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)}',
-                style: const TextStyle(color: AppColors.crimsonInk),
-              ),
-              const SizedBox(height: 12),
-              ListTile(
-                leading: const Icon(
-                  Icons.add_box_outlined,
-                  color: AppColors.emerald,
-                ),
-                title: const Text('Kirim qilish'),
-                subtitle: const Text('Tovar kelgan bo\'lsa omborga qo\'shish'),
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  context.go(
-                    '/owner/inventory/receipt?productId=${item.productId}',
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.fact_check_outlined,
-                  color: AppColors.brandSlate,
-                ),
-                title: const Text('Reviziya (Qoldiqni tuzatish)'),
-                subtitle: const Text('Haqiqiy sanalgan qoldiqni kiritish'),
-                onTap: () {
-                  Navigator.of(sheetCtx).pop();
-                  context.go(
-                    '/owner/inventory/stocktaking?productId=${item.productId}',
-                  );
-                },
-              ),
-            ],
-          ),
+      builder: (sheetCtx) => AppFloatingSheetFrame(
+        title: item.name,
+        subtitle:
+            'Hozirgi qoldiq: ${DecimalUtils.formatQty(item.currentStock, unitType: item.unitType)}',
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppTonalActionRow(
+              icon: Icons.add_box_outlined,
+              title: 'Kirim qilish',
+              subtitle: 'Tovar kelgan bo\'lsa omborga qo\'shish',
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                context.go(
+                  '/owner/inventory/receipt?productId=${item.productId}&from=dashboard',
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            AppTonalActionRow(
+              icon: Icons.fact_check_outlined,
+              title: 'Reviziya (Qoldiqni tuzatish)',
+              subtitle: 'Haqiqiy sanalgan qoldiqni kiritish',
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                context.go(
+                  '/owner/inventory/stocktaking?productId=${item.productId}&from=dashboard',
+                );
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -251,42 +234,15 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
       child: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
-          SizedBox(
-            height: 40,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _DashboardPeriod.values.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final p = _DashboardPeriod.values[index];
-                final selected = _period == p;
-                final label =
-                    p == _DashboardPeriod.custom && _customRange != null
-                        ? '${DateFormat('dd.MM').format(_customRange!.start)} – ${DateFormat('dd.MM').format(_customRange!.end)}'
-                        : p.label;
-                return ChoiceChip(
-                  label: Text(label),
-                  selected: selected,
-                  showCheckmark: false,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 4,
-                  ),
-                  selectedColor: AppColors.brandSlate,
-                  backgroundColor: AppColors.surface,
-                  side: BorderSide(
-                    color: selected ? AppColors.brandSlate : AppColors.border,
-                  ),
-                  labelStyle: TextStyle(
-                    color: selected ? Colors.white : AppColors.inkSecondary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12.5,
-                  ),
-                  onSelected: (_) => unawaited(_selectPeriod(p)),
-                );
-              },
-            ),
+          AppPillTrack<_DashboardPeriod>(
+            values: _DashboardPeriod.values,
+            selected: _period,
+            scrollable: false,
+            labelBuilder: (p) =>
+                p == _DashboardPeriod.custom && _customRange != null
+                    ? '${DateFormat('dd.MM').format(_customRange!.start)}–${DateFormat('dd.MM').format(_customRange!.end)}'
+                    : p.label,
+            onChanged: (p) => unawaited(_selectPeriod(p)),
           ),
           const SizedBox(height: AppSpacing.md),
           if (_loading && _report == null) ...[
@@ -343,77 +299,102 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
             if (_report!.insights.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
               ..._report!.insights.map(
-                (insight) => Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    onTap:
-                        insight.actionRoute == null
+                (insight) {
+                  final rawText = '${insight.title}: ${insight.detail}';
+                  final cleanText = rawText.endsWith('.')
+                      ? rawText.substring(0, rawText.length - 1)
+                      : rawText;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      onTap: insight.actionRoute == null
+                          ? null
+                          : () => context.go(insight.actionRoute!),
+                      child: AppAlertBanner(
+                        message: cleanText,
+                        tone: _insightTone(insight.tone),
+                        trailing: insight.actionRoute == null
                             ? null
-                            : () => context.go(insight.actionRoute!),
-                    child: AppAlertBanner(
-                      message: '${insight.title}: ${insight.detail}',
-                      tone: _insightTone(insight.tone),
+                            : const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: AppColors.inkMuted,
+                              ),
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ],
             const SizedBox(height: AppSpacing.md),
-            Row(
-              children: [
-                Expanded(
-                  child: DashboardQuickActionTile(
-                    icon: Icons.move_to_inbox_outlined,
-                    label: 'Kirim',
-                    onTap: () => context.go('/owner/inventory/receipt'),
+            AppSurfaceCard(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DashboardQuickActionTile(
+                          icon: Icons.move_to_inbox_outlined,
+                          label: 'Kirim',
+                          onTap: () => context.go(
+                            '/owner/inventory/receipt?from=dashboard',
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: DashboardQuickActionTile(
+                          icon: Icons.fact_check_outlined,
+                          label: 'Reviziya',
+                          onTap: () => context.go(
+                            '/owner/inventory/stocktaking?from=dashboard',
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: DashboardQuickActionTile(
+                          icon: Icons.receipt_long_rounded,
+                          label: 'Cheklar',
+                          onTap: () => context.go('/sales'),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DashboardQuickActionTile(
-                    icon: Icons.fact_check_outlined,
-                    label: 'Reviziya',
-                    onTap: () => context.go('/owner/inventory/stocktaking'),
+                  const Divider(
+                    height: 0.5,
+                    thickness: 0.5,
+                    indent: 14,
+                    endIndent: 14,
+                    color: AppColors.border,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DashboardQuickActionTile(
-                    icon: Icons.receipt_long_rounded,
-                    label: 'Cheklar',
-                    onTap: () => context.go('/sales'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DashboardQuickActionTile(
+                          icon: Icons.menu_book_outlined,
+                          label: 'Nasiya',
+                          onTap: () => context.go('/debts'),
+                        ),
+                      ),
+                      Expanded(
+                        child: DashboardQuickActionTile(
+                          icon: Icons.account_balance_wallet_outlined,
+                          label: 'Moliya',
+                          onTap: () => context.go('/owner/finance'),
+                        ),
+                      ),
+                      Expanded(
+                        child: DashboardQuickActionTile(
+                          icon: Icons.event_busy_outlined,
+                          label: 'Muddat/Qarz',
+                          onTap: () => context.go('/owner/inventory/alerts'),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: DashboardQuickActionTile(
-                    icon: Icons.menu_book_outlined,
-                    label: 'Nasiya',
-                    onTap: () => context.go('/debts'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DashboardQuickActionTile(
-                    icon: Icons.account_balance_wallet_outlined,
-                    label: 'Moliya',
-                    onTap: () => context.go('/owner/finance'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: DashboardQuickActionTile(
-                    icon: Icons.event_busy_outlined,
-                    label: 'Muddat/Qarz',
-                    onTap: () => context.go('/owner/inventory/alerts'),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
             if (_report!.totalReceivableDebt > Decimal.zero ||
                 _report!.totalSupplierDebt > Decimal.zero ||
@@ -540,9 +521,15 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
-                                StatusPill(
-                                  label: '${allProducts.length} xil tovar',
-                                  tone: StatusTone.neutral,
+                                Text(
+                                  '${allProducts.length} xil tovar',
+                                  style: AppTypography.tabular(
+                                    const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.inkMuted,
+                                    ),
+                                  ),
                                 ),
                                 if (lowCount > 0 || negCount > 0) ...[
                                   const SizedBox(height: 4),
@@ -790,74 +777,11 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceSubtle,
-                            borderRadius: BorderRadius.circular(AppRadius.sm),
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: Row(
-                            children: _TopSortMode.values
-                                .map((m) {
-                                  final selected = _topSort == m;
-                                  return Expanded(
-                                    child: InkWell(
-                                      borderRadius: BorderRadius.circular(6),
-                                      onTap: () => setState(() => _topSort = m),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 7,
-                                          horizontal: 6,
-                                        ),
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(
-                                          color:
-                                              selected
-                                                  ? AppColors.surface
-                                                  : Colors.transparent,
-                                          borderRadius: BorderRadius.circular(
-                                            6,
-                                          ),
-                                          boxShadow:
-                                              selected
-                                                  ? [
-                                                    BoxShadow(
-                                                      color: Colors.black
-                                                          .withValues(
-                                                            alpha: 0.05,
-                                                          ),
-                                                      blurRadius: 3,
-                                                      offset: const Offset(
-                                                        0,
-                                                        1,
-                                                      ),
-                                                    ),
-                                                  ]
-                                                  : null,
-                                        ),
-                                        child: Text(
-                                          m.label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12.5,
-                                            fontWeight:
-                                                selected
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w500,
-                                            color:
-                                                selected
-                                                    ? AppColors.inkPrimary
-                                                    : AppColors.inkSecondary,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                })
-                                .toList(growable: false),
-                          ),
+                        AppPillTrack<_TopSortMode>(
+                          values: _TopSortMode.values,
+                          selected: _topSort,
+                          labelBuilder: (m) => m.label,
+                          onChanged: (m) => setState(() => _topSort = m),
                         ),
                         const SizedBox(height: 10),
                         if (_topSort != _TopSortMode.revenue) ...[
@@ -921,12 +845,17 @@ class _OwnerDashboardScreenState extends ConsumerState<OwnerDashboardScreen> {
                                     ),
                                     Text(
                                       [
-                                        DecimalUtils.formatQty(
-                                          item.totalQtySold,
-                                          unitType: item.unitType,
-                                        ),
-                                        DecimalUtils.formatUzs(item.totalRevenue),
-                                        if (marginPct != null) '$marginPct% marja',
+                                        if (_topSort != _TopSortMode.qty)
+                                          DecimalUtils.formatQty(
+                                            item.totalQtySold,
+                                            unitType: item.unitType,
+                                          ),
+                                        if (_topSort != _TopSortMode.revenue)
+                                          DecimalUtils.formatUzs(
+                                            item.totalRevenue,
+                                          ),
+                                        if (marginPct != null)
+                                          '$marginPct% marja',
                                       ].join(' • '),
                                       style: AppTypography.tabular(
                                         const TextStyle(

@@ -222,10 +222,10 @@ void main() {
       );
       expect(await db.syncDao.getUnsyncedCount(), 0);
 
-      // Valid write-off of 1.500
+      // Valid write-off of 2 (whole integer required for pcs items)
       final woId = await salesCtrl.submitWriteOff(
         productId: 'prod-1',
-        quantity: Decimal.parse('1.5'),
+        quantity: Decimal.parse('2'),
         note: 'Singan',
       );
 
@@ -237,12 +237,12 @@ void main() {
       final payload =
           jsonDecode(outbox.first.payloadJson) as Map<String, dynamic>;
       expect(payload['product_id'], 'prod-1');
-      expect(payload['quantity'], '1.500');
+      expect(payload['quantity'], '2.000');
       expect(payload['note'], 'Singan');
 
       final product = (await db.productDao.watchProductById('prod-1').first)!;
       expect(product.product.serverStock, Decimal.parse('10.000'));
-      expect(product.effectiveStock, Decimal.parse('8.500'));
+      expect(product.effectiveStock, Decimal.parse('8.000'));
     });
   });
 }

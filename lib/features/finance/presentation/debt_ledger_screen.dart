@@ -11,6 +11,8 @@ import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/financial_error_helper.dart';
 import '../../../core/theme/app_tokens.dart';
+import '../../../core/utils/business_clock.dart';
+import '../../../core/utils/business_date_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/money_input_formatter.dart';
 import '../../../core/utils/phone_utils.dart';
@@ -115,6 +117,8 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
     final changed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
+      useRootNavigator: true,
       builder: (_) => _DebtCustomerDetailSheet(
         customer: customer,
         pendingOfflineAmount: pendingAmount,
@@ -156,10 +160,10 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                   ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 38),
+                      minimumSize: const Size(48, 48),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 6,
+                        vertical: 8,
                       ),
                       textStyle: const TextStyle(
                         fontSize: 13,
@@ -177,96 +181,134 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: AppColors.brandSlate,
-                borderRadius: BorderRadius.circular(AppRadius.md),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF201F1C), AppColors.inkPrimary],
+                ),
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x22141413),
+                    blurRadius: 18,
+                    offset: Offset(0, 6),
+                  ),
+                ],
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Jami nasiya qoldig\'i',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Jami nasiya qoldig\'i',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                DecimalUtils.formatUzs(totalReceivable),
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          DecimalUtils.formatUzs(totalReceivable),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                          ),
+                      ),
+                      const SizedBox(width: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
                         ),
-                      ],
-                    ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              '${customers.length}',
+                              style: AppTypography.tabular(
+                                const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const Text(
+                              'Mijoz',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                   if (!isOwner) ...[
-                    IconButton(
-                      icon: const Icon(Icons.refresh, color: Colors.white70),
-                      tooltip: 'Yangilash',
-                      onPressed: _load,
-                    ),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.emerald,
-                      ),
-                      onPressed: _showCreateCustomerDialog,
-                      icon: const Icon(Icons.person_add_alt_1, size: 17),
-                      label: const Text('Mijoz'),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                    ),
-                    child: Column(
+                    const SizedBox(height: 12),
+                    Row(
                       children: [
-                        Text(
-                          '${customers.length}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.emerald,
+                            ),
+                            onPressed: _showCreateCustomerDialog,
+                            icon: const Icon(Icons.person_add_alt_1, size: 18),
+                            label: const Text('Yangi mijoz'),
                           ),
                         ),
-                        const Text(
-                          'Mijoz',
-                          style: TextStyle(color: Colors.white70, fontSize: 12),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.refresh,
+                            color: Colors.white70,
+                          ),
+                          tooltip: 'Yangilash',
+                          onPressed: _load,
                         ),
                       ],
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
           ),
           if (pendingSummary != null && pendingSummary.count > 0)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: AppAlertBanner(
                 tone: AppAlertTone.info,
                 icon: Icons.cloud_upload_outlined,
                 message:
                     'Sinxronlanmagan ${pendingSummary.count} ta oflayn nasiya sotuvi '
-                    '(${DecimalUtils.formatUzs(pendingSummary.totalAmount)}) — sinxronlangach balansga qo\'shiladi.',
+                    '(${DecimalUtils.formatUzs(pendingSummary.totalAmount)}) — sinxronlangach balansga qo\'shiladi',
               ),
             ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -298,11 +340,27 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                         : null,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 FilterChip(
                   selected: _onlyWithBalance,
                   showCheckmark: false,
-                  label: const Text('Faqat qarzdorlar'),
+                  selectedColor: AppColors.brandSlate,
+                  backgroundColor: AppColors.surface,
+                  side: BorderSide(
+                    color: _onlyWithBalance
+                        ? AppColors.brandSlate
+                        : AppColors.border,
+                  ),
+                  label: Text(
+                    'Faqat qarzdorlar',
+                    style: TextStyle(
+                      color: _onlyWithBalance
+                          ? Colors.white
+                          : AppColors.inkSecondary,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 13,
+                    ),
+                  ),
                   onSelected: (v) {
                     setState(() => _onlyWithBalance = v);
                     unawaited(_load());
@@ -318,21 +376,7 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Xatolik: $_error',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: AppColors.crimson),
-                          ),
-                          const SizedBox(height: 12),
-                          FilledButton(
-                            onPressed: _load,
-                            child: const Text('Qayta urinish'),
-                          ),
-                        ],
-                      ),
+                      child: AppErrorState(message: _error!, onRetry: _load),
                     ),
                   )
                 : customers.isEmpty
@@ -342,8 +386,8 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                         ? 'Qarzdor mijozlar topilmadi'
                         : 'Nasiya mijozlari topilmadi',
                     subtitle: _onlyWithBalance
-                        ? '"Faqat qarzdorlar" filtri faol. Barcha mijozlarni ko\'rish uchun filtrni o\'chiring.'
-                        : 'Yangi mijoz qo\'shing yoki qidiruv so\'zini o\'zgartiring.',
+                        ? 'Barcha mijozlarni ko\'rish uchun filtrni o\'chiring'
+                        : 'Yangi mijoz qo\'shing yoki qidiruv so\'zini o\'zgartiring',
                     actionLabel: _onlyWithBalance
                         ? 'Barchasini ko\'rish'
                         : null,
@@ -373,136 +417,120 @@ class _DebtLedgerScreenState extends ConsumerState<DebtLedgerScreen> {
                         final isOverdue =
                             hasDebt &&
                             c.dueDate != null &&
-                            c.dueDate!.isBefore(DateTime.now());
-                        return Material(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(AppRadius.md),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                            onTap: () => _openCustomerDetail(c),
-                            child: Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.md,
-                                ),
-                                border: Border.all(
-                                  color: isOverdue || isOverLimit
-                                      ? AppColors.crimsonBorder
-                                      : AppColors.border,
+                            DateTime(
+                              c.dueDate!.year,
+                              c.dueDate!.month,
+                              c.dueDate!.day,
+                            ).isBefore(BusinessClock.todayTashkent());
+                        return AppSurfaceCard(
+                          padding: const EdgeInsets.all(16),
+                          borderColor: isOverdue || isOverLimit
+                              ? AppColors.crimsonBorder
+                              : AppColors.border,
+                          onTap: () => _openCustomerDetail(c),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                backgroundColor: hasDebt
+                                    ? AppColors.amberBg
+                                    : AppColors.emeraldBg,
+                                child: Text(
+                                  c.fullName.isNotEmpty
+                                      ? c.fullName[0].toUpperCase()
+                                      : '?',
+                                  style: TextStyle(
+                                    color: hasDebt
+                                        ? AppColors.amberInk
+                                        : AppColors.emeraldInk,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
-                              child: Row(
-                                children: [
-                                  CircleAvatar(
-                                    backgroundColor: hasDebt
-                                        ? AppColors.amberBg
-                                        : AppColors.emeraldBg,
-                                    child: Text(
-                                      c.fullName.isNotEmpty
-                                          ? c.fullName[0].toUpperCase()
-                                          : '?',
-                                      style: TextStyle(
-                                        color: hasDebt
-                                            ? AppColors.amberInk
-                                            : AppColors.emeraldInk,
-                                        fontWeight: FontWeight.w700,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      c.fullName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 15,
+                                        color: AppColors.inkPrimary,
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          c.fullName,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 15,
-                                            color: AppColors.inkPrimary,
-                                          ),
-                                        ),
-                                        if (formattedPhone.isNotEmpty)
-                                          Text(
-                                            formattedPhone,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              color: AppColors.inkMuted,
-                                            ),
-                                          ),
-                                        if (c.note != null &&
-                                            c.note!.isNotEmpty)
-                                          Text(
-                                            c.note!,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              color: AppColors.inkSecondary,
-                                            ),
-                                          ),
-                                        if (pendingAmt != null &&
-                                            pendingAmt > Decimal.zero ||
-                                            isOverdue ||
-                                            isOverLimit) ...[
-                                          const SizedBox(height: 4),
-                                          Wrap(
-                                            spacing: 6,
-                                            runSpacing: 4,
-                                            children: [
-                                              if (pendingAmt != null &&
-                                                  pendingAmt > Decimal.zero)
-                                                StatusPill(
-                                                  label:
-                                                      'Oflayn +${DecimalUtils.formatUzs(pendingAmt, withSuffix: false)}',
-                                                  tone: StatusTone.brand,
-                                                ),
-                                              if (isOverdue)
-                                                const StatusPill(
-                                                  label: 'Muddati o\'tgan',
-                                                  tone: StatusTone.danger,
-                                                ),
-                                              if (isOverLimit)
-                                                const StatusPill(
-                                                  label: 'Limitdan oshgan',
-                                                  tone: StatusTone.danger,
-                                                ),
-                                            ],
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
+                                    if (formattedPhone.isNotEmpty)
                                       Text(
-                                        DecimalUtils.formatUzs(
-                                          c.currentBalance,
-                                        ),
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 15,
-                                          color: hasDebt
-                                              ? AppColors.amberInk
-                                              : AppColors.emerald,
+                                        formattedPhone,
+                                        style: AppTypography.tabular(
+                                          const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.inkMuted,
+                                          ),
                                         ),
                                       ),
-                                      const SizedBox(height: 2),
-                                      const Text(
-                                        'Batafsil >',
-                                        style: TextStyle(
+                                    if (c.note != null && c.note!.isNotEmpty)
+                                      Text(
+                                        c.note!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
                                           fontSize: 12,
-                                          color: AppColors.inkMuted,
+                                          color: AppColors.inkSecondary,
                                         ),
+                                      ),
+                                    if (pendingAmt != null &&
+                                            pendingAmt > Decimal.zero ||
+                                        isOverdue ||
+                                        isOverLimit) ...[
+                                      const SizedBox(height: 4),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        children: [
+                                          if (pendingAmt != null &&
+                                              pendingAmt > Decimal.zero)
+                                            StatusPill(
+                                              label:
+                                                  'Oflayn +${DecimalUtils.formatUzs(pendingAmt, withSuffix: false)}',
+                                              tone: StatusTone.brand,
+                                            ),
+                                          if (isOverdue)
+                                            const StatusPill(
+                                              label: 'Muddati o\'tgan',
+                                              tone: StatusTone.danger,
+                                            ),
+                                          if (isOverLimit)
+                                            const StatusPill(
+                                              label: 'Limitdan oshgan',
+                                              tone: StatusTone.danger,
+                                            ),
+                                        ],
                                       ),
                                     ],
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 8),
+                              Text(
+                                DecimalUtils.formatUzs(c.currentBalance),
+                                style: AppTypography.tabular(
+                                  TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15,
+                                    color: hasDebt
+                                        ? AppColors.amberInk
+                                        : AppColors.emerald,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: AppColors.inkMuted,
+                              ),
+                            ],
                           ),
                         );
                       },
@@ -625,7 +653,7 @@ class _DebtCustomerDetailSheetState
           return Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: Row(
                   children: [
                     Expanded(
@@ -636,17 +664,19 @@ class _DebtCustomerDetailSheetState
                             customer.fullName,
                             style: const TextStyle(
                               fontSize: 18,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                           Text(
                             'Joriy qarz: ${DecimalUtils.formatUzs(customer.currentBalance)}',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: customer.currentBalance > Decimal.zero
-                                  ? AppColors.amberInk
-                                  : AppColors.emerald,
+                            style: AppTypography.tabular(
+                              TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: customer.currentBalance > Decimal.zero
+                                    ? AppColors.amberInk
+                                    : AppColors.emerald,
+                              ),
                             ),
                           ),
                         ],
@@ -661,12 +691,12 @@ class _DebtCustomerDetailSheetState
               ),
               if (pendingAmt != null && pendingAmt > Decimal.zero)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: AppAlertBanner(
                     tone: AppAlertTone.info,
                     icon: Icons.cloud_upload_outlined,
                     message:
-                        'Oflayn navbatda +${DecimalUtils.formatUzs(pendingAmt)} nasiya sotuvi bor (sinxronlangach balansga qo\'shiladi).',
+                        'Oflayn navbatda +${DecimalUtils.formatUzs(pendingAmt)} nasiya sotuvi bor (sinxronlangach balansga qo\'shiladi)',
                   ),
                 ),
               Padding(
@@ -696,13 +726,19 @@ class _DebtCustomerDetailSheetState
                 child: _loading
                     ? const Center(child: CircularProgressIndicator())
                     : _error != null
-                    ? Center(child: Text('Xatolik: $_error'))
-                    : entries.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Harakatlar tarixi bo\'sh',
-                          style: TextStyle(color: AppColors.inkMuted),
+                    ? Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(
+                          child: AppErrorState(
+                            message: _error!,
+                            onRetry: _load,
+                          ),
                         ),
+                      )
+                    : entries.isEmpty
+                    ? const AppEmptyState(
+                        icon: Icons.history_rounded,
+                        title: 'Harakatlar tarixi bo\'sh',
                       )
                     : ListView.separated(
                         controller: scrollController,
@@ -765,11 +801,14 @@ class _DebtCustomerDetailSheetState
                                           ),
                                         ),
                                       Text(
-                                        '${e.occurredAt.toLocal().year}-${e.occurredAt.toLocal().month.toString().padLeft(2, '0')}-${e.occurredAt.toLocal().day.toString().padLeft(2, '0')} '
-                                        '${e.occurredAt.toLocal().hour.toString().padLeft(2, '0')}:${e.occurredAt.toLocal().minute.toString().padLeft(2, '0')}',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.inkMuted,
+                                        BusinessDateFormatter.formatUzDateTime(
+                                          e.occurredAt,
+                                        ),
+                                        style: AppTypography.tabular(
+                                          const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.inkMuted,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -780,18 +819,22 @@ class _DebtCustomerDetailSheetState
                                   children: [
                                     Text(
                                       '${isReduction ? '-' : '+'}${DecimalUtils.formatUzs(e.amountDelta.abs())}',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        color: isReduction
-                                            ? AppColors.emerald
-                                            : AppColors.amberInk,
+                                      style: AppTypography.tabular(
+                                        TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: isReduction
+                                              ? AppColors.emerald
+                                              : AppColors.amberInk,
+                                        ),
                                       ),
                                     ),
                                     Text(
                                       'Qoldiq: ${DecimalUtils.formatUzs(e.balanceAfter)}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.inkMuted,
+                                      style: AppTypography.tabular(
+                                        const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.inkMuted,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -850,6 +893,10 @@ class _CreateDebtCustomerDialogState
     }
     final normalizedPhone = PhoneUtils.normalizeUzPhone(_phoneCtrl.text);
     final opening = DecimalUtils.tryParse(_openingCtrl.text);
+    if (opening != null && opening < Decimal.zero) {
+      setState(() => _error = 'Eski qarz manfiy bo\'lishi mumkin emas');
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -887,11 +934,11 @@ class _CreateDebtCustomerDialogState
                 controller: _nameCtrl,
                 autofocus: true,
                 decoration: const InputDecoration(
-                  labelText: 'Mijoz ismi *',
+                  labelText: 'Mijoz ismi',
                   hintText: 'Masalan: Alisher aka',
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _phoneCtrl,
                 keyboardType: TextInputType.phone,
@@ -900,13 +947,12 @@ class _CreateDebtCustomerDialogState
                   hintText: '+998 90 123 45 67',
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               MoneyField(
                 controller: _openingCtrl,
-                labelText: 'Eski qarz qoldig\'i (ixtiyoriy)',
-                suffixText: "so'm",
+                labelText: 'Eski qarz qoldig\'i (so\'m)',
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _noteCtrl,
                 decoration: const InputDecoration(
@@ -945,9 +991,11 @@ class _PayDebtDialog extends ConsumerStatefulWidget {
 }
 
 class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
+  static const _uuid = Uuid();
   late final TextEditingController _amountCtrl;
   final _noteCtrl = TextEditingController();
-  final _idempotencyKey = const Uuid().v4();
+  String _idempotencyKey = const Uuid().v4();
+  bool _needsKeyRotation = false;
   late Decimal _currentBalance;
   String _method = 'cash';
   bool _saving = false;
@@ -974,6 +1022,10 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
   }
 
   void _onAmountChanged() {
+    if (_needsKeyRotation) {
+      _idempotencyKey = _uuid.v4();
+      _needsKeyRotation = false;
+    }
     if (mounted) {
       setState(() => _error = null);
     }
@@ -1024,6 +1076,7 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
+      _needsKeyRotation = true;
       setState(() {
         _saving = false;
         _error = formatFinancialError(e);
@@ -1055,9 +1108,11 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
             children: [
               Text(
                 'Joriy qarz: ${DecimalUtils.formatUzs(_currentBalance)}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                style: AppTypography.tabular(
+                  const TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 children: [
@@ -1079,17 +1134,16 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               MoneyField(
                 controller: _amountCtrl,
-                labelText: 'To\'lov summasi',
-                suffixText: "so'm",
+                labelText: 'To\'lov summasi (so\'m)',
               ),
               if (remainingAfter != null) ...[
                 const SizedBox(height: 8),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: remainingAfter < Decimal.zero
                         ? AppColors.crimsonBg
@@ -1104,19 +1158,21 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
                         : remainingAfter == Decimal.zero
                         ? 'To\'lovdan keyingi qoldiq: 0 so\'m (to\'liq yopiladi)'
                         : 'To\'lovdan keyingi qoldiq: ${DecimalUtils.formatUzs(remainingAfter)}',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: remainingAfter < Decimal.zero
-                          ? AppColors.crimsonInk
-                          : remainingAfter == Decimal.zero
-                          ? AppColors.emeraldInk
-                          : AppColors.amberInk,
+                    style: AppTypography.tabular(
+                      TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: remainingAfter < Decimal.zero
+                            ? AppColors.crimsonInk
+                            : remainingAfter == Decimal.zero
+                            ? AppColors.emeraldInk
+                            : AppColors.amberInk,
+                      ),
                     ),
                   ),
                 ),
               ],
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(value: 'cash', label: Text('Naqd')),
@@ -1124,10 +1180,14 @@ class _PayDebtDialogState extends ConsumerState<_PayDebtDialog> {
                 ],
                 selected: {_method},
                 onSelectionChanged: (s) {
+                  if (_needsKeyRotation) {
+                    _idempotencyKey = _uuid.v4();
+                    _needsKeyRotation = false;
+                  }
                   setState(() => _method = s.first);
                 },
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               TextField(
                 controller: _noteCtrl,
                 decoration: const InputDecoration(

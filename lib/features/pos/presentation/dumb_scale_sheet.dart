@@ -32,11 +32,8 @@ Future<DumbScaleResult?> showDumbScaleSheet(
   Decimal? initialLineTotal,
   bool? initialEnteredByPrice,
 }) {
-  return showModalBottomSheet<DumbScaleResult>(
+  return showAppFloatingSheet<DumbScaleResult>(
     context: context,
-    useRootNavigator: true,
-    useSafeArea: true,
-    isScrollControlled: true,
     builder: (_) => _DumbScaleSheet(
       entry: entry,
       initialQuantity: initialQuantity,
@@ -143,6 +140,33 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
     }
   }
 
+  void _switchMode(_ScaleInputMode nextMode) {
+    if (nextMode == _mode) return;
+    final prev = _computed;
+    setState(() {
+      _mode = nextMode;
+      if (prev != null) {
+        final nextText = nextMode == _ScaleInputMode.weight
+            ? DecimalUtils.formatQty(prev.quantity)
+            : MoneyInputFormatter.format(
+                DecimalUtils.toInputMoneyString(prev.lineTotal),
+              );
+        _controller.value = TextEditingValue(
+          text: nextText,
+          selection: TextSelection.collapsed(offset: nextText.length),
+        );
+        _errorText = null;
+      } else {
+        _controller.clear();
+        _computed = null;
+        _errorText = null;
+      }
+    });
+    if (prev != null) {
+      _recalculate();
+    }
+  }
+
   void _applyQuickValue(String raw) {
     final formatted = _mode == _ScaleInputMode.price
         ? MoneyInputFormatter.format(raw)
@@ -155,7 +179,6 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
   @override
   Widget build(BuildContext context) {
     final product = widget.entry.product;
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final isEditing =
         widget.initialQuantity != null || widget.initialLineTotal != null;
     final stock = widget.entry.effectiveStock;
@@ -164,229 +187,216 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
         : (stock <= product.minStock ? StatusTone.warning : StatusTone.neutral);
 
     final mutedHintStyle = TextStyle(
-      fontSize: 18,
-      fontWeight: FontWeight.w400,
-      color: AppColors.inkMuted.withValues(alpha: 0.55),
+      fontFamily: AppTypography.headingFamily,
+      fontSize: 22,
+      fontWeight: FontWeight.w500,
+      color: AppColors.inkMuted.withValues(alpha: 0.45),
     );
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.90,
+    final quickValues = _mode == _ScaleInputMode.price
+        ? const [
+            ('2 000', '2000'),
+            ('5 000', '5000'),
+            ('10 000', '10000'),
+            ('15 000', '15000'),
+            ('20 000', '20000'),
+          ]
+        : const [
+            ('0.1 kg', '0.1'),
+            ('0.2 kg', '0.2'),
+            ('0.25 kg', '0.25'),
+            ('0.5 kg', '0.5'),
+            ('1 kg', '1'),
+            ('2 kg', '2'),
+          ];
+
+    return AppFloatingSheetFrame(
+      title: product.name,
+      subtitle: '${DecimalUtils.formatUzs(product.sellingPrice)} / kg',
+      trailing: StatusPill(
+        label: DecimalUtils.formatQty(stock, unitType: product.unitType),
+        tone: stockTone,
       ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          product.name,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.inkPrimary,
-                              ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${DecimalUtils.formatUzs(product.sellingPrice)} / kg',
-                          style: AppTypography.tabular(
-                            const TextStyle(
-                              color: AppColors.inkSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  StatusPill(
-                    label: DecimalUtils.formatQty(
-                      stock,
-                      unitType: product.unitType,
-                    ),
-                    tone: stockTone,
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              SegmentedButton<_ScaleInputMode>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment<_ScaleInputMode>(
-                    value: _ScaleInputMode.price,
-                    label: Text(AppStringsUz.dumbScaleModePrice),
-                    icon: Icon(Icons.payments_outlined),
-                  ),
-                  ButtonSegment<_ScaleInputMode>(
-                    value: _ScaleInputMode.weight,
-                    label: Text(AppStringsUz.dumbScaleModeWeight),
-                    icon: Icon(Icons.scale_outlined),
-                  ),
-                ],
-                selected: <_ScaleInputMode>{_mode},
-                onSelectionChanged: (selection) {
-                  final nextMode = selection.first;
-                  if (nextMode == _mode) return;
-                  final prev = _computed;
-                  setState(() {
-                    _mode = nextMode;
-                    if (prev != null) {
-                      final nextText = nextMode == _ScaleInputMode.weight
-                          ? DecimalUtils.formatQty(prev.quantity)
-                          : MoneyInputFormatter.format(
-                              DecimalUtils.toInputMoneyString(prev.lineTotal),
-                            );
-                      _controller.value = TextEditingValue(
-                        text: nextText,
-                        selection: TextSelection.collapsed(
-                          offset: nextText.length,
-                        ),
-                      );
-                      _errorText = null;
-                    } else {
-                      _controller.clear();
-                      _computed = null;
-                      _errorText = null;
-                    }
-                  });
-                  if (prev != null) {
-                    _recalculate();
-                  }
-                },
-              ),
-          const SizedBox(height: AppSpacing.lg),
-          if (_mode == _ScaleInputMode.price)
-            MoneyField(
-              controller: _controller,
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) {
-                if (_computed != null) {
-                  Navigator.of(context).pop(_computed);
-                }
-              },
-              style: AppTypography.tabular(
-                const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-              decoration: InputDecoration(hintStyle: mutedHintStyle),
-              onChanged: (_) => _recalculate(),
-              labelText: AppStringsUz.dumbScaleModePrice,
-              hintText: '6 500',
-              errorText: _errorText,
-            )
-          else
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) {
-                if (_computed != null) {
-                  Navigator.of(context).pop(_computed);
-                }
-              },
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              style: AppTypography.tabular(
-                const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-              inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
-              onChanged: (_) => _recalculate(),
-              decoration: InputDecoration(
-                labelText: AppStringsUz.dumbScaleModeWeight,
-                hintText: '0.5',
-                hintStyle: mutedHintStyle,
-                errorText: _errorText,
-              ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (product.sellingPrice <= Decimal.zero) ...[
+            const AppAlertBanner(
+              message: "Sotuv narxi 0 dan katta bo'lishi kerak",
+              tone: AppAlertTone.danger,
             ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+          AppPillTrack<_ScaleInputMode>(
+            values: const [_ScaleInputMode.price, _ScaleInputMode.weight],
+            selected: _mode,
+            labelBuilder: (m) => m == _ScaleInputMode.price
+                ? AppStringsUz.dumbScaleModePrice
+                : AppStringsUz.dumbScaleModeWeight,
+            onChanged: _switchMode,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          // Wise-inspired dual readout conversion container
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceSubtle,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_mode == _ScaleInputMode.price)
+                  MoneyField(
+                    controller: _controller,
+                    autofocus: true,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) {
+                      if (_computed != null) {
+                        Navigator.of(context).pop(_computed);
+                      }
+                    },
+                    style: AppTypography.displayFigure(
+                      24,
+                      color: AppColors.inkPrimary,
+                      weight: FontWeight.w700,
+                    ),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: AppColors.surface,
+                      hintStyle: mutedHintStyle,
+                    ),
+                    onChanged: (_) => _recalculate(),
+                    labelText: AppStringsUz.dumbScaleModePrice,
+                    hintText: '6 500',
+                    errorText: _errorText,
+                  )
+                else
+                  TextField(
+                    controller: _controller,
+                    autofocus: true,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) {
+                      if (_computed != null) {
+                        Navigator.of(context).pop(_computed);
+                      }
+                    },
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    style: AppTypography.displayFigure(
+                      24,
+                      color: AppColors.inkPrimary,
+                      weight: FontWeight.w700,
+                    ),
+                    inputFormatters: [
+                      DecimalTextInputFormatter(decimalRange: 3),
+                    ],
+                    onChanged: (_) => _recalculate(),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: AppColors.surface,
+                      labelText: AppStringsUz.dumbScaleModeWeight,
+                      hintText: '0.5',
+                      hintStyle: mutedHintStyle,
+                      errorText: _errorText,
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 0.5,
+                        color: AppColors.borderStrong,
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => _switchMode(
+                        _mode == _ScaleInputMode.price
+                            ? _ScaleInputMode.weight
+                            : _ScaleInputMode.price,
+                      ),
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 10),
+                        width: 28,
+                        height: 28,
+                        decoration: const BoxDecoration(
+                          color: AppColors.surface,
+                          shape: BoxShape.circle,
+                          boxShadow: AppShadows.subtlePill,
+                        ),
+                        child: const Icon(
+                          Icons.swap_vert_rounded,
+                          size: 16,
+                          color: AppColors.inkPrimary,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Container(
+                        height: 0.5,
+                        color: AppColors.borderStrong,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      _mode == _ScaleInputMode.price
+                          ? "Hisoblangan og'irlik"
+                          : 'Jami summa',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                    Text(
+                      _computed == null
+                          ? '—'
+                          : (_mode == _ScaleInputMode.price
+                                ? '≈ ${DecimalUtils.formatQty(_computed!.quantity, unitType: 'kg')}'
+                                : DecimalUtils.formatUzs(_computed!.lineTotal)),
+                      style: AppTypography.displayFigure(
+                        20,
+                        color: _computed == null
+                            ? AppColors.inkMuted
+                            : AppColors.emeraldInk,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: AppSpacing.md),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: _mode == _ScaleInputMode.price
-                ? [
-                    ActionChip(
-                      label: const Text("2 000 so'm"),
-                      onPressed: () => _applyQuickValue('2000'),
+            children: quickValues
+                .map(
+                  (pair) => ActionChip(
+                    backgroundColor: AppColors.surfaceSubtle,
+                    side: BorderSide.none,
+                    labelStyle: AppTypography.tabular(
+                      const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.inkPrimary,
+                      ),
                     ),
-                    ActionChip(
-                      label: const Text("5 000 so'm"),
-                      onPressed: () => _applyQuickValue('5000'),
-                    ),
-                    ActionChip(
-                      label: const Text("10 000 so'm"),
-                      onPressed: () => _applyQuickValue('10000'),
-                    ),
-                    ActionChip(
-                      label: const Text("15 000 so'm"),
-                      onPressed: () => _applyQuickValue('15000'),
-                    ),
-                    ActionChip(
-                      label: const Text("20 000 so'm"),
-                      onPressed: () => _applyQuickValue('20000'),
-                    ),
-                  ]
-                : [
-                    ActionChip(
-                      label: const Text('0.1 kg'),
-                      onPressed: () => _applyQuickValue('0.1'),
-                    ),
-                    ActionChip(
-                      label: const Text('0.2 kg'),
-                      onPressed: () => _applyQuickValue('0.2'),
-                    ),
-                    ActionChip(
-                      label: const Text('0.25 kg'),
-                      onPressed: () => _applyQuickValue('0.25'),
-                    ),
-                    ActionChip(
-                      label: const Text('0.5 kg'),
-                      onPressed: () => _applyQuickValue('0.5'),
-                    ),
-                    ActionChip(
-                      label: const Text('1 kg'),
-                      onPressed: () => _applyQuickValue('1'),
-                    ),
-                    ActionChip(
-                      label: const Text('2 kg'),
-                      onPressed: () => _applyQuickValue('2'),
-                    ),
-                  ],
-          ),
-          if (_computed != null) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.emeraldBg,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                border: Border.all(color: AppColors.emeraldBorder),
-              ),
-              child: Text(
-                _mode == _ScaleInputMode.price
-                    ? '≈ ${DecimalUtils.formatQty(_computed!.quantity, unitType: 'kg')} × ${DecimalUtils.formatUzs(product.sellingPrice)}'
-                    : '${DecimalUtils.formatUzs(_computed!.lineTotal)} (${DecimalUtils.formatQty(_computed!.quantity, unitType: 'kg')})',
-                style: AppTypography.tabular(
-                  const TextStyle(
-                    color: AppColors.emeraldInk,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
+                    label: Text(pair.$1),
+                    onPressed: () => _applyQuickValue(pair.$2),
                   ),
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ],
+                )
+                .toList(growable: false),
+          ),
           const SizedBox(height: AppSpacing.lg),
           TactilePress(
             enabled: _computed != null,
@@ -399,10 +409,7 @@ class _DumbScaleSheetState extends State<_DumbScaleSheet> {
               ),
             ),
           ),
-            ],
-          ),
-        ),
-      ),
+        ],
       ),
     );
   }

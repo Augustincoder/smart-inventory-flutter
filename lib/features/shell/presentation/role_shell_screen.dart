@@ -19,11 +19,13 @@ class _ShellTab {
     required this.location,
     required this.label,
     required this.icon,
+    required this.activeIcon,
   });
 
   final String location;
   final String label;
   final IconData icon;
+  final IconData activeIcon;
 }
 
 enum _AccountMenuAction { settings, lockSession, logout }
@@ -77,22 +79,26 @@ class RoleShellScreen extends ConsumerWidget {
     _ShellTab(
       location: '/pos',
       label: AppStringsUz.tabPos,
-      icon: Icons.point_of_sale_rounded,
+      icon: Icons.point_of_sale_outlined,
+      activeIcon: Icons.point_of_sale_rounded,
     ),
     _ShellTab(
       location: '/stock',
       label: AppStringsUz.tabInventory,
-      icon: Icons.inventory_2_rounded,
+      icon: Icons.inventory_2_outlined,
+      activeIcon: Icons.inventory_2_rounded,
     ),
     _ShellTab(
       location: '/sales',
       label: AppStringsUz.tabHistory,
-      icon: Icons.receipt_long_rounded,
+      icon: Icons.receipt_long_outlined,
+      activeIcon: Icons.receipt_long_rounded,
     ),
     _ShellTab(
       location: '/debts',
       label: AppStringsUz.tabDebts,
-      icon: Icons.menu_book_rounded,
+      icon: Icons.menu_book_outlined,
+      activeIcon: Icons.menu_book_rounded,
     ),
   ];
 
@@ -100,27 +106,32 @@ class RoleShellScreen extends ConsumerWidget {
     _ShellTab(
       location: '/owner/dashboard',
       label: AppStringsUz.tabDashboard,
-      icon: Icons.dashboard_rounded,
+      icon: Icons.grid_view_outlined,
+      activeIcon: Icons.grid_view_rounded,
     ),
     _ShellTab(
       location: '/owner/shopping-list',
       label: AppStringsUz.tabShoppingList,
-      icon: Icons.shopping_basket_rounded,
+      icon: Icons.shopping_basket_outlined,
+      activeIcon: Icons.shopping_basket_rounded,
     ),
     _ShellTab(
       location: '/pos',
       label: AppStringsUz.tabPos,
-      icon: Icons.point_of_sale_rounded,
+      icon: Icons.point_of_sale_outlined,
+      activeIcon: Icons.point_of_sale_rounded,
     ),
     _ShellTab(
       location: '/owner/inventory',
       label: AppStringsUz.tabInventory,
-      icon: Icons.inventory_2_rounded,
+      icon: Icons.inventory_2_outlined,
+      activeIcon: Icons.inventory_2_rounded,
     ),
     _ShellTab(
       location: '/owner/settings',
       label: AppStringsUz.tabSettings,
-      icon: Icons.settings_rounded,
+      icon: Icons.settings_outlined,
+      activeIcon: Icons.settings_rounded,
     ),
   ];
 
@@ -259,15 +270,20 @@ class RoleShellScreen extends ConsumerWidget {
 
   Widget _buildTabIcon(
     _ShellTab tab,
+    bool selected,
     int cartCount,
     int unsyncedCount,
     bool hasFailed,
   ) {
+    final iconData = selected ? tab.activeIcon : tab.icon;
+    final color = selected ? AppColors.inkPrimary : AppColors.inkMuted;
+    final baseIcon = Icon(iconData, size: 22, color: color);
+
     if (tab.location == '/pos' && cartCount > 0) {
       return Badge.count(
         count: cartCount,
         backgroundColor: AppColors.emerald,
-        child: Icon(tab.icon),
+        child: baseIcon,
       );
     }
     if ((tab.location == '/sync' || tab.location == '/owner/settings') &&
@@ -275,10 +291,10 @@ class RoleShellScreen extends ConsumerWidget {
       return Badge.count(
         count: unsyncedCount,
         backgroundColor: hasFailed ? AppColors.crimson : AppColors.amber,
-        child: Icon(tab.icon),
+        child: baseIcon,
       );
     }
-    return Icon(tab.icon);
+    return baseIcon;
   }
 
   @override
@@ -312,6 +328,8 @@ class RoleShellScreen extends ConsumerWidget {
       appBar: hideOuterAppBar
           ? null
           : AppBar(
+              backgroundColor: AppColors.canvas,
+              toolbarHeight: showUserSubtitle ? 64 : 56,
               leading: isOwner && currentLocation == '/sales'
                   ? IconButton(
                       tooltip: 'Orqaga',
@@ -322,56 +340,56 @@ class RoleShellScreen extends ConsumerWidget {
               titleSpacing: isOwner && currentLocation == '/sales'
                   ? 0
                   : AppSpacing.lg,
-              bottom: const PreferredSize(
-                preferredSize: Size.fromHeight(1),
-                child: Divider(height: 1),
-              ),
               title: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     _resolveAppBarTitle(currentLocation, tabs, activeIndex),
                     style: const TextStyle(
+                      fontFamily: AppTypography.headingFamily,
                       fontWeight: FontWeight.w700,
-                      fontSize: 18,
+                      fontSize: 22,
+                      letterSpacing: -0.5,
                       color: AppColors.inkPrimary,
                     ),
                   ),
                   if (showUserSubtitle) ...[
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            user.fullName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: AppColors.inkSecondary),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        StatusPill(
-                          label: roleLabel,
-                          tone: isOwner
-                              ? StatusTone.success
-                              : StatusTone.neutral,
-                        ),
-                      ],
+                    const SizedBox(height: 1),
+                    Text(
+                      '${user.fullName} · $roleLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.inkMuted,
+                        fontWeight: FontWeight.w400,
+                      ),
                     ),
                   ],
                 ],
               ),
               actions: [
                 _CompactSyncAction(isOwner: isOwner),
-                PopupMenuButton<_AccountMenuAction>(
-                  key: const ValueKey('shell_account_menu_button'),
-                  tooltip: AppStringsUz.accountMenuTooltip,
-                  position: PopupMenuPosition.under,
-                  icon: const Icon(
-                    Icons.account_circle_outlined,
-                    color: AppColors.inkSecondary,
-                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: PopupMenuButton<_AccountMenuAction>(
+                    key: const ValueKey('shell_account_menu_button'),
+                    tooltip: AppStringsUz.accountMenuTooltip,
+                    position: PopupMenuPosition.under,
+                    icon: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: const BoxDecoration(
+                        color: AppColors.surface,
+                        shape: BoxShape.circle,
+                        boxShadow: AppShadows.subtlePill,
+                      ),
+                      child: const Icon(
+                        Icons.person_outline_rounded,
+                        size: 20,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
                   onSelected: (action) {
                     switch (action) {
                       case _AccountMenuAction.settings:
@@ -461,6 +479,7 @@ class RoleShellScreen extends ConsumerWidget {
                       ),
                     ),
                   ],
+                  ),
                 ),
               ],
             ),
@@ -477,30 +496,109 @@ class RoleShellScreen extends ConsumerWidget {
       ),
       bottomNavigationBar: hideBottomNav
           ? null
-          : DecoratedBox(
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: AppColors.border)),
-              ),
-              child: NavigationBar(
-                selectedIndex: activeIndex,
-                onDestinationSelected: (index) {
-                  context.go(tabs[index].location);
-                },
-                destinations: tabs
-                    .map(
-                      (tab) => NavigationDestination(
-                        icon: _buildTabIcon(
-                          tab,
-                          cartCount,
-                          unsyncedCount,
-                          hasFailed,
-                        ),
-                        label: tab.label,
-                      ),
-                    )
-                    .toList(growable: false),
+          : _CleanBottomNavBar(
+              tabs: tabs,
+              activeIndex: activeIndex,
+              onSelect: (index) => context.go(tabs[index].location),
+              iconBuilder: (tab, selected) => _buildTabIcon(
+                tab,
+                selected,
+                cartCount,
+                unsyncedCount,
+                hasFailed,
               ),
             ),
+    );
+  }
+}
+
+/// Custom minimal bottom navigation bar replacing the chunky Material 3 oval pill.
+class _CleanBottomNavBar extends StatelessWidget {
+  const _CleanBottomNavBar({
+    required this.tabs,
+    required this.activeIndex,
+    required this.onSelect,
+    required this.iconBuilder,
+  });
+
+  final List<_ShellTab> tabs;
+  final int activeIndex;
+  final ValueChanged<int> onSelect;
+  final Widget Function(_ShellTab tab, bool selected) iconBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(
+          top: BorderSide(color: AppColors.border, width: 0.5),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 62,
+          child: Row(
+            children: List.generate(tabs.length, (index) {
+              final tab = tabs[index];
+              final selected = index == activeIndex;
+              return Expanded(
+                child: Semantics(
+                  key: ValueKey('shell_nav_tab_${tab.location}'),
+                  button: true,
+                  selected: selected,
+                  label: tab.label,
+                  child: InkWell(
+                    onTap: () => onSelect(index),
+                    splashColor: AppColors.surfaceSubtle,
+                    highlightColor: Colors.transparent,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        AnimatedContainer(
+                          duration: reduceMotion
+                              ? Duration.zero
+                              : AppMotion.fast,
+                          curve: AppMotion.easeOut,
+                          width: selected ? 20 : 0,
+                          height: 2.5,
+                          margin: const EdgeInsets.only(bottom: 5),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? AppColors.inkPrimary
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                          ),
+                        ),
+                        iconBuilder(tab, selected),
+                        const SizedBox(height: 3),
+                        Text(
+                          tab.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTypography.headingFamily,
+                            fontSize: 12,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: selected
+                                ? AppColors.inkPrimary
+                                : AppColors.inkMuted,
+                            letterSpacing: -0.1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -635,7 +733,16 @@ class _CompactSyncAction extends ConsumerWidget {
       tooltip = AppStringsUz.syncedAll;
     }
 
-    Widget icon = Icon(iconData, size: 20, color: iconColor);
+    Widget icon = Container(
+      width: 36,
+      height: 36,
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        shape: BoxShape.circle,
+        boxShadow: AppShadows.subtlePill,
+      ),
+      child: Icon(iconData, size: 19, color: iconColor),
+    );
     if (unsynced > 0) {
       icon = Badge.count(
         count: unsynced,

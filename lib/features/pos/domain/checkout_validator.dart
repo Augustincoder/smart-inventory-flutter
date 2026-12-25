@@ -86,11 +86,17 @@ abstract final class CheckoutValidator {
         );
       }
       var sum = Decimal.zero;
+      final seenMethods = <PaymentType>{};
       final normalized = <SalePayment>[];
       for (final p in mixedPayments) {
         if (p.method == PaymentType.mixed) {
           throw const CheckoutValidationException(
             'Aralash to\'lov satri noto\'g\'ri',
+          );
+        }
+        if (!seenMethods.add(p.method)) {
+          throw const CheckoutValidationException(
+            'Har bir to\'lov usulini faqat bir marta tanlang',
           );
         }
         final amt = DecimalUtils.roundMoney(p.amount);

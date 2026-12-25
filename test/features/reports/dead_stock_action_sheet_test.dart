@@ -511,7 +511,7 @@ void main() {
         expect(find.text("Band mablag'"), findsOneWidget);
         expect(find.text('Aksiya narxi (tez sotish)'), findsNothing);
         expect(find.text('Reviziya'), findsOneWidget);
-        expect(find.text('Hisobdan chiqarish'), findsOneWidget);
+        expect(find.text('Chiqarish'), findsOneWidget);
         expect(
           find.text("To'liq tahrirlash (shtrix-kod, nom, toifa)"),
           findsOneWidget,

@@ -93,41 +93,45 @@ class SyncStatusBanner extends ConsumerWidget {
       text = AppStringsUz.pendingBanner(syncState.pendingCount);
     }
 
-    return Material(
-      color: backgroundColor,
-      child: InkWell(
-        onTap: () => context.go(targetRoute),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg,
-            vertical: 7,
-          ),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: borderColor)),
-          ),
-          child: Row(
-            children: [
-              leading,
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  text,
-                  style: AppTypography.tabular(
-                    TextStyle(
-                      color: foregroundColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: Material(
+        color: backgroundColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          side: BorderSide(color: borderColor, width: 0.5),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.go(targetRoute),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 8,
+            ),
+            child: Row(
+              children: [
+                leading,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    text,
+                    style: AppTypography.tabular(
+                      TextStyle(
+                        color: foregroundColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 16,
-                color: foregroundColor.withValues(alpha: 0.7),
-              ),
-            ],
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: foregroundColor.withValues(alpha: 0.7),
+                ),
+              ],
+            ),
           ),
         ),
       ),

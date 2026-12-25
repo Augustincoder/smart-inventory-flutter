@@ -13,7 +13,7 @@ abstract final class AppStringsUz {
   static const String loginButton = 'Kirish';
   static const String loggingIn = 'Kirilmoqda...';
   static const String sessionExpiredNotice =
-      'Sessiya muddati tugadi. Davom etish uchun qayta kiring.';
+      'Sessiya muddati tugadi — qayta kiring';
 
   // Server settings
   static const String serverSettings = 'Server sozlamalari';
@@ -22,7 +22,7 @@ abstract final class AppStringsUz {
       'URL http:// yoki https:// bilan boshlanishi kerak';
   static const String resetToDefault = 'Asl holiga qaytarish';
   static const String checkConnection = 'Ulanishni tekshirish';
-  static const String connectionSuccess = 'Serverga ulanish muvaffaqiyatli!';
+  static const String connectionSuccess = 'Serverga ulanish muvaffaqiyatli';
   static const String connectionFailed = 'Serverga ulanib bo\'lmadi';
   static const String save = 'Saqlash';
   static const String cancel = 'Bekor qilish';
@@ -56,15 +56,15 @@ abstract final class AppStringsUz {
 
   // Errors
   static const String networkError =
-      'Internet yo\'q yoki server javob bermayapti.';
+      'Internet yo\'q yoki server javob bermayapti';
   static const String timeoutError =
-      'Server javobi cho\'zilib ketdi. Qayta urining.';
-  static const String invalidCredentials = 'Login yoki parol xato.';
-  static const String userInactive = 'Hisobingiz vaqtincha bloklangan.';
+      'Server javobi cho\'zilib ketdi — qayta urining';
+  static const String invalidCredentials = 'Login yoki parol xato';
+  static const String userInactive = 'Hisobingiz vaqtincha bloklangan';
   static const String rateLimitExceeded =
-      'Juda ko\'p urinish. Bir daqiqadan keyin urinib ko\'ring.';
+      'Juda ko\'p urinish — bir daqiqadan keyin urinib ko\'ring';
   static const String unknownError =
-      'Xatolik yuz berdi. Qayta urinib ko\'ring.';
+      'Xatolik yuz berdi — qayta urinib ko\'ring';
 
   // Sync & Sync Center
   static const String syncingNow = 'Saqlanmoqda...';
@@ -76,7 +76,7 @@ abstract final class AppStringsUz {
   static String pendingBanner(int count) =>
       '$count ta amal serverga yuborilmoqda...';
   static const String draftRestored =
-      'Qoralama tiklandi — oldingi kiritgan ma\'lumotlaringiz saqlandi.';
+      'Qoralama tiklandi — oldingi ma\'lumotlaringiz saqlandi';
   static const String unstableNetworkLabel = 'Nostabil';
   static const String unstableBanner =
       'Internet aloqasi nostabil — qayta urinilmoqda';
@@ -108,7 +108,7 @@ abstract final class AppStringsUz {
   static const String searchProductHint = 'Nom yoki shtrix-kod';
   static const String quickPicksTitle = 'Tezkor tugmalar';
   static const String emptyCartMessage =
-      'Savat bo\'sh. Skanerlang yoki tovar tanlang.';
+      'Savat bo\'sh — skanerlang yoki tovar tanlang';
   static const String checkoutButton = 'To\'lov';
   static const String finishSaleButton = 'Chekni yopish';
   static const String totalSumLabel = 'Jami';
@@ -119,8 +119,8 @@ abstract final class AppStringsUz {
   static const String changeDueLabel = 'Qaytim';
   static const String insufficientCash = 'Berilgan pul kam';
   static const String negativeStockWarning =
-      'Ba\'zi tovarlar qoldig\'i minusga o\'tadi (sotuv davom etadi).';
-  static const String saleCompleted = 'Sotuv yakunlandi!';
+      'Ba\'zi tovarlar qoldig\'i minusga o\'tadi (sotuv davom etadi)';
+  static const String saleCompleted = 'Sotuv yakunlandi';
   static const String dumbScaleModePrice = 'Summa (so\'m)';
   static const String dumbScaleModeWeight = 'Og\'irlik (kg)';
   static const String addToCart = 'Savatga';
@@ -130,7 +130,7 @@ abstract final class AppStringsUz {
   static const String todayLabel = 'Bugun';
   static const String yesterdayLabel = 'Kecha';
   static const String returnAction = 'Qaytarish';
-  static const String returnSuccess = 'Qaytarish saqlandi!';
+  static const String returnSuccess = 'Qaytarish saqlandi';
   static const String returnQuantityExceeded =
       'Qaytariladigan miqdor sotilganidan ko\'p';
   static const String returnSelectAtLeastOne =
@@ -140,7 +140,7 @@ abstract final class AppStringsUz {
   static const String writeOffReasonRequired = 'Sababini yozing';
   static const String writeOffInvalidQty = 'Miqdor 0 dan katta bo\'lsin';
   static const String writeOffSubmit = 'Tasdiqlash';
-  static const String writeOffSuccess = 'Hisobdan chiqarish saqlandi!';
+  static const String writeOffSuccess = 'Hisobdan chiqarish saqlandi';
   static const List<String> writeOffQuickReasons = <String>[
     'Muddati o\'tgan',
     'Singan',
@@ -158,13 +158,13 @@ abstract final class AppStringsUz {
   static const String receiptTitle = 'Kirim';
   static const String supplierNoteHint =
       'Yetkazib beruvchi / bozor (ixtiyoriy)';
-  static const String receiptSavedSuccess = 'Kirim saqlandi!';
+  static const String receiptSavedSuccess = 'Kirim saqlandi';
   static const String stocktakingTitle = 'Reviziya';
   static const String systemStockLabel = 'Tizimdagi qoldiq';
   static const String actualStockLabel = 'Haqiqiy qoldiq';
   static const String diffLabel = 'Farq';
   static const String confirmAdjustmentButton = 'Tasdiqlash';
-  static const String adjustmentSuccess = 'Reviziya saqlandi!';
+  static const String adjustmentSuccess = 'Reviziya saqlandi';
   static const String ownerOnlyActionError =
       'Bu amal faqat do\'kon egasi uchun';
 
@@ -198,16 +198,16 @@ abstract final class AppStringsUz {
   static const String newCashierButton = 'Yangi sotuvchi';
   static const String myAccountTitle = 'Mening hisobim';
   static const String usernameAlreadyExists =
-      'Bu foydalanuvchi nomi allaqachon band. Boshqa nom kiriting.';
+      'Bu foydalanuvchi nomi allaqachon band — boshqa nom kiriting';
   static const String currentPasswordRequired =
-      'O\'z login yoki parolingizni o\'zgartirish uchun joriy parolni kiriting.';
-  static const String invalidCurrentPassword = 'Joriy parol noto\'g\'ri.';
+      'Login yoki parolni o\'zgartirish uchun joriy parolni kiriting';
+  static const String invalidCurrentPassword = 'Joriy parol noto\'g\'ri';
   static const String passwordUnchanged =
-      'Yangi parol joriy paroldan farq qilishi kerak.';
+      'Yangi parol joriy paroldan farq qilishi kerak';
   static const String cannotDeactivateSelf =
-      'O\'z hisobingizni bloklab bo\'lmaydi.';
+      'O\'z hisobingizni bloklab bo\'lmaydi';
   static const String cannotDemoteSelf =
-      'O\'z rolingizni o\'zgartirib bo\'lmaydi.';
+      'O\'z rolingizni o\'zgartirib bo\'lmaydi';
   static const String tokenRevokedNotice =
-      'Sessiya yakunlandi. Yangi parol bilan qayta kiring.';
+      'Sessiya yakunlandi — yangi parol bilan qayta kiring';
 }

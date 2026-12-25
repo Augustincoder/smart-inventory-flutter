@@ -658,8 +658,8 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('−21'), findsOneWidget);
-      await tester.tap(find.text('−21'));
+      expect(find.text('21'), findsOneWidget);
+      await tester.tap(find.text('21'));
       await tester.pump();
       expect(find.textContaining("Zarar: -50 000 so'm"), findsOneWidget);
       expect(tester.takeException(), isNull);

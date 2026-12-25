@@ -178,14 +178,14 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
             onBack: () => context.go('/owner/settings'),
             trailing: FilledButton.icon(
               style: FilledButton.styleFrom(
-                minimumSize: const Size(48, 38),
+                minimumSize: const Size(48, 48),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 6,
+                  vertical: 8,
                 ),
                 textStyle: const TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
               onPressed: _showCreateCashierDialog,
@@ -251,36 +251,28 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w600,
                                         color: AppColors.inkPrimary,
                                       ),
                                     ),
                                     const SizedBox(height: 4),
                                     Wrap(
-                                      spacing: 6,
+                                      spacing: 8,
                                       runSpacing: 4,
                                       crossAxisAlignment:
                                           WrapCrossAlignment.center,
                                       children: [
                                         Text(
-                                          '@${u.username}',
+                                          '@${u.username} · ${isOwner ? AppStringsUz.roleOwner : AppStringsUz.roleCashier}',
                                           style: const TextStyle(
-                                            fontSize: 12.5,
+                                            fontSize: 12,
                                             color: AppColors.inkMuted,
                                           ),
-                                        ),
-                                        StatusPill(
-                                          label: isOwner
-                                              ? AppStringsUz.roleOwner
-                                              : AppStringsUz.roleCashier,
-                                          tone: isOwner
-                                              ? StatusTone.success
-                                              : StatusTone.neutral,
                                         ),
                                         if (isSelf)
                                           const StatusPill(
                                             label: 'Siz',
-                                            tone: StatusTone.brand,
+                                            tone: StatusTone.neutral,
                                           ),
                                         if (!u.isActive)
                                           const StatusPill(
@@ -293,14 +285,11 @@ class _UsersManagementScreenState extends ConsumerState<UsersManagementScreen> {
                                 ),
                               ),
                               if (!isSelf)
-                                Transform.scale(
-                                  scale: 0.85,
-                                  child: Switch(
-                                    activeThumbColor: AppColors.emerald,
-                                    value: u.isActive,
-                                    onChanged: (val) =>
-                                        unawaited(_toggleActive(u, val)),
-                                  ),
+                                Switch(
+                                  activeThumbColor: AppColors.emerald,
+                                  value: u.isActive,
+                                  onChanged: (val) =>
+                                      unawaited(_toggleActive(u, val)),
                                 ),
                               if (!isSelf) const SizedBox(width: 4),
                               IconButton(

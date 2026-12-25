@@ -20,11 +20,8 @@ import '../domain/pos_models.dart';
 import 'pos_controller.dart';
 
 Future<PosCheckoutResult?> showCheckoutSheet(BuildContext context) {
-  return showModalBottomSheet<PosCheckoutResult>(
+  return showAppFloatingSheet<PosCheckoutResult>(
     context: context,
-    useRootNavigator: true,
-    useSafeArea: true,
-    isScrollControlled: true,
     builder: (_) => const _CheckoutSheet(),
   );
 }
@@ -425,7 +422,6 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
         ? DecimalUtils.roundMoney(subtotal - discount)
         : Decimal.zero;
     final roundingChips = _suggestRoundingDiscounts(subtotal);
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     final cashReceived = DecimalUtils.tryParse(_cashController.text);
     final changeDue = cashReceived == null
@@ -451,46 +447,24 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
               .take(8)
               .toList(growable: false);
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.90,
+    return AppFloatingSheetFrame(
+      title: "To'lovni qabul qilish",
+      trailing: StatusPill(
+        icon: Icons.shopping_bag_outlined,
+        label: _cartCountLabel(posState),
       ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + bottomInset),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (draftWasRestored) ...[
-                const AppAlertBanner(
-                  message: AppStringsUz.draftRestored,
-                  tone: AppAlertTone.info,
-                  icon: Icons.restore_rounded,
-                ),
-                const SizedBox(height: 10),
-              ],
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'To\'lovni qabul qilish',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.inkPrimary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  StatusPill(
-                    icon: Icons.shopping_bag_outlined,
-                    label: _cartCountLabel(posState),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (draftWasRestored) ...[
+            const AppAlertBanner(
+              message: AppStringsUz.draftRestored,
+              tone: AppAlertTone.info,
+              icon: Icons.restore_rounded,
+            ),
+            const SizedBox(height: 10),
+          ],
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -506,7 +480,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                           AppStringsUz.totalSumLabel,
                           style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF94A3B8),
+                            color: Color(0xFFA8A7A0),
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -540,7 +514,7 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                         style: AppTypography.tabular(
                           const TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF94A3B8),
+                            color: Color(0xFFA8A7A0),
                             decoration: TextDecoration.lineThrough,
                           ),
                         ),
@@ -787,11 +761,10 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                       const SizedBox(width: 8),
                       TextButton.icon(
                         style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          minimumSize: Size.zero,
+                          minimumSize: const Size(48, 48),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
-                            vertical: 4,
+                            vertical: 8,
                           ),
                         ),
                         onPressed: _createDebtCustomerInline,
@@ -945,11 +918,10 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
                   const SizedBox(width: 8),
                   TextButton.icon(
                     style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: Size.zero,
+                      minimumSize: const Size(48, 48),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
-                        vertical: 4,
+                        vertical: 8,
                       ),
                     ),
                     onPressed: () {
@@ -1067,9 +1039,6 @@ class _CheckoutSheetState extends ConsumerState<_CheckoutSheet>
               ),
             ],
           ),
-        ),
-      ),
-      ),
     );
   }
 }
@@ -1195,9 +1164,9 @@ class _QuickDebtCustomerDialogState
           TextField(
             controller: _nameCtrl,
             autofocus: true,
-            decoration: const InputDecoration(labelText: 'Ism-familiya *'),
+            decoration: const InputDecoration(labelText: 'Ism-familiya'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           TextField(
             controller: _phoneCtrl,
             keyboardType: TextInputType.phone,

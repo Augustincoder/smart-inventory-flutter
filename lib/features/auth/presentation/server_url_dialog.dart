@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/remote/auth_api.dart';
 import 'auth_controller.dart';
@@ -97,7 +98,7 @@ class _ServerUrlDialogState extends ConsumerState<ServerUrlDialog> {
         setState(() {
           _statusSuccess = false;
           _statusMessage =
-              '$unsynced ta sinxronlanmagan amal bor. Serverni almashtirishdan oldin sinxronlang.';
+              '$unsynced ta sinxronlanmagan amal bor — serverni almashtirishdan oldin sinxronlang';
         });
         return;
       }
@@ -141,57 +142,64 @@ class _ServerUrlDialogState extends ConsumerState<ServerUrlDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text(AppStringsUz.serverSettings),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextFormField(
-              controller: _urlController,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: AppStringsUz.serverUrlLabel,
-                hintText: 'https://...',
-              ),
-              validator: (value) {
-                if (value == null || !ApiBaseUrlNotifier.isValidUrl(value)) {
-                  return AppStringsUz.serverUrlInvalid;
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                TextButton(
-                  onPressed: _isChecking ? null : _resetToDefault,
-                  child: const Text(AppStringsUz.resetToDefault),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _urlController,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: AppStringsUz.serverUrlLabel,
+                  hintText: 'https://...',
                 ),
-                const Spacer(),
-                OutlinedButton(
-                  onPressed: _isChecking ? null : _checkOnly,
-                  child: _isChecking
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text(AppStringsUz.checkConnection),
+                validator: (value) {
+                  if (value == null || !ApiBaseUrlNotifier.isValidUrl(value)) {
+                    return AppStringsUz.serverUrlInvalid;
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton(
+                    onPressed: _isChecking ? null : _resetToDefault,
+                    child: const Text(AppStringsUz.resetToDefault),
+                  ),
+                  OutlinedButton(
+                    onPressed: _isChecking ? null : _checkOnly,
+                    child: _isChecking
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text(AppStringsUz.checkConnection),
+                  ),
+                ],
+              ),
+              if (_statusMessage != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _statusMessage!,
+                  style: TextStyle(
+                    color: _statusSuccess
+                        ? AppColors.emeraldInk
+                        : AppColors.crimson,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ],
-            ),
-            if (_statusMessage != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _statusMessage!,
-                style: TextStyle(
-                  color: _statusSuccess ? Colors.green.shade700 : Colors.red,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
             ],
-          ],
+          ),
         ),
       ),
       actions: [

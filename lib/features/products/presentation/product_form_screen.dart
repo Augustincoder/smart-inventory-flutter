@@ -23,6 +23,7 @@ import '../../inventory/domain/receipt_cost_calculator.dart';
 import '../../inventory/domain/receipt_models.dart';
 import '../../inventory/presentation/inventory_controller.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
+import '../domain/product_inventory_metrics.dart';
 import '../domain/unit_presets.dart';
 import 'widgets/package_editor.dart';
 
@@ -458,7 +459,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('Tovar o\'chirildi!')));
+        ).showSnackBar(const SnackBar(content: Text('Tovar o\'chirildi')));
         context.go(widget.backRoute);
       }
     } on ApiException catch (e) {
@@ -482,21 +483,12 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen>
     unawaited(HapticFeedback.selectionClick());
     final cost = DecimalUtils.tryParse(_costPriceController.text);
     if (cost == null || cost <= Decimal.zero) return;
-    final factor = Decimal.fromInt(100 + percent);
-    final rawSelling = DecimalUtils.divideAndRound(
-      cost * factor,
-      Decimal.fromInt(100),
-      2,
+    final suggested = ProductInventoryMetrics.markupPrice(
+      costPrice: cost,
+      markupPercent: percent,
     );
-    final hundred = Decimal.fromInt(100);
-    final rounded100 =
-        DecimalUtils.roundHalfUp(
-          DecimalUtils.divideAndRound(rawSelling, hundred, 4),
-          0,
-        ) *
-        hundred;
-    _sellingPriceController.text = DecimalUtils.toInputMoneyString(
-      DecimalUtils.roundMoney(rounded100),
+    _sellingPriceController.text = MoneyInputFormatter.format(
+      DecimalUtils.toInputMoneyString(suggested),
     );
     setState(() {});
     scheduleDraftSave();

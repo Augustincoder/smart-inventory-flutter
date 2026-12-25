@@ -24,6 +24,7 @@ import '../../../data/remote/inventory_api.dart';
 import '../../../sync/sync_engine.dart';
 import '../../auth/domain/user_model.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../products/domain/product_inventory_metrics.dart';
 import '../../products/domain/unit_presets.dart';
 import '../../products/presentation/widgets/package_editor.dart';
 import '../../scanner/presentation/android_camera_scanner.dart';
@@ -1424,19 +1425,10 @@ class _QuickCreateProductSheetState
   }
 
   Decimal _suggestSelling(Decimal cost) {
-    final raw = DecimalUtils.divideAndRound(
-      cost * Decimal.fromInt(120),
-      Decimal.fromInt(100),
-      2,
+    return ProductInventoryMetrics.markupPrice(
+      costPrice: cost,
+      markupPercent: 20,
     );
-    final hundred = Decimal.fromInt(100);
-    final rounded =
-        DecimalUtils.roundHalfUp(
-          DecimalUtils.divideAndRound(raw, hundred, 4),
-          0,
-        ) *
-        hundred;
-    return DecimalUtils.roundMoney(rounded);
   }
 
   @override

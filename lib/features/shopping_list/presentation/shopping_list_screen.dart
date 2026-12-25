@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/money_input_formatter.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
 import '../../../data/remote/reports_api.dart';
@@ -254,7 +255,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         return;
       }
       final msg = result.status == ReceiptSubmitStatus.synced
-          ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
+          ? 'Kirim saqlandi va ombor qoldiqlari yangilandi'
           : AppStringsUz.receiptSavedSuccess;
       ScaffoldMessenger.of(
         context,
@@ -501,7 +502,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                       textInputAction: TextInputAction.search,
                       style: const TextStyle(fontSize: 14),
                       decoration: InputDecoration(
-                        hintText: 'Mahsulot qidirish...',
+                        hintText: 'Mahsulot qidirish',
                         hintStyle: const TextStyle(
                           fontSize: 13.5,
                           color: AppColors.inkMuted,
@@ -628,8 +629,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                     excludeSemantics: true,
                     child: Text(
                       budget == null
-                          ? '≈ ${_compactUzs(total)}'
-                          : '≈ ${_compactUzs(total)} / ${_compactUzs(budget)}',
+                          ? '≈ ${DecimalUtils.formatUzs(total)}'
+                          : '≈ ${DecimalUtils.formatUzs(total)} / ${DecimalUtils.formatUzs(budget)}',
                       style: AppTypography.tabular(
                         TextStyle(
                           fontSize: 12,
@@ -707,39 +708,38 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
                         children: [
-                          Expanded(
-                            child: Text(
-                              'Byudjet: ${_compactUzs(budget)}',
-                              style: AppTypography.tabular(
-                                const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.inkSecondary,
-                                ),
+                          Text(
+                            'Byudjet: ${DecimalUtils.formatUzs(budget)}',
+                            style: AppTypography.tabular(
+                              const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.inkSecondary,
                               ),
                             ),
                           ),
                           Text(
-                            'Sarflandi: ${_compactUzs(spent)}',
+                            'Sarflandi: ${DecimalUtils.formatUzs(spent)}',
                             style: AppTypography.tabular(
                               const TextStyle(
                                 fontSize: 12,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                                 color: AppColors.inkPrimary,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
                           Text(
                             isExceeded
-                                ? 'Oshdi: ${_compactUzs(left.abs())}'
-                                : 'Qoldi: ${_compactUzs(left)}',
+                                ? 'Oshdi: ${DecimalUtils.formatUzs(left.abs())}'
+                                : 'Qoldi: ${DecimalUtils.formatUzs(left)}',
                             style: AppTypography.tabular(
                               TextStyle(
                                 fontSize: 12,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                                 color: isExceeded
                                     ? AppColors.crimsonInk
                                     : AppColors.emeraldInk,
@@ -1191,8 +1191,10 @@ class _ShoppingItemCard extends StatelessWidget {
     final displayCost = isPicked
         ? picked!.lineCost
         : (item.packageEstimatedCost ?? item.estimatedCost);
-    final hasStatusLine =
-        !isPicked && (isCritical || isHigh || item.reason.isNotEmpty);
+    final showReason =
+        item.reason.isNotEmpty &&
+        item.reason.trim() != "Kunlik sotuv asosida to'ldirish";
+    final hasStatusLine = !isPicked && (isCritical || isHigh || showReason);
     final categoryText = item.categoryName?.trim() ?? '';
     final rightMeta = categoryText;
 
@@ -1300,7 +1302,7 @@ class _ShoppingItemCard extends StatelessWidget {
                           label: 'Yaqin',
                           tone: StatusTone.warning,
                         ),
-                      if (item.reason.isNotEmpty)
+                      if (showReason)
                         Text(
                           item.reason,
                           maxLines: 1,
@@ -1391,24 +1393,6 @@ class _ShoppingItemCard extends StatelessWidget {
   }
 }
 
-/// Formats a UZS amount into the shortest legible header label.
-String _compactUzs(Decimal value) {
-  final abs = value.abs();
-  if (abs >= Decimal.fromInt(1000000)) {
-    final millions = DecimalUtils.divideAndRound(
-      value,
-      Decimal.fromInt(1000000),
-      1,
-    );
-    final text = millions.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '');
-    return '$text mln';
-  }
-  if (abs >= Decimal.fromInt(1000)) {
-    return DecimalUtils.formatUzs(value);
-  }
-  return DecimalUtils.formatUzs(value);
-}
-
 class _BudgetSheetResult {
   const _BudgetSheetResult.apply(Decimal this.amount) : clear = false;
   const _BudgetSheetResult.clear() : amount = null, clear = true;
@@ -1441,7 +1425,9 @@ class _BudgetSheetState extends State<_BudgetSheet> {
     _controller = TextEditingController(
       text: widget.currentBudget == null
           ? ''
-          : DecimalUtils.toInputMoneyString(widget.currentBudget!),
+          : MoneyInputFormatter.format(
+              DecimalUtils.toInputMoneyString(widget.currentBudget!),
+            ),
     );
   }
 
@@ -1462,16 +1448,19 @@ class _BudgetSheetState extends State<_BudgetSheet> {
 
   void _selectQuick(int millions) {
     final amount = Decimal.fromInt(millions * 1000000);
-    _controller.text = DecimalUtils.toInputMoneyString(amount);
+    _controller.text = MoneyInputFormatter.format(
+      DecimalUtils.toInputMoneyString(amount),
+    );
     setState(() => _errorText = null);
   }
 
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return AnimatedPadding(
       padding: EdgeInsets.only(bottom: bottomInset),
-      duration: AppMotion.fast,
+      duration: reduceMotion ? Duration.zero : AppMotion.fast,
       curve: AppMotion.easeOut,
       child: SafeArea(
         top: false,

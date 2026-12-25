@@ -382,7 +382,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(NavigationDestination), findsNWidgets(4));
+      expect(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('shell_nav_tab_')), findsNWidgets(4));
       expect(find.text(AppStringsUz.tabPos), findsWidgets);
       expect(find.text(AppStringsUz.tabInventory), findsOneWidget);
       expect(find.text(AppStringsUz.tabHistory), findsOneWidget);
@@ -439,7 +439,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(NavigationDestination), findsNWidgets(5));
+      expect(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('shell_nav_tab_')), findsNWidgets(5));
       expect(find.text(AppStringsUz.tabDashboard), findsWidgets);
       expect(find.text(AppStringsUz.tabShoppingList), findsOneWidget);
       expect(find.text(AppStringsUz.tabPos), findsOneWidget);

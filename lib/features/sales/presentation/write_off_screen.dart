@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:decimal/decimal.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/draft_form_mixin.dart';
+import '../../../core/utils/quantity_policy.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/catalog_providers.dart';
@@ -150,6 +152,11 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
       setState(() => _errorText = AppStringsUz.writeOffInvalidQty);
       return;
     }
+    final qtyErr = QuantityPolicy.validate(selected.product.unitType, qty);
+    if (qtyErr != null) {
+      setState(() => _errorText = qtyErr);
+      return;
+    }
 
     final reason = _noteController.text.trim();
     if (reason.isEmpty) {
@@ -235,7 +242,6 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
         children: [
           AppSubPageHeader(
             title: AppStringsUz.writeOffTitle,
-            subtitle: 'Tovar qoldig\'ini kamaytirish',
             onBack: () => context.go(widget.backRoute),
           ),
           Expanded(
@@ -293,8 +299,14 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
                 if (searchResultsAsync != null) ...[
                   const SizedBox(height: 8),
                   searchResultsAsync.when(
-                    loading: () => const SizedBox.shrink(),
-                    error: (_, _) => const SizedBox.shrink(),
+                    loading: () => const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                    error: (_, _) => AppErrorState(
+                      message: AppStringsUz.unknownError,
+                      onRetry: () => setState(() {}),
+                    ),
                     data: (results) {
                       if (results.isEmpty) {
                         return const Padding(
@@ -312,11 +324,11 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
                             .take(6)
                             .map(
                               (entry) => Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.only(bottom: 8),
                                 child: AppSurfaceCard(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
+                                    horizontal: 16,
+                                    vertical: 12,
                                   ),
                                   onTap: () {
                                     setState(() {
@@ -388,7 +400,6 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
                               const SizedBox(width: 4),
                               IconButton(
                                 tooltip: 'O\'zgartirish',
-                                visualDensity: VisualDensity.compact,
                                 onPressed: () {
                                   setState(() {
                                     _selected = null;
@@ -398,7 +409,7 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
                                 },
                                 icon: const Icon(
                                   Icons.close_rounded,
-                                  size: 18,
+                                  size: 20,
                                   color: AppColors.inkMuted,
                                 ),
                               ),
@@ -418,18 +429,27 @@ class _WriteOffScreenState extends ConsumerState<WriteOffScreen>
                                   controller: _qtyController,
                                   textAlign: TextAlign.center,
                                   keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
+                                      _selected!.product.unitType == 'pcs'
+                                      ? TextInputType.number
+                                      : const TextInputType.numberWithOptions(
+                                          decimal: true,
+                                        ),
                                   style: AppTypography.tabular(
                                     const TextStyle(
                                       fontSize: 17,
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  inputFormatters: [
-                                    DecimalTextInputFormatter(decimalRange: 3),
-                                  ],
+                                  inputFormatters:
+                                      _selected!.product.unitType == 'pcs'
+                                      ? [
+                                          FilteringTextInputFormatter.digitsOnly,
+                                        ]
+                                      : [
+                                          DecimalTextInputFormatter(
+                                            decimalRange: 3,
+                                          ),
+                                        ],
                                   onChanged: (_) {
                                     setState(() => _errorText = null);
                                     scheduleDraftSave();

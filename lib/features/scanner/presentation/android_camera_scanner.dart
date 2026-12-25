@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../../core/theme/app_tokens.dart';
 import '../domain/barcode_debouncer.dart';
 import '../domain/barcode_payload.dart';
 
@@ -188,6 +189,15 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
             controller: _controller,
             onDetect: _handleDetect,
             errorBuilder: (context, error) {
+              final uzMsg = switch (error.errorCode) {
+                MobileScannerErrorCode.permissionDenied =>
+                  'Kameraga ruxsat berilmagan — telefon sozlamalaridan ruxsat bering',
+                MobileScannerErrorCode.unsupported =>
+                  'Bu qurilmada kamera skaneri qo\'llab-quvvatlanmaydi',
+                MobileScannerErrorCode.controllerUninitialized =>
+                  'Kamera tayyorlanmoqda',
+                _ => 'Kamera ochilmadi — qayta urinib ko\'ring',
+              };
               return Container(
                 color: Colors.black87,
                 padding: const EdgeInsets.all(16),
@@ -201,7 +211,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Kamera ochilmadi: ${error.errorCode.name}',
+                      uzMsg,
                       style: const TextStyle(color: Colors.white70),
                       textAlign: TextAlign.center,
                     ),
@@ -212,14 +222,15 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
           ),
           IgnorePointer(
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color:
-                      _flashHighlight
-                          ? Colors.greenAccent
-                          : Colors.white.withValues(alpha: 0.4),
+                  color: _flashHighlight
+                      ? AppColors.emerald
+                      : Colors.white.withValues(alpha: 0.4),
                   width: _flashHighlight ? 4 : 2,
                 ),
               ),
@@ -230,7 +241,9 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
             right: 12,
             bottom: 12,
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 160),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
               child: _hintText == null
                   ? const SizedBox.shrink()
                   : Container(
@@ -241,7 +254,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
                       ),
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -249,7 +262,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
                           const Icon(
                             Icons.qr_code_2_rounded,
                             size: 16,
-                            color: Colors.amberAccent,
+                            color: AppColors.amber,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -257,7 +270,7 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
                               _hintText!,
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 12.5,
+                                fontSize: 12,
                                 height: 1.25,
                               ),
                             ),
@@ -276,26 +289,24 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color:
-                          _flashHighlight
-                              ? Colors.greenAccent
-                              : Colors.white.withValues(alpha: 0.65),
+                      color: _flashHighlight
+                          ? AppColors.emerald
+                          : Colors.white.withValues(alpha: 0.65),
                       width: 2,
                     ),
                   ),
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.only(top: 8),
                       child: Text(
-                        _allowQr ? 'Shtrix-kod + QR' : 'Shtrix-kodni shu yerga tuting',
+                        _allowQr
+                            ? 'Shtrix-kod + QR'
+                            : 'Shtrix-kodni shu yerga tuting',
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.85),
+                          color: Colors.white.withValues(alpha: 0.9),
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          shadows: const [
-                            Shadow(blurRadius: 4, color: Colors.black87),
-                          ],
                         ),
                       ),
                     ),
@@ -308,37 +319,39 @@ class _AndroidCameraScannerState extends State<AndroidCameraScanner>
             top: 8,
             left: 8,
             child: Material(
-              color:
-                  _allowQr
-                      ? Colors.amber.shade700.withValues(alpha: 0.9)
-                      : Colors.black54,
+              color: _allowQr
+                  ? AppColors.amber.withValues(alpha: 0.92)
+                  : Colors.black54,
               borderRadius: BorderRadius.circular(20),
               child: InkWell(
                 borderRadius: BorderRadius.circular(20),
                 onTap: _toggleQrMode,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.qr_code_2_rounded,
-                        size: 15,
-                        color: _allowQr ? Colors.black : Colors.white70,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        _allowQr ? 'QR ham yoqiq' : 'Faqat shtrix-kod',
-                        style: TextStyle(
-                          color: _allowQr ? Colors.black : Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.qr_code_2_rounded,
+                          size: 16,
+                          color: _allowQr ? Colors.black : Colors.white70,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Text(
+                          _allowQr ? 'QR ham yoqiq' : 'Faqat shtrix-kod',
+                          style: TextStyle(
+                            color: _allowQr ? Colors.black : Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

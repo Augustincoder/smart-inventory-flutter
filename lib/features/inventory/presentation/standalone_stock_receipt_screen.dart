@@ -43,9 +43,14 @@ final _negativeStockProductsProvider =
     });
 
 class StandaloneStockReceiptScreen extends ConsumerStatefulWidget {
-  const StandaloneStockReceiptScreen({this.initialProductId, super.key});
+  const StandaloneStockReceiptScreen({
+    this.initialProductId,
+    this.backRoute,
+    super.key,
+  });
 
   final String? initialProductId;
+  final String? backRoute;
 
   @override
   ConsumerState<StandaloneStockReceiptScreen> createState() =>
@@ -67,9 +72,10 @@ class _StandaloneStockReceiptScreenState
   bool _submitting = false;
 
   String get _backRoute =>
-      ref.read(authControllerProvider).user?.role == UserRole.owner
-      ? '/owner/inventory'
-      : '/stock';
+      widget.backRoute ??
+      (ref.read(authControllerProvider).user?.role == UserRole.owner
+          ? '/owner/inventory'
+          : '/stock');
 
   @override
   String get draftKey => 'stock_receipt:new';
@@ -271,14 +277,19 @@ class _StandaloneStockReceiptScreenState
         .findByCode(code);
     if (!mounted) return;
     if (found == null) {
+      final isOwner =
+          ref.read(authControllerProvider).user?.role == UserRole.owner;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('${AppStringsUz.scannerProductNotFound}: $code'),
-          action: SnackBarAction(
-            label: "Qo'shish",
-            onPressed: () =>
-                unawaited(_showQuickCreateProductSheet(initialBarcode: code)),
-          ),
+          action: isOwner
+              ? SnackBarAction(
+                  label: "Qo'shish",
+                  onPressed: () => unawaited(
+                    _showQuickCreateProductSheet(initialBarcode: code),
+                  ),
+                )
+              : null,
         ),
       );
       return;
@@ -427,7 +438,7 @@ class _StandaloneStockReceiptScreenState
         return;
       }
       final msg = result.status == ReceiptSubmitStatus.synced
-          ? 'Kirim saqlandi va ombor qoldiqlari yangilandi!'
+          ? 'Kirim saqlandi va ombor qoldiqlari yangilandi'
           : AppStringsUz.receiptSavedSuccess;
       _draftEventId = _uuid.v4();
       await clearDraft();
@@ -478,18 +489,18 @@ class _StandaloneStockReceiptScreenState
           AppSubPageHeader(
             title: AppStringsUz.receiptTitle,
             onBack: _handleBack,
-            trailing: _lines.isEmpty
+            trailing: (!isOwner || _lines.isEmpty)
                 ? null
                 : FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 38),
+                      minimumSize: const Size(48, 48),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 6,
+                        vertical: 8,
                       ),
                       textStyle: const TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     onPressed: _scanInvoiceWithAi,
@@ -642,12 +653,14 @@ class _StandaloneStockReceiptScreenState
                       icon: Icons.inventory_2_outlined,
                       title: AppStringsUz.scannerProductNotFound,
                       subtitle: '"${_query.trim()}" topilmadi',
-                      actionLabel: '+ Yangi tovar yaratish',
-                      onAction: () => unawaited(
-                        _showQuickCreateProductSheet(
-                          initialName: _query.trim(),
-                        ),
-                      ),
+                      actionLabel: isOwner ? '+ Yangi tovar yaratish' : null,
+                      onAction: isOwner
+                          ? () => unawaited(
+                              _showQuickCreateProductSheet(
+                                initialName: _query.trim(),
+                              ),
+                            )
+                          : null,
                     );
                   }
                   return ListView.separated(
@@ -706,10 +719,13 @@ class _StandaloneStockReceiptScreenState
                   ? AppEmptyState(
                       icon: Icons.add_box_outlined,
                       title: 'Kirim ro\'yxati bo\'sh',
-                      subtitle:
-                          'Yuk xatini AI orqali rasmga oling, shtrix-kod skanerlang yoki yuqoridan qidiring',
-                      actionLabel: AppStringsUz.aiInvoiceScanButton,
-                      onAction: _scanInvoiceWithAi,
+                      subtitle: isOwner
+                          ? 'Yuk xatini AI orqali rasmga oling, shtrix-kod skanerlang yoki yuqoridan qidiring'
+                          : 'Shtrix-kod skanerlang yoki yuqoridan qidiring',
+                      actionLabel: isOwner
+                          ? AppStringsUz.aiInvoiceScanButton
+                          : null,
+                      onAction: isOwner ? _scanInvoiceWithAi : null,
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.all(AppSpacing.md),
@@ -900,15 +916,15 @@ class _StandaloneStockReceiptScreenState
                           ),
                         ],
                       ],
-                      const SizedBox(height: 10),
-                    ] else ...[
+                      const SizedBox(height: 12),
+                    ] else if (!isOwner) ...[
                       const AppAlertBanner(
                         message:
-                            'Sotuvchi kirimi "to\'lanmagan / egasi tekshirishi kutilmoqda" holatida saqlanadi.',
+                            'Sotuvchi kirimi "to\'lanmagan / egasi tekshirishi kutilmoqda" holatida saqlanadi',
                         tone: AppAlertTone.info,
                         icon: Icons.info_outline_rounded,
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                     ],
                     Row(
                       children: [
@@ -919,16 +935,18 @@ class _StandaloneStockReceiptScreenState
                             children: [
                               Text(
                                 '${_lines.length} ta satr',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.inkMuted,
+                                style: AppTypography.tabular(
+                                  const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.inkMuted,
+                                  ),
                                 ),
                               ),
                               Text(
                                 DecimalUtils.formatUzs(totalCost),
                                 style: AppTypography.tabular(
                                   Theme.of(context).textTheme.titleLarge
-                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                      ?.copyWith(fontWeight: FontWeight.w600),
                                 ),
                               ),
                             ],
@@ -1201,9 +1219,14 @@ class _QuickCreateProductSheetState
                 const SizedBox(height: 6),
                 MoneyField(
                   controller: _sellingPriceController,
-                  labelText: '1 ${spec.shortLabel} sotuv narxi *',
-                  validator: (v) =>
-                      DecimalUtils.tryParse(v) == null ? 'Narx kiriting' : null,
+                  labelText: '1 ${spec.shortLabel} sotuv narxi',
+                  validator: (v) {
+                    final parsed = DecimalUtils.tryParse(v);
+                    if (parsed == null || parsed <= Decimal.zero) {
+                      return 'Narx 0 dan katta bo\'lishi kerak';
+                    }
+                    return null;
+                  },
                 ),
                 if (_errorText != null) ...[
                   const SizedBox(height: 10),

@@ -79,20 +79,21 @@ class MoneyField extends StatelessWidget {
 
   Widget _buildMingButton() {
     return Padding(
-      padding: const EdgeInsets.only(right: 2),
-      child: Tooltip(
-        message: "Ming qo'shish (+000)",
+      padding: const EdgeInsets.only(right: 4),
+      child: Semantics(
+        label: "Ming qo'shish (+000)",
+        button: true,
         child: TextButton(
           onPressed: _appendThousands,
           style: TextButton.styleFrom(
             minimumSize: const Size(48, 44),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             tapTargetSize: MaterialTapTargetSize.padded,
             visualDensity: VisualDensity.compact,
             foregroundColor: AppColors.emerald,
             textStyle: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
             ),
           ),
           child: const Text('+000'),
@@ -120,7 +121,7 @@ class MoneyField extends StatelessWidget {
       autofocus: autofocus,
       enabled: enabled,
       focusNode: focusNode,
-      style: style,
+      style: AppTypography.tabular(style),
       textAlign: textAlign,
       maxLines: maxLines,
       textInputAction: textInputAction,

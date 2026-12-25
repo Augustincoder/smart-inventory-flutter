@@ -201,7 +201,7 @@ void main() {
   group('UX-06: Terminology unification', () {
     test('core Uzbek strings avoid legacy Russian loanwords', () {
       expect(AppStringsUz.writeOffTitle, 'Hisobdan chiqarish');
-      expect(AppStringsUz.writeOffSuccess, 'Hisobdan chiqarish saqlandi!');
+      expect(AppStringsUz.writeOffSuccess, 'Hisobdan chiqarish saqlandi');
       expect(
         AppStringsUz.supplierNoteHint,
         'Yetkazib beruvchi / bozor (ixtiyoriy)',

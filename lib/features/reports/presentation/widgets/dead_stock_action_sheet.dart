@@ -27,11 +27,8 @@ Future<bool?> showDeadStockActionSheet(
   BuildContext context, {
   required DeadStockItemDto item,
 }) {
-  return showModalBottomSheet<bool>(
+  return showAppFloatingSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    useRootNavigator: true,
     builder: (_) => DeadStockActionSheet(item: item),
   );
 }
@@ -214,9 +211,10 @@ class _DeadStockActionSheetState extends ConsumerState<DeadStockActionSheet> {
         ? localProduct.costPrice!
         : item.costPrice;
     final currentSelling = _currentSellingPrice ?? localProduct?.sellingPrice;
-    final displayTiedUp = item.tiedUpValue > Decimal.zero
-        ? item.tiedUpValue
-        : DecimalUtils.roundMoney(effectiveCost * effectiveStock);
+    final displayTiedUp =
+        effectiveStock > Decimal.zero && effectiveCost > Decimal.zero
+        ? DecimalUtils.roundMoney(effectiveCost * effectiveStock)
+        : Decimal.zero;
     final unitShort = UnitSpec.forType(item.unitType).shortLabel;
     final parsedPrice = DecimalUtils.tryParse(_priceController.text);
     final impact =
@@ -237,54 +235,30 @@ class _DeadStockActionSheetState extends ConsumerState<DeadStockActionSheet> {
         parsedPrice > Decimal.zero &&
         parsedPrice != currentSelling;
 
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
-    final viewInsetBottom = MediaQuery.viewInsetsOf(context).bottom;
-
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + viewInsetBottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      item.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.inkPrimary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const StatusPill(
-                    label: '30+ kun sotilmagan',
-                    tone: StatusTone.warning,
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.inkPrimary,
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                ),
+    return AppFloatingSheetFrame(
+      title: item.name,
+      trailing: const StatusPill(
+        label: '30+ kun sotilmagan',
+        tone: StatusTone.warning,
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.inkPrimary,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+            ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
                       "Band mablag'",
                       style: TextStyle(
-                        color: Color(0xFF94A3B8),
+                        color: Color(0xFFA8A7A0),
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                       ),
@@ -302,7 +276,7 @@ class _DeadStockActionSheetState extends ConsumerState<DeadStockActionSheet> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    Container(height: 1, color: const Color(0xFF334155)),
+                    Container(height: 1, color: const Color(0x26FFFFFF)),
                     const SizedBox(height: 10),
                     Row(
                       children: [
@@ -500,14 +474,11 @@ class _DeadStockActionSheetState extends ConsumerState<DeadStockActionSheet> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       else
-                        Transform.scale(
-                          scale: 0.85,
-                          child: Switch(
-                            activeThumbColor: AppColors.emerald,
-                            value: _currentIsQuickPick,
-                            onChanged: (val) =>
-                                unawaited(_toggleQuickPick(localProduct, val)),
-                          ),
+                        Switch(
+                          activeThumbColor: AppColors.emerald,
+                          value: _currentIsQuickPick,
+                          onChanged: (val) =>
+                              unawaited(_toggleQuickPick(localProduct, val)),
                         ),
                     ],
                   ),
@@ -530,36 +501,38 @@ class _DeadStockActionSheetState extends ConsumerState<DeadStockActionSheet> {
                       },
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _QuickOperationTile(
-                      icon: Icons.remove_circle_outline_rounded,
-                      iconColor: AppColors.crimson,
-                      backgroundColor: AppColors.crimsonBg,
-                      borderColor: AppColors.crimsonBorder,
-                      title: 'Hisobdan chiqarish',
-                      subtitle: 'Yaroqsiz / buzilgan',
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        context.go(
-                          Uri(
-                            path: '/sales/write-off',
-                            queryParameters: {
-                              'productId': item.productId,
-                              'qty': DecimalUtils.toApiQtyString(
-                                effectiveStock,
-                              ),
-                              'reason': 'Muzlagan tovar',
-                              'from': 'dashboard',
-                            },
-                          ).toString(),
-                        );
-                      },
+                  if (effectiveStock > Decimal.zero) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _QuickOperationTile(
+                        icon: Icons.remove_circle_outline_rounded,
+                        iconColor: AppColors.crimson,
+                        backgroundColor: AppColors.crimsonBg,
+                        borderColor: AppColors.crimsonBorder,
+                        title: 'Chiqarish',
+                        subtitle: 'Yaroqsiz / buzilgan',
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          context.go(
+                            Uri(
+                              path: '/sales/write-off',
+                              queryParameters: {
+                                'productId': item.productId,
+                                'qty': DecimalUtils.toApiQtyString(
+                                  effectiveStock,
+                                ),
+                                'reason': 'Muzlagan tovar',
+                                'from': 'dashboard',
+                              },
+                            ).toString(),
+                          );
+                        },
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Center(
                 child: TextButton.icon(
                   style: TextButton.styleFrom(
@@ -579,8 +552,6 @@ class _DeadStockActionSheetState extends ConsumerState<DeadStockActionSheet> {
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 }
@@ -605,7 +576,7 @@ class _SnapshotStat extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+          style: const TextStyle(color: Color(0xFFA8A7A0), fontSize: 11.5),
         ),
         const SizedBox(height: 2),
         FittedBox(

@@ -754,6 +754,12 @@ class SyncEngine extends Notifier<SyncState> {
     unawaited(syncNow());
   }
 
+  Future<void> retryAllFailedEvents() async {
+    final db = ref.read(appDatabaseProvider);
+    await db.syncDao.requeueAllFailedEvents();
+    unawaited(syncNow(forceFollowUp: true));
+  }
+
   Future<void> deleteFailedEvent(String eventId) async {
     final user = ref.read(authControllerProvider).user;
     if (user?.role != UserRole.owner) return;

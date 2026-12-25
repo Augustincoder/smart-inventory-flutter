@@ -239,58 +239,40 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
           (valueByCat[catId] ?? Decimal.zero) + metrics.stockCostValue;
     }
 
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showAppFloatingSheet<String>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      useRootNavigator: true,
       builder: (sheetCtx) {
-        final maxHeight = MediaQuery.sizeOf(sheetCtx).height * 0.72;
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                  child: Text(
-                    'Toifa tanlang',
-                    style: Theme.of(sheetCtx).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.inkPrimary,
-                    ),
-                  ),
+        return AppFloatingSheetFrame(
+          title: 'Toifa tanlang',
+          padding: EdgeInsets.zero,
+          maxHeightFactor: 0.72,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _CategorySheetTile(
+                title: 'Barcha toifalar',
+                count: allProducts.length,
+                stockCost: totalCost,
+                selected: _selectedCategoryId == null,
+                onTap: () => Navigator.of(sheetCtx).pop('__all__'),
+              ),
+              for (final cat in categories) ...[
+                const Divider(
+                  height: 0.5,
+                  thickness: 0.5,
+                  indent: 16,
+                  endIndent: 16,
+                  color: AppColors.border,
                 ),
-                const Divider(height: 1),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      _CategorySheetTile(
-                        title: 'Barcha toifalar',
-                        count: allProducts.length,
-                        stockCost: totalCost,
-                        selected: _selectedCategoryId == null,
-                        onTap: () => Navigator.of(sheetCtx).pop('__all__'),
-                      ),
-                      for (final cat in categories) ...[
-                        const Divider(height: 1, color: AppColors.border),
-                        _CategorySheetTile(
-                          title: cat.name,
-                          count: countByCat[cat.id] ?? 0,
-                          stockCost: valueByCat[cat.id] ?? Decimal.zero,
-                          selected: _selectedCategoryId == cat.id,
-                          onTap: () => Navigator.of(sheetCtx).pop(cat.id),
-                        ),
-                      ],
-                    ],
-                  ),
+                _CategorySheetTile(
+                  title: cat.name,
+                  count: countByCat[cat.id] ?? 0,
+                  stockCost: valueByCat[cat.id] ?? Decimal.zero,
+                  selected: _selectedCategoryId == cat.id,
+                  onTap: () => Navigator.of(sheetCtx).pop(cat.id),
                 ),
               ],
-            ),
+            ],
           ),
         );
       },
@@ -361,13 +343,14 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
     return Column(
       children: [
         Container(
-          color: AppColors.surface,
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          color: AppColors.canvas,
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
           child: Column(
             children: [
               Row(
                 children: [
                   Expanded(
+                    flex: 12,
                     child: _CatalogDockTile(
                       icon: Icons.add_rounded,
                       label: AppStringsUz.newProductButton,
@@ -377,6 +360,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   ),
                   const SizedBox(width: 6),
                   Expanded(
+                    flex: 9,
                     child: _CatalogDockTile(
                       icon: Icons.move_to_inbox_outlined,
                       label: 'Kirim',
@@ -385,6 +369,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   ),
                   const SizedBox(width: 6),
                   Expanded(
+                    flex: 10,
                     child: _CatalogDockTile(
                       icon: Icons.fact_check_outlined,
                       label: 'Reviziya',
@@ -393,6 +378,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   ),
                   const SizedBox(width: 6),
                   Expanded(
+                    flex: 11,
                     child: _CatalogDockTile(
                       icon: Icons.event_busy_outlined,
                       label: 'Muddat/Qarz',
@@ -402,53 +388,76 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (val) {
-                        _searchDebounce?.cancel();
-                        _searchDebounce = Timer(
-                          const Duration(milliseconds: 180),
-                          () {
-                            if (mounted) setState(() => _query = val);
-                          },
-                        );
-                      },
-                      onSubmitted: (val) {
-                        _searchDebounce?.cancel();
-                        setState(() => _query = val);
-                      },
-                      decoration: InputDecoration(
-                        hintText: AppStringsUz.searchProductHint,
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: _query.isEmpty
-                            ? null
-                            : IconButton(
-                                tooltip: 'Tozalash',
-                                onPressed: () {
-                                  _searchDebounce?.cancel();
-                                  _searchController.clear();
-                                  setState(() => _query = '');
-                                },
-                                icon: const Icon(Icons.clear_rounded),
-                              ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        boxShadow: AppShadows.card,
+                      ),
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (val) {
+                          _searchDebounce?.cancel();
+                          _searchDebounce = Timer(
+                            const Duration(milliseconds: 180),
+                            () {
+                              if (mounted) setState(() => _query = val);
+                            },
+                          );
+                        },
+                        onSubmitted: (val) {
+                          _searchDebounce?.cancel();
+                          setState(() => _query = val);
+                        },
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: AppColors.surface,
+                          hintText: AppStringsUz.searchProductHint,
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            color: AppColors.inkMuted,
+                          ),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Tozalash',
+                                  onPressed: () {
+                                    _searchDebounce?.cancel();
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: const Icon(Icons.clear_rounded),
+                                ),
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  IconButton.filledTonal(
-                    tooltip: AppStringsUz.scannerOpen,
-                    onPressed: () => unawaited(_scanProduct(categoryNames)),
-                    icon: const Icon(Icons.qr_code_scanner_rounded),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      boxShadow: AppShadows.card,
+                    ),
+                    child: IconButton(
+                      tooltip: AppStringsUz.scannerOpen,
+                      style: IconButton.styleFrom(
+                        foregroundColor: AppColors.inkPrimary,
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () => unawaited(_scanProduct(categoryNames)),
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               SizedBox(
-                height: 44,
+                height: 36,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.only(right: 12),
@@ -456,15 +465,18 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                     if (allSummary.lossPriceCount > 0) ...[
                       FilterChip(
                         showCheckmark: false,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
                         selectedColor: AppColors.crimsonBg,
+                        backgroundColor: AppColors.surface,
                         side: BorderSide(
                           color: _onlyLossPrice
                               ? AppColors.crimsonBorder
                               : AppColors.crimsonBorder.withValues(alpha: 0.7),
                         ),
                         labelStyle: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
                           color: AppColors.crimsonInk,
                         ),
                         label: Text('Zararda (${allSummary.lossPriceCount})'),
@@ -472,19 +484,22 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                         onSelected: (val) =>
                             setState(() => _onlyLossPrice = val),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                     ],
                     FilterChip(
                       showCheckmark: false,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
                       selectedColor: AppColors.amberBg,
+                      backgroundColor: AppColors.surface,
                       side: BorderSide(
                         color: _onlyLowStock
                             ? AppColors.amberBorder
-                            : AppColors.border,
+                            : Colors.transparent,
                       ),
                       labelStyle: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
                         color: _onlyLowStock
                             ? AppColors.amberInk
                             : AppColors.inkSecondary,
@@ -495,18 +510,21 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                       selected: _onlyLowStock,
                       onSelected: (val) => setState(() => _onlyLowStock = val),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     FilterChip(
                       showCheckmark: false,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
                       selectedColor: AppColors.crimsonBg,
+                      backgroundColor: AppColors.surface,
                       side: BorderSide(
                         color: _onlyNegativeStock
                             ? AppColors.crimsonBorder
-                            : AppColors.border,
+                            : Colors.transparent,
                       ),
                       labelStyle: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
                         color: _onlyNegativeStock
                             ? AppColors.crimsonInk
                             : AppColors.inkSecondary,
@@ -518,9 +536,21 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                       onSelected: (val) =>
                           setState(() => _onlyNegativeStock = val),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     FilterChip(
                       showCheckmark: false,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      selectedColor: AppColors.inkPrimary,
+                      backgroundColor: AppColors.surface,
+                      side: BorderSide.none,
+                      labelStyle: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: _onlyZeroStock
+                            ? Colors.white
+                            : AppColors.inkSecondary,
+                      ),
                       label: Text('Tugagan (${allSummary.zeroCount})'),
                       selected: _onlyZeroStock,
                       onSelected: (val) => setState(() => _onlyZeroStock = val),
@@ -531,7 +561,6 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
             ],
           ),
         ),
-        const Divider(height: 1),
         Expanded(
           child: productsAsync.when(
             loading: () => ListView.separated(
@@ -681,7 +710,16 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                           AppSpacing.lg,
                         ),
                         itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        separatorBuilder: (_, _) => const ColoredBox(
+                          color: AppColors.surface,
+                          child: Divider(
+                            height: 0.5,
+                            thickness: 0.5,
+                            indent: 16,
+                            endIndent: 16,
+                            color: AppColors.border,
+                          ),
+                        ),
                         itemBuilder: (context, index) {
                           final entry = filtered[index];
                           final p = entry.product;
@@ -708,12 +746,36 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                               p.isQuickPick ||
                               (p.shortCode != null &&
                                   p.shortCode!.trim().isNotEmpty);
+                          final isFirst = index == 0;
+                          final isLast = index == filtered.length - 1;
+                          final rowRadius = BorderRadius.vertical(
+                            top: isFirst
+                                ? const Radius.circular(AppRadius.lg)
+                                : Radius.zero,
+                            bottom: isLast
+                                ? const Radius.circular(AppRadius.lg)
+                                : Radius.zero,
+                          );
 
-                          return AppSurfaceCard(
-                            padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
-                            onTap: () =>
-                                unawaited(_openProductSheet(entry, categoryNames)),
-                            child: Column(
+                          return Material(
+                            color: AppColors.surface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: rowRadius,
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              borderRadius: rowRadius,
+                              onTap: () => unawaited(
+                                _openProductSheet(entry, categoryNames),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  12,
+                                  4,
+                                  12,
+                                ),
+                                child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
@@ -727,21 +789,39 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
-                                            fontSize: 14.5,
-                                            fontWeight: FontWeight.w700,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
                                             color: AppColors.inkPrimary,
                                           ),
                                         ),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    StatusPill(
-                                      label: DecimalUtils.formatQty(
-                                        entry.effectiveStock,
-                                        unitType: p.unitType,
+                                    if (tone == StatusTone.success)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          DecimalUtils.formatQty(
+                                            entry.effectiveStock,
+                                            unitType: p.unitType,
+                                          ),
+                                          style: AppTypography.tabular(
+                                            const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                              color: AppColors.inkSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      StatusPill(
+                                        label: DecimalUtils.formatQty(
+                                          entry.effectiveStock,
+                                          unitType: p.unitType,
+                                        ),
+                                        tone: tone,
                                       ),
-                                      tone: tone,
-                                    ),
                                     IconButton(
                                       tooltip: 'Tezkor amallar',
                                       visualDensity: VisualDensity.compact,
@@ -757,12 +837,12 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                   ],
                                 ),
                                 if (hasMetaTags) ...[
-                                  const SizedBox(height: 3),
+                                  const SizedBox(height: 4),
                                   Padding(
-                                    padding: const EdgeInsets.only(right: 10),
+                                    padding: const EdgeInsets.only(right: 12),
                                     child: Wrap(
                                       spacing: 8,
-                                      runSpacing: 2,
+                                      runSpacing: 4,
                                       crossAxisAlignment:
                                           WrapCrossAlignment.center,
                                       children: [
@@ -771,18 +851,18 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                           Text(
                                             catName.trim(),
                                             style: const TextStyle(
-                                              fontSize: 11.5,
+                                              fontSize: 12,
                                               color: AppColors.inkMuted,
-                                              fontWeight: FontWeight.w500,
+                                              fontWeight: FontWeight.w400,
                                             ),
                                           ),
                                         if (p.isQuickPick)
                                           const Text(
-                                            '⚡ Tezkor',
+                                            'Tezkor',
                                             style: TextStyle(
-                                              fontSize: 11.5,
+                                              fontSize: 12,
                                               color: AppColors.emeraldInk,
-                                              fontWeight: FontWeight.w700,
+                                              fontWeight: FontWeight.w500,
                                             ),
                                           ),
                                         if (p.shortCode != null &&
@@ -791,9 +871,9 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                             'PLU: ${p.shortCode!.trim()}',
                                             style: AppTypography.tabular(
                                               const TextStyle(
-                                                fontSize: 11.5,
+                                                fontSize: 12,
                                                 color: AppColors.inkMuted,
-                                                fontWeight: FontWeight.w600,
+                                                fontWeight: FontWeight.w500,
                                               ),
                                             ),
                                           ),
@@ -801,15 +881,15 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 8),
                                 Padding(
-                                  padding: const EdgeInsets.only(right: 10),
+                                  padding: const EdgeInsets.only(right: 12),
                                   child: Row(
                                     children: [
                                       Expanded(
                                         child: Wrap(
                                           spacing: 8,
-                                          runSpacing: 2,
+                                          runSpacing: 4,
                                           crossAxisAlignment:
                                               WrapCrossAlignment.center,
                                           children: [
@@ -820,7 +900,7 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                               style: AppTypography.tabular(
                                                 const TextStyle(
                                                   fontSize: 14,
-                                                  fontWeight: FontWeight.w800,
+                                                  fontWeight: FontWeight.w600,
                                                   color: AppColors.inkPrimary,
                                                 ),
                                               ),
@@ -890,6 +970,8 @@ class _ProductCatalogScreenState extends ConsumerState<ProductCatalogScreen> {
                                   ),
                                 ],
                               ],
+                                ),
+                              ),
                             ),
                           );
                         },
@@ -1025,44 +1107,48 @@ class _CatalogDockTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = primary ? AppColors.emerald : AppColors.surfaceSubtle;
-    final border = primary ? AppColors.emerald : AppColors.borderStrong;
+    final bg = primary ? AppColors.emerald : AppColors.surface;
     final fg = primary ? Colors.white : AppColors.inkPrimary;
 
     return Semantics(
       button: true,
       label: label,
-      child: Material(
-        color: bg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          side: BorderSide(color: border),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          boxShadow: primary ? null : AppShadows.subtlePill,
         ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          onTap: onTap,
-          child: SizedBox(
-            height: 54,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 18, color: fg),
-                  const SizedBox(height: 3),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: fg,
-                      height: 1.1,
-                    ),
+        child: Material(
+          color: bg,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            onTap: onTap,
+            child: SizedBox(
+              height: 38,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 15, color: fg),
+                      const SizedBox(width: 4),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontFamily: AppTypography.headingFamily,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: fg,
+                          letterSpacing: -0.1,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

@@ -425,7 +425,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(await tokenStorage.getAccessToken(), 'rotated-access');
-        expect(find.text('@owner_v2'), findsOneWidget);
+        expect(find.textContaining('@owner_v2'), findsOneWidget);
 
         await disposeTreeAndCloseDb(tester);
       },
@@ -539,7 +539,7 @@ void main() {
         await tester.tap(saveBtn);
         await tester.pumpAndSettle();
 
-        expect(find.text('@kassa_pro'), findsOneWidget);
+        expect(find.textContaining('@kassa_pro'), findsOneWidget);
 
         await disposeTreeAndCloseDb(tester);
       },

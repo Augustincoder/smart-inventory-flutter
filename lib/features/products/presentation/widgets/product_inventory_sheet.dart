@@ -29,11 +29,8 @@ Future<bool?> showProductInventorySheet(
   required ProductWithEffectiveStock initialEntry,
   String? categoryName,
 }) {
-  return showModalBottomSheet<bool>(
+  return showAppFloatingSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    useRootNavigator: true,
     builder: (_) => ProductInventorySheet(
       initialEntry: initialEntry,
       categoryName: categoryName,
@@ -153,7 +150,7 @@ class _ProductInventorySheetState extends ConsumerState<ProductInventorySheet> {
       final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop(true);
       messenger.showSnackBar(
-        const SnackBar(content: Text('Sotuv narxi yangilandi!')),
+        const SnackBar(content: Text('Sotuv narxi yangilandi')),
       );
     } catch (e) {
       if (mounted) {
@@ -255,9 +252,6 @@ class _ProductInventorySheetState extends ConsumerState<ProductInventorySheet> {
         parsedPrice > Decimal.zero &&
         parsedPrice != _currentSellingPrice;
 
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.90;
-    final viewInsetBottom = MediaQuery.viewInsetsOf(context).bottom;
-
     final heroLabel = hasCost && effectiveStock > Decimal.zero
         ? 'Ombordagi qiymat (tannarx)'
         : (effectiveStock > Decimal.zero
@@ -271,66 +265,26 @@ class _ProductInventorySheetState extends ConsumerState<ProductInventorySheet> {
                     ? 'Manfiy qoldiq'
                     : 'Tugagan (0)'));
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + viewInsetBottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          p.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.inkPrimary,
-                              ),
-                        ),
-                        if (metaParts.isNotEmpty) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            metaParts.join(' • '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.inkSecondary,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  StatusPill(
-                    label: DecimalUtils.formatQty(
-                      effectiveStock,
-                      unitType: p.unitType,
-                    ),
-                    tone: stockTone,
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.inkPrimary,
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                ),
+    return AppFloatingSheetFrame(
+      title: p.name,
+      subtitle: metaParts.isNotEmpty ? metaParts.join(' • ') : null,
+      trailing: StatusPill(
+        label: DecimalUtils.formatQty(
+          effectiveStock,
+          unitType: p.unitType,
+        ),
+        tone: stockTone,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.inkPrimary,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+            ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -344,7 +298,7 @@ class _ProductInventorySheetState extends ConsumerState<ProductInventorySheet> {
                               Text(
                                 heroLabel,
                                 style: const TextStyle(
-                                  color: Color(0xFF94A3B8),
+                                  color: Color(0xFFA8A7A0),
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -371,7 +325,7 @@ class _ProductInventorySheetState extends ConsumerState<ProductInventorySheet> {
                         if (metrics.isLossPrice) ...[
                           const SizedBox(width: 8),
                           const StatusPill(
-                            label: 'Zararda!',
+                            label: 'Zararda',
                             tone: StatusTone.danger,
                           ),
                         ] else if (metrics.marginPct != null) ...[
@@ -384,7 +338,7 @@ class _ProductInventorySheetState extends ConsumerState<ProductInventorySheet> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    Container(height: 1, color: const Color(0xFF334155)),
+                    Container(height: 1, color: const Color(0x26FFFFFF)),
                     const SizedBox(height: 10),
                     Row(
                       children: [
@@ -640,14 +594,11 @@ class _ProductInventorySheetState extends ConsumerState<ProductInventorySheet> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     else
-                      Transform.scale(
-                        scale: 0.85,
-                        child: Switch(
-                          activeThumbColor: AppColors.emerald,
-                          value: _currentIsQuickPick,
-                          onChanged: (val) =>
-                              unawaited(_toggleQuickPick(p, val)),
-                        ),
+                      Switch(
+                        activeThumbColor: AppColors.emerald,
+                        value: _currentIsQuickPick,
+                        onChanged: (val) =>
+                            unawaited(_toggleQuickPick(p, val)),
                       ),
                   ],
                 ),
@@ -668,8 +619,6 @@ class _ProductInventorySheetState extends ConsumerState<ProductInventorySheet> {
               ),
             ],
           ),
-        ),
-      ),
     );
   }
 }
@@ -694,7 +643,7 @@ class _SnapshotStat extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+          style: const TextStyle(color: Color(0xFFA8A7A0), fontSize: 11.5),
         ),
         const SizedBox(height: 2),
         FittedBox(

@@ -534,10 +534,9 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              SizedBox(
-                height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
                   children: [
                     // Active payment filter leads the row so it is always
                     // visible and removable at a glance.
@@ -707,15 +706,13 @@ class _SalesHistoryScreenState extends ConsumerState<SalesHistoryScreen> {
                     }
                     if (row == _SalesRowToken.offlineBanner) {
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Tooltip(
-                          message: _errorText!,
-                          child: const AppAlertBanner(
-                            message:
-                                'Internet yo\'q — oxirgi saqlangan cheklar ko\'rsatilmoqda',
-                            tone: AppAlertTone.warning,
-                            icon: Icons.offline_pin_outlined,
-                          ),
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: AppAlertBanner(
+                          message:
+                              _errorText ??
+                              'Internet yo\'q — oxirgi saqlangan cheklar ko\'rsatilmoqda',
+                          tone: AppAlertTone.warning,
+                          icon: Icons.offline_pin_outlined,
                         ),
                       );
                     }

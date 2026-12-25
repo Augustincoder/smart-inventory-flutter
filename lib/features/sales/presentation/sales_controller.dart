@@ -9,6 +9,7 @@ import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/utils/business_clock.dart';
 import '../../../core/utils/decimal_utils.dart';
 import '../../../core/utils/device_id.dart';
+import '../../../core/utils/quantity_policy.dart';
 import '../../../data/local/app_database.dart';
 import '../../../data/local/daos/sales_dao.dart';
 import '../../../data/remote/sales_api.dart';
@@ -380,6 +381,18 @@ class SalesController {
     }
 
     final db = _ref.read(appDatabaseProvider);
+    final productEntry = await db.productDao
+        .watchProductById(productId)
+        .first;
+    if (productEntry != null) {
+      final qtyError = QuantityPolicy.validate(
+        productEntry.product.unitType,
+        qty,
+      );
+      if (qtyError != null) {
+        throw SalesOperationException(qtyError);
+      }
+    }
     final eventId = _uuid.v4();
     final nowUtc = DateTime.now().toUtc();
 

@@ -160,8 +160,34 @@ class _SaleDetailScreenState extends ConsumerState<SaleDetailScreen> {
     );
 
     return saleAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (err, _) => Center(child: Text('Xatolik: $err')),
+      loading: () => Column(
+        children: [
+          AppSubPageHeader(
+            title: 'Chek tafsiloti',
+            onBack: () => context.go('/sales'),
+          ),
+          const Expanded(child: Center(child: CircularProgressIndicator())),
+        ],
+      ),
+      error: (err, _) => Column(
+        children: [
+          AppSubPageHeader(
+            title: 'Chek tafsiloti',
+            onBack: () => context.go('/sales'),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Center(
+                child: AppErrorState(
+                  message: AppStringsUz.unknownError,
+                  onRetry: () => setState(() {}),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
       data: (localSale) {
         if (localSale == null) {
           if (_loadingRemote && _remoteSale == null) {
@@ -827,7 +853,9 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
   late final List<_ReturnTargetItem> _returnableItems;
   late final Map<String, TextEditingController> _qtyControllers;
   final _noteController = TextEditingController();
-  final _returnIdempotencyKey = 'ret-${const Uuid().v4()}';
+  static const _uuid = Uuid();
+  String _returnIdempotencyKey = 'ret-${const Uuid().v4()}';
+  bool _needsKeyRotation = false;
   String? _errorText;
   bool _submitting = false;
 
@@ -885,6 +913,10 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
       return;
     }
 
+    if (_needsKeyRotation) {
+      _returnIdempotencyKey = 'ret-${_uuid.v4()}';
+      _needsKeyRotation = false;
+    }
     setState(() {
       _submitting = true;
       _errorText = null;
@@ -929,6 +961,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
       }
     } on SalesOperationException catch (e) {
       if (mounted) {
+        _needsKeyRotation = true;
         setState(() {
           _errorText = e.message;
           _submitting = false;
@@ -936,6 +969,7 @@ class _ReturnSheetState extends ConsumerState<_ReturnSheet> {
       }
     } on ApiException catch (e) {
       if (mounted) {
+        _needsKeyRotation = true;
         setState(() {
           _errorText = formatFinancialError(e);
           _submitting = false;

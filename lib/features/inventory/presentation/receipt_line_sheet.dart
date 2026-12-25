@@ -9,6 +9,7 @@ import '../../../core/constants/app_strings_uz.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/utils/decimal_input_formatter.dart';
 import '../../../core/utils/decimal_utils.dart';
+import '../../../core/utils/money_input_formatter.dart';
 import '../../../core/widgets/app_ui_components.dart';
 import '../../../core/widgets/money_field.dart';
 import '../../auth/domain/user_model.dart';
@@ -149,15 +150,21 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
     _costController = TextEditingController(
       text: initCost == Decimal.zero
           ? ''
-          : DecimalUtils.toInputMoneyString(initCost),
+          : MoneyInputFormatter.format(
+              DecimalUtils.toInputMoneyString(initCost),
+            ),
     );
     _expiryDate = widget.initialExpiryDate;
     _updateSellingPrice = widget.initialNewSellingPrice != null;
     _newSellingPriceController = TextEditingController(
       text: widget.initialNewSellingPrice != null
-          ? DecimalUtils.toInputMoneyString(widget.initialNewSellingPrice!)
+          ? MoneyInputFormatter.format(
+              DecimalUtils.toInputMoneyString(widget.initialNewSellingPrice!),
+            )
           : (widget.sellingPrice != null
-                ? DecimalUtils.toInputMoneyString(widget.sellingPrice!)
+                ? MoneyInputFormatter.format(
+                    DecimalUtils.toInputMoneyString(widget.sellingPrice!),
+                  )
                 : ''),
     );
   }
@@ -251,7 +258,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         );
         _costController.text = converted == Decimal.zero
             ? ''
-            : DecimalUtils.toInputMoneyString(converted);
+            : MoneyInputFormatter.format(
+                DecimalUtils.toInputMoneyString(converted),
+              );
       }
     });
   }
@@ -276,7 +285,9 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         );
         _costController.text = nextVal == Decimal.zero
             ? ''
-            : DecimalUtils.toInputMoneyString(nextVal);
+            : MoneyInputFormatter.format(
+                DecimalUtils.toInputMoneyString(nextVal),
+              );
       }
     });
   }
@@ -458,14 +469,14 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                   Expanded(
                     child: TextField(
                       controller: _qtyController,
-                      autofocus: true,
+                      autofocus: false,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
                       style: AppTypography.tabular(
                         const TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       inputFormatters: [
@@ -573,12 +584,12 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
             ] else ...[
               TextField(
                 controller: _qtyController,
-                autofocus: true,
+                autofocus: false,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
                 style: AppTypography.tabular(
-                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
                 inputFormatters: [DecimalTextInputFormatter(decimalRange: 3)],
                 onChanged: (_) => setState(() => _errorText = null),

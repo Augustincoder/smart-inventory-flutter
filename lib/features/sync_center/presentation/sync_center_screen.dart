@@ -110,20 +110,26 @@ class SyncCenterScreen extends ConsumerWidget {
                   Text(
                     summary,
                     style: const TextStyle(
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                       color: AppColors.inkPrimary,
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  Text('Vaqt: ${_formatLocalTime(event.occurredAt)}'),
-                  Text('Urinishlar: ${event.retryCount}'),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Vaqt: ${_formatLocalTime(event.occurredAt)}',
+                    style: AppTypography.tabular(const TextStyle()),
+                  ),
+                  Text(
+                    'Urinishlar: ${event.retryCount}',
+                    style: AppTypography.tabular(const TextStyle()),
+                  ),
                   if (event.lastErrorCode != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       'Xato kodi: ${event.lastErrorCode}',
                       style: const TextStyle(
                         color: AppColors.crimson,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
@@ -133,7 +139,7 @@ class SyncCenterScreen extends ConsumerWidget {
                       style: const TextStyle(color: AppColors.crimsonInk),
                     ),
                   if (isOwner && redactedPayload != null) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     TextButton.icon(
                       onPressed: () => setDialogState(
                         () => showDiagnostics = !showDiagnostics,
@@ -149,7 +155,7 @@ class SyncCenterScreen extends ConsumerWidget {
                     if (showDiagnostics)
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.all(10),
+                        padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
                           color: AppColors.surfaceSubtle,
                           borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -195,7 +201,7 @@ class SyncCenterScreen extends ConsumerWidget {
                         ],
                       ),
                     );
-                    if (confirmed == true) {
+                    if (confirmed == true && context.mounted) {
                       await ref
                           .read(syncEngineProvider.notifier)
                           .deleteFailedEvent(event.eventId);
@@ -244,7 +250,11 @@ class SyncCenterScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
                   StatusPill(
                     label: isUnstable
@@ -261,13 +271,14 @@ class SyncCenterScreen extends ConsumerWidget {
                               ? Icons.wifi_rounded
                               : Icons.wifi_off_rounded),
                   ),
-                  const Spacer(),
                   Text(
                     '${AppStringsUz.lastSyncLabel}: '
                     '${syncState.lastSyncSuccessAt == null ? AppStringsUz.neverSynced : _formatLocalTime(syncState.lastSyncSuccessAt!)}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.inkMuted,
+                    style: AppTypography.tabular(
+                      const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.inkMuted,
+                      ),
                     ),
                   ),
                 ],
@@ -299,7 +310,7 @@ class SyncCenterScreen extends ConsumerWidget {
                             style: AppTypography.tabular(
                               const TextStyle(
                                 fontSize: 18,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                                 color: AppColors.inkPrimary,
                               ),
                             ),
@@ -308,7 +319,7 @@ class SyncCenterScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Container(
                       padding: const EdgeInsets.all(12),
@@ -341,7 +352,7 @@ class SyncCenterScreen extends ConsumerWidget {
                             style: AppTypography.tabular(
                               TextStyle(
                                 fontSize: 18,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                                 color: syncState.failedCount > 0
                                     ? AppColors.crimsonInk
                                     : AppColors.inkPrimary,
@@ -372,9 +383,16 @@ class SyncCenterScreen extends ConsumerWidget {
                       child: FilledButton.icon(
                         onPressed: syncState.phase == SyncPhase.syncing
                             ? null
-                            : () => ref
-                                  .read(syncEngineProvider.notifier)
-                                  .syncNow(),
+                            : () {
+                                final notifier = ref.read(
+                                  syncEngineProvider.notifier,
+                                );
+                                if (syncState.failedCount > 0) {
+                                  unawaited(notifier.retryAllFailedEvents());
+                                } else {
+                                  unawaited(notifier.syncNow());
+                                }
+                              },
                         icon: const Icon(Icons.sync_rounded),
                         label: Text(
                           syncState.phase == SyncPhase.syncing
@@ -402,7 +420,7 @@ class SyncCenterScreen extends ConsumerWidget {
                 ],
               ),
               if (syncState.pendingCount == 0 && syncState.failedCount == 0) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -411,13 +429,15 @@ class SyncCenterScreen extends ConsumerWidget {
                       size: 16,
                       color: AppColors.emeraldInk,
                     ),
-                    SizedBox(width: 6),
-                    Text(
-                      '${AppStringsUz.syncCenterEmpty} — yuborilmagan hodisalar yo\'q',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.emeraldInk,
-                        fontWeight: FontWeight.w600,
+                    SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        AppStringsUz.syncCenterEmpty,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.emeraldInk,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ],
@@ -426,131 +446,30 @@ class SyncCenterScreen extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.md),
-        AppSurfaceCard(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: updateState.hasUpdate
-                      ? AppColors.emeraldBg
-                      : AppColors.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  border: Border.all(
-                    color: updateState.hasUpdate
-                        ? AppColors.emeraldBorder
-                        : AppColors.border,
-                  ),
-                ),
-                child: Icon(
-                  Icons.system_update_rounded,
-                  color: updateState.hasUpdate
-                      ? AppColors.emerald
-                      : AppColors.brandSlate,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      updateState.installedVersionName.isEmpty
-                          ? 'Ilova versiyasi: —'
-                          : 'Ilova versiyasi: v${updateState.installedVersionName}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.inkPrimary,
-                      ),
-                    ),
-                    Text(
-                      updateState.hasUpdate
-                          ? 'Yangi v${updateState.availableUpdate!.latestVersionName} tayyor'
-                          : (updateState.errorMessage ??
-                                'Eng so\'nggi versiya'),
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: updateState.hasUpdate
-                            ? AppColors.emeraldInk
-                            : AppColors.inkSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 40),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
-                  ),
-                ),
-                onPressed: updateState.stage == UpdateDownloadStage.checking
-                    ? null
-                    : () async {
-                        if (updateState.hasUpdate) {
-                          await showAppUpdateDialog(context);
-                          return;
-                        }
-                        final res = await ref
-                            .read(updateControllerProvider.notifier)
-                            .checkForUpdate(silent: false);
-                        if (!context.mounted) return;
-                        if (res != null && !res.updateAvailable) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Ilova eng so\'nggi versiyada'),
-                            ),
-                          );
-                        }
-                      },
-                child: Text(
-                  updateState.stage == UpdateDownloadStage.checking
-                      ? 'Tekshirilmoqda...'
-                      : (updateState.hasUpdate ? 'Yangilash' : 'Tekshirish'),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        if (isOwnerSettingsTab && isOwner) ...[
-          if (user != null) ...[
-            AppSurfaceCard(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              onTap: () async {
-                final updated = await showEditUserCredentialsSheet(
-                  context,
-                  targetUser: user,
-                  isSelf: true,
-                );
-                if (updated != null && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Hisob ma\'lumotlari yangilandi!',
-                      ),
-                    ),
-                  );
-                }
-              },
+        const SizedBox(height: AppSpacing.lg),
+        AppGroupedSection(
+          title: 'Ilova va boshqaruv',
+          dividerIndent: 64,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
-                      color: AppColors.emeraldBg,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      border: Border.all(color: AppColors.emeraldBorder),
+                      color: updateState.hasUpdate
+                          ? AppColors.emeraldBg
+                          : AppColors.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(
-                      Icons.manage_accounts_outlined,
-                      color: AppColors.emeraldInk,
+                    child: Icon(
+                      Icons.system_update_rounded,
+                      size: 19,
+                      color: updateState.hasUpdate
+                          ? AppColors.emerald
+                          : AppColors.inkPrimary,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -558,82 +477,205 @@ class SyncCenterScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          AppStringsUz.myAccountTitle,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.inkPrimary,
+                        Text(
+                          updateState.installedVersionName.isEmpty
+                              ? 'Ilova versiyasi: —'
+                              : 'Ilova versiyasi: v${updateState.installedVersionName}',
+                          style: AppTypography.tabular(
+                            const TextStyle(
+                              fontFamily: AppTypography.headingFamily,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.inkPrimary,
+                            ),
                           ),
                         ),
                         Text(
-                          '@${user.username} • Login va parolni o\'zgartirish',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.inkSecondary,
+                          updateState.hasUpdate
+                              ? 'Yangi v${updateState.availableUpdate!.latestVersionName} tayyor'
+                              : (updateState.errorMessage ??
+                                    'Eng so\'nggi versiya'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: updateState.hasUpdate
+                                ? AppColors.emeraldInk
+                                : AppColors.inkMuted,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: AppColors.inkMuted,
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: AppColors.surfaceSubtle,
+                      side: BorderSide.none,
+                      minimumSize: const Size(48, 40),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    onPressed:
+                        updateState.stage == UpdateDownloadStage.checking
+                        ? null
+                        : () async {
+                            if (updateState.hasUpdate) {
+                              await showAppUpdateDialog(context);
+                              return;
+                            }
+                            final res = await ref
+                                .read(updateControllerProvider.notifier)
+                                .checkForUpdate(silent: false);
+                            if (!context.mounted) return;
+                            if (res != null && !res.updateAvailable) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Ilova eng so\'nggi versiyada'),
+                                ),
+                              );
+                            }
+                          },
+                    child: Text(
+                      updateState.stage == UpdateDownloadStage.checking
+                          ? 'Tekshirilmoqda...'
+                          : (updateState.hasUpdate
+                                ? 'Yangilash'
+                                : 'Tekshirish'),
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: AppSpacing.md),
-          ],
-          AppSurfaceCard(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            onTap: () => context.go('/owner/users'),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                    border: Border.all(color: AppColors.border),
+            if (isOwnerSettingsTab && isOwner && user != null)
+              InkWell(
+                onTap: () async {
+                  final updated = await showEditUserCredentialsSheet(
+                    context,
+                    targetUser: user,
+                    isSelf: true,
+                  );
+                  if (updated != null && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text("Hisob ma'lumotlari yangilandi"),
+                      ),
+                    );
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
                   ),
-                  child: const Icon(
-                    Icons.people_outline_rounded,
-                    color: AppColors.brandSlate,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Text(
-                        AppStringsUz.staffManagementTitle,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.manage_accounts_outlined,
+                          size: 19,
                           color: AppColors.inkPrimary,
                         ),
                       ),
-                      Text(
-                        'Xodimlar, login va parollarni boshqarish',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.inkSecondary,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              AppStringsUz.myAccountTitle,
+                              style: TextStyle(
+                                fontFamily: AppTypography.headingFamily,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.inkPrimary,
+                              ),
+                            ),
+                            Text(
+                              '@${user.username} • Login va parolni o\'zgartirish',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.inkMuted,
+                              ),
+                            ),
+                          ],
                         ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: AppColors.inkMuted,
                       ),
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.inkMuted,
+              ),
+            if (isOwnerSettingsTab && isOwner)
+              InkWell(
+                onTap: () => context.go('/owner/users'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.people_outline_rounded,
+                          size: 19,
+                          color: AppColors.inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              AppStringsUz.staffManagementTitle,
+                              style: TextStyle(
+                                fontFamily: AppTypography.headingFamily,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.inkPrimary,
+                              ),
+                            ),
+                            Text(
+                              'Xodimlar, login va parollarni boshqarish',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: AppColors.inkMuted,
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-          ),
+              ),
+          ],
+        ),
+        if (isOwnerSettingsTab && isOwner) ...[
           const SizedBox(height: AppSpacing.md),
+          const SizedBox.shrink(),
         ],
         outboxAsync.when(
           loading: () => const Center(
@@ -642,81 +684,78 @@ class SyncCenterScreen extends ConsumerWidget {
               child: CircularProgressIndicator(),
             ),
           ),
-          error: (err, _) => Center(child: Text('Xatolik: $err')),
+          error: (err, _) => AppErrorState(
+            message: AppStringsUz.unknownError,
+            onRetry: () => ref.invalidate(_outboxEventsProvider),
+          ),
           data: (events) {
             if (events.isEmpty) {
               return const SizedBox.shrink();
             }
 
-            return CustomScrollView(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              slivers: [
-                SliverList.builder(
-                  itemCount: events.length,
-                  itemBuilder: (context, index) {
-                    final event = events[index];
-                    final isFailed = event.status == 'failed';
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: AppSurfaceCard(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        borderColor: isFailed
-                            ? AppColors.crimsonBorder
-                            : AppColors.border,
-                        onTap: () =>
-                            _showEventDetails(context, ref, event, isOwner),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _eventTypeLabel(event.eventType),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.inkPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    isFailed
-                                        ? (event.lastErrorMessage ??
-                                              event.lastErrorCode ??
-                                              AppStringsUz.statusFailed)
-                                        : '${_formatLocalTime(event.occurredAt)} • Urinish: ${event.retryCount}',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: isFailed
-                                          ? AppColors.crimsonInk
-                                          : AppColors.inkSecondary,
-                                    ),
-                                  ),
-                                ],
+            return Column(
+              children: events.map((event) {
+                final isFailed = event.status == 'failed';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: AppSurfaceCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    borderColor: isFailed
+                        ? AppColors.crimsonBorder
+                        : AppColors.border,
+                    onTap: () =>
+                        _showEventDetails(context, ref, event, isOwner),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _eventTypeLabel(event.eventType),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.inkPrimary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            StatusPill(
-                              label: isFailed
-                                  ? AppStringsUz.statusFailed
-                                  : AppStringsUz.statusPending,
-                              tone: isFailed
-                                  ? StatusTone.danger
-                                  : StatusTone.warning,
-                            ),
-                          ],
+                              const SizedBox(height: 4),
+                              Text(
+                                isFailed
+                                    ? (event.lastErrorMessage ??
+                                          event.lastErrorCode ??
+                                          AppStringsUz.statusFailed)
+                                    : '${_formatLocalTime(event.occurredAt)} • Urinish: ${event.retryCount}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.tabular(
+                                  TextStyle(
+                                    fontSize: 12,
+                                    color: isFailed
+                                        ? AppColors.crimsonInk
+                                        : AppColors.inkSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                ),
-              ],
+                        const SizedBox(width: 8),
+                        StatusPill(
+                          label: isFailed
+                              ? AppStringsUz.statusFailed
+                              : AppStringsUz.statusPending,
+                          tone: isFailed
+                              ? StatusTone.danger
+                              : StatusTone.warning,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(growable: false),
             );
           },
         ),

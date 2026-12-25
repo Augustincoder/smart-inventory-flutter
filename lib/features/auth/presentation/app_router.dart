@@ -145,6 +145,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             builder:
                 (context, state) => StandaloneStockReceiptScreen(
                   initialProductId: state.uri.queryParameters['productId'],
+                  backRoute: state.uri.queryParameters['from'] == 'dashboard'
+                      ? '/owner/dashboard'
+                      : '/owner/inventory',
                 ),
           ),
           GoRoute(

@@ -393,7 +393,7 @@ void main() {
       expect(find.text('Sut 1L (Tabiiy)'), findsOneWidget);
       expect(find.text('1 ta muddati yaqin'), findsOneWidget);
 
-      await tester.tap(find.text('Yetkazib beruvchi qarzlari'));
+      await tester.tap(find.text('Yetkazib beruvchilar'));
       await tester.pumpAndSettle();
 
       expect(find.text('1 ta ochiq qarz'), findsOneWidget);

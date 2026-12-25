@@ -53,7 +53,7 @@ class UnitSpec {
     segmentLabel: 'Dona',
     shortLabel: 'dona',
     descriptionUz:
-        "Mijozga donalab sotiladi (ichimlik, shokolad, sovun, butilkali yog', shampun, tuxum).",
+        "Mijozga donalab sotiladi (ichimlik, shokolad, sovun, butilkali yog', shampun, tuxum)",
     packageToggleTitle: 'Qadoqda keladi (blok, quti)',
     packageNameHint: 'blok, quti, lotok',
     defaultPackageName: 'blok',
@@ -73,7 +73,7 @@ class UnitSpec {
     segmentLabel: 'Kg',
     shortLabel: 'kg',
     descriptionUz:
-        'Tarozida tortib sotiladi (shakar, un, guruch, sabzavot, konfet, pechenye).',
+        'Tarozida tortib sotiladi (shakar, un, guruch, sabzavot, konfet, pechenye)',
     packageToggleTitle: 'Qop / yashikda keladi',
     packageNameHint: 'qop, setka, yashik, karobka',
     defaultPackageName: 'qop',
@@ -92,7 +92,7 @@ class UnitSpec {
     segmentLabel: 'Litr',
     shortLabel: 'litr',
     descriptionUz:
-        "Quyib o'lchab sotiladi (razlivnoy yog', sut, gel). Butilkali suv yoki yog' uchun 'Dona' tanlang!",
+        "Quyib o'lchab sotiladi (razlivnoy yog', sut, gel). Butilkali suv yoki yog' uchun 'Dona' tanlang",
     packageToggleTitle: 'Kanistra / bidonda keladi',
     packageNameHint: 'kanistra, bidon, bochka',
     defaultPackageName: 'kanistra',

@@ -428,6 +428,19 @@ class SyncDao extends DatabaseAccessor<AppDatabase> with _$SyncDaoMixin {
     });
   }
 
+  /// Re-queues all failed outbox events so they are picked up by the next push.
+  Future<int> requeueAllFailedEvents() async {
+    final failedRows = await (select(syncOutbox)
+          ..where((t) => t.status.equals('failed')))
+        .get();
+    var count = 0;
+    for (final row in failedRows) {
+      await retryFailedEvent(row.eventId);
+      count++;
+    }
+    return count;
+  }
+
   List<PendingStockDeltasCompanion> _restoreDeltasForEvent(SyncOutboxData row) {
     final result = <PendingStockDeltasCompanion>[];
     final rawSnapshot = row.deltasJson;

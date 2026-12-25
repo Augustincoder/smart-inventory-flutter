@@ -727,6 +727,9 @@ class PosController extends Notifier<PosState> {
           ? item.lineTotal
           : DecimalUtils.roundMoney(item.quantity * fresh.sellingPrice);
       var enteredByPrice = item.enteredByPrice;
+      if (item.enteredByPrice && fresh.sellingPrice <= Decimal.zero) {
+        continue;
+      }
       if (item.enteredByPrice && fresh.sellingPrice > Decimal.zero) {
         final rawQty = DecimalUtils.divideAndRound(
           item.lineTotal,
